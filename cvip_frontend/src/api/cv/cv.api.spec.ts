@@ -1,0 +1,107 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { request, requestBlob, requestText } from '../core/http-client'
+import * as api from './cv.api'
+
+vi.mock('../core/http-client', () => ({
+  BASE_URL: '/api',
+  request: vi.fn<() => Promise<undefined>>().mockResolvedValue(undefined),
+  requestText: vi.fn<() => Promise<string>>().mockResolvedValue('<p>cv</p>'),
+  requestBlob: vi.fn<() => Promise<Blob>>().mockResolvedValue(new Blob()),
+}))
+
+describe('cv.api', () => {
+  beforeEach(() => {
+    vi.mocked(request).mockClear()
+    vi.mocked(requestText).mockClear()
+    vi.mocked(requestBlob).mockClear()
+  })
+
+  const calls: [string, () => Promise<unknown>, string, RequestInit?][] = [
+    ['listConsultants', () => api.listConsultants(), '/consultants'],
+    ['listConsultants filtré', () => api.listConsultants('vue js'), '/consultants?q=vue%20js'],
+    ['getMasterCv', () => api.getMasterCv('c1'), '/consultants/c1/cv'],
+    ['listVersions', () => api.listVersions('c1'), '/consultants/c1/versions'],
+    [
+      'createVersion',
+      () => api.createVersion('c1', 'AO'),
+      '/consultants/c1/versions',
+      { method: 'POST', body: JSON.stringify({ name: 'AO' }) },
+    ],
+    ['getVersion', () => api.getVersion('v1'), '/versions/v1'],
+    [
+      'updateVersion',
+      () => api.updateVersion('v1', { name: 'Autre' }),
+      '/versions/v1',
+      { method: 'PATCH', body: JSON.stringify({ name: 'Autre' }) },
+    ],
+    [
+      'duplicateVersion',
+      () => api.duplicateVersion('v1'),
+      '/versions/v1/duplicate',
+      { method: 'POST' },
+    ],
+    ['listShares', () => api.listShares('v1'), '/versions/v1/shares'],
+    [
+      'createShare',
+      () =>
+        api.createShare('v1', {
+          recipients: [{ name: 'Alex', email: 'alex@example.org' }],
+          expires_in_days: 30,
+          allow_download: false,
+        }),
+      '/versions/v1/shares',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          recipients: [{ name: 'Alex', email: 'alex@example.org' }],
+          expires_in_days: 30,
+          allow_download: false,
+        }),
+      },
+    ],
+    ['revokeShare', () => api.revokeShare('s1'), '/shares/s1/revoke', { method: 'POST' }],
+    [
+      'revokeRecipient',
+      () => api.revokeRecipient('r1'),
+      '/share-recipients/r1/revoke',
+      { method: 'POST' },
+    ],
+  ]
+
+  it.each(calls)('%s appelle la bonne route', async (_name, call, path, init) => {
+    await call()
+
+    expect(request).toHaveBeenCalledWith(...(init ? [path, init] : [path]))
+  })
+
+  it('enregistre le CV maître en remplaçant tout le contenu', async () => {
+    const content = { first_name: 'Camille' } as api.CvContent
+
+    await api.saveMasterCv('c1', content)
+
+    expect(request).toHaveBeenCalledWith('/consultants/c1/cv', {
+      method: 'PUT',
+      body: JSON.stringify({ content }),
+    })
+  })
+
+  it('récupère les rendus HTML et le PDF', async () => {
+    expect(await api.previewMasterCv('c1')).toBe('<p>cv</p>')
+    await api.previewVersion('v1')
+    await api.versionPdf('v1')
+
+    expect(requestText).toHaveBeenCalledWith('/consultants/c1/cv/preview')
+    expect(requestText).toHaveBeenCalledWith('/versions/v1/preview')
+    expect(requestBlob).toHaveBeenCalledWith('/versions/v1/pdf')
+  })
+
+  it('compose l’adresse publique d’un lien sur l’origine de la page', () => {
+    expect(api.publicLinkUrl('/p/abc')).toBe(`${globalThis.location.origin}/api/p/abc`)
+  })
+
+  it('donne un libellé à chaque statut, section et niveau', () => {
+    expect(Object.keys(api.STATUS_LABELS)).toEqual(['draft', 'ready', 'sent', 'archived'])
+    expect(Object.keys(api.SECTION_LABELS)).toHaveLength(8)
+    expect(api.CEFR_LEVELS).toEqual(['A1', 'A2', 'B1', 'B2', 'C1', 'C2'])
+  })
+})

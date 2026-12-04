@@ -1,0 +1,155 @@
+<script setup lang="ts">
+/** "My CV" page of the consultant: master CV form, save, preview of the rendering and to whom the CV was shared. */
+import { onMounted, ref } from 'vue'
+import {
+  getMasterCv,
+  listShares,
+  listVersions,
+  previewMasterCv,
+  saveMasterCv,
+} from '@/api/cv/cv.api'
+import type { CvContent, Share, VersionSummary } from '@/api/cv/cv.api'
+import ConfirmDialog from '@/components/ConfirmDialog.vue'
+import ConsultantShares from '@/components/ConsultantShares.vue'
+import CvContentForm from '@/components/CvContentForm.vue'
+import CvPreview from '@/components/CvPreview.vue'
+import SkillSummary from '@/components/SkillSummary.vue'
+import TrainingSummary from '@/components/TrainingSummary.vue'
+import { useActionStatus } from '@/composables/useActionStatus'
+import { useSkillLevels } from '@/composables/useSkillLevels'
+import { useUnsavedChanges } from '@/composables/useUnsavedChanges'
+import { localDate } from '@/utils/date'
+import { useSessionStore } from '@/stores/session'
+
+const session = useSessionStore()
+const consultantId = session.user?.consultant_id ?? ''
+const { status, pending, attempt } = useActionStatus()
+const today = localDate(new Date())
+const { labels } = useSkillLevels()
+
+const content = ref<CvContent | null>(null)
+const updatedAt = ref<string | null>(null)
+const preview = ref<string | null>(null)
+/** The CV as last loaded or saved, to tell whether the form holds unsaved changes. */
+let savedJson = ''
+const guard = useUnsavedChanges(
+  () => content.value !== null && JSON.stringify(content.value) !== savedJson,
+)
+
+/** Puts a CV from the server in the form, as the saved state. */
+function setSaved(cv: CvContent): void {
+  content.value = cv
+  savedJson = JSON.stringify(cv)
+}
+
+/** Versions shared at least once, with their shares; `null` until loaded. */
+const shared = ref<{ version: VersionSummary; shares: Share[] }[] | null>(null)
+
+/** Shares of every version of the CV, keeping the versions shared at least once. */
+async function loadShares(): Promise<void> {
+  const versions = await listVersions(consultantId)
+  const all = await Promise.all(
+    versions.map(async (version) => ({ version, shares: await listShares(version.id) })),
+  )
+  shared.value = all.filter(({ shares }) => shares.length > 0)
+}
+
+/** Loads the master CV, then to whom it was shared. */
+async function load(): Promise<void> {
+  await attempt(async () => {
+    const cv = await getMasterCv(consultantId)
+    setSaved(cv.content)
+    updatedAt.value = cv.updated_at
+  })
+  // Apart, and only after the CV: the CV stays editable even if the shares cannot be read, and a
+  // loading error of the CV is not replaced by the one of the shares.
+  if (content.value) await attempt(loadShares)
+}
+
+/** Saves the master CV, then refreshes its preview. */
+async function save(): Promise<void> {
+  if (!content.value) return
+  const cv = content.value
+  await attempt(async () => {
+    const saved = await saveMasterCv(consultantId, cv)
+    setSaved(saved.content)
+    updatedAt.value = saved.updated_at
+    preview.value = await previewMasterCv(consultantId)
+  }, 'CV enregistré.')
+}
+
+/** Shows the rendering of the saved CV. */
+async function showPreview(): Promise<void> {
+  await attempt(async () => {
+    preview.value = await previewMasterCv(consultantId)
+  })
+}
+
+onMounted(load)
+</script>
+
+<template>
+  <section class="page">
+    <header class="page-header">
+      <div>
+        <p class="page-header__eyebrow">Espace consultant</p>
+        <h1>Mon CV</h1>
+        <p class="page-header__subtitle">
+          CV maître — la source de toutes les versions envoyées aux clients
+        </p>
+      </div>
+      <div class="actions">
+        <span v-if="updatedAt" class="badge badge--warning">
+          Dernière mise à jour : {{ new Date(updatedAt).toLocaleString('fr-FR') }}
+        </span>
+        <button class="btn" type="button" @click="showPreview">Prévisualiser en HTML</button>
+        <button
+          class="btn btn--primary"
+          type="submit"
+          form="master-cv"
+          :disabled="pending || !content"
+        >
+          Enregistrer
+        </button>
+      </div>
+    </header>
+    <output v-if="status" :class="`message message--${status.kind}`">{{ status.text }}</output>
+    <form v-if="content" id="master-cv" class="cv-columns" @submit.prevent="save">
+      <CvContentForm v-model="content">
+        <template #skills>
+          <SkillSummary :skills="content.skills" :labels="labels" />
+        </template>
+        <template #training>
+          <TrainingSummary :content="content" :today="today" />
+        </template>
+      </CvContentForm>
+    </form>
+    <CvPreview :html="preview" title="Aperçu de mon CV" />
+    <ConsultantShares v-if="shared" :versions="shared" />
+    <ConfirmDialog
+      :open="guard.asking.value"
+      title="Quitter sans enregistrer ?"
+      confirm-label="Quitter sans enregistrer"
+      cancel-label="Rester sur la page"
+      @confirm="guard.leave"
+      @cancel="guard.stay"
+    >
+      Vos modifications du CV ne sont pas enregistrées : elles seront perdues si vous quittez cette
+      page.
+    </ConfirmDialog>
+  </section>
+</template>
+
+<style scoped lang="scss">
+// Main column next to a narrower side column; stacked on small screens.
+.cv-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(18rem, 22rem);
+  gap: 1rem;
+  align-items: start;
+
+  @media (width <= 64rem) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+</style>

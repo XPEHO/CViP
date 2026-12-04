@@ -1,0 +1,78 @@
+/** Single table translating the business errors of accounts, CVs, versions and shares into API errors. */
+import {
+  AuthRequiredError,
+  CrossSiteRequestError,
+  ForbiddenError,
+  InvalidCredentialsError,
+  InvalidCurrentPasswordError,
+  InvalidRolesError,
+  InvalidSessionError,
+  PasswordChangeRequiredError,
+  TemporaryPasswordExpiredError,
+  UserDuplicateError,
+  UserNotFoundError,
+  WeakPasswordError,
+} from '../services/auth.errors.ts'
+import {
+  ConsultantNotFoundError,
+  ShareNotFoundError,
+  ShareRecipientNotFoundError,
+  UnknownSectorError,
+  VersionNotFoundError,
+} from '../services/cv.errors.ts'
+import { SkillDisabledError } from '../services/referential.errors.ts'
+import { ApiError } from '../utils/api-error.ts'
+import type { ErrorCode } from '../utils/api-error.ts'
+
+/** Error class of the services. */
+type ErrorClass = abstract new (...args: never[]) => Error
+
+// An empty message keeps the error's own message, which carries details (reasons, sector name).
+const CODES: [ErrorClass, ErrorCode, string][] = [
+  [AuthRequiredError, 'AUTH_REQUIRED', 'Authentification requise.'],
+  [InvalidSessionError, 'INVALID_TOKEN', 'Session invalide ou expirée.'],
+  [
+    PasswordChangeRequiredError,
+    'PASSWORD_CHANGE_REQUIRED',
+    'Changez votre mot de passe provisoire.',
+  ],
+  [
+    CrossSiteRequestError,
+    'CROSS_SITE_REQUEST',
+    'Requête refusée : elle ne vient pas de l’application.',
+  ],
+  [ForbiddenError, 'FORBIDDEN', 'Action non autorisée pour votre rôle.'],
+  [
+    InvalidCredentialsError,
+    'INVALID_CREDENTIALS',
+    'Identifiants invalides, ou compte verrouillé temporairement après trop d’essais.',
+  ],
+  [
+    TemporaryPasswordExpiredError,
+    'TEMPORARY_PASSWORD_EXPIRED',
+    'Mot de passe provisoire expiré : demandez-en un nouveau aux RH.',
+  ],
+  [
+    InvalidCurrentPasswordError,
+    'INVALID_CURRENT_PASSWORD',
+    'Le mot de passe actuel est incorrect.',
+  ],
+  [WeakPasswordError, 'WEAK_PASSWORD', ''],
+  [InvalidRolesError, 'VALIDATION_ERROR', ''],
+  [UserNotFoundError, 'USER_NOT_FOUND', 'Compte introuvable.'],
+  [UserDuplicateError, 'USER_DUPLICATE', 'Un compte utilise déjà cet e-mail.'],
+  [ConsultantNotFoundError, 'CONSULTANT_NOT_FOUND', 'Consultant introuvable.'],
+  [UnknownSectorError, 'CV_SECTOR_UNKNOWN', ''],
+  [SkillDisabledError, 'SKILL_DISABLED', ''],
+  [VersionNotFoundError, 'VERSION_NOT_FOUND', 'Version introuvable.'],
+  [ShareNotFoundError, 'SHARE_NOT_FOUND', 'Partage introuvable.'],
+  [ShareRecipientNotFoundError, 'SHARE_RECIPIENT_NOT_FOUND', 'Destinataire introuvable.'],
+]
+
+/** API error of a business error, or `null` if the error is not one of the table. */
+export const toDomainApiError = (err: unknown): ApiError | null => {
+  const match = CODES.find(([type]) => err instanceof type)
+  if (!match || !(err instanceof Error)) return null
+  const [, code, message] = match
+  return new ApiError(code, message || err.message)
+}

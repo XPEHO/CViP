@@ -7,7 +7,8 @@ Fonctionnalité: Santé de l'API
     Et le champ "status" vaut "ok"
     Et le champ "db" vaut "connected"
 
-  Scénario: Une route inconnue renvoie une erreur structurée
+  Scénario: Une route inconnue renvoie une erreur structurée à un utilisateur connecté
+    Soit je suis connecté en tant qu’administrateur
     Quand je lis "/inconnue"
     Alors je reçois l’erreur "NOT_FOUND" avec le statut 404
 

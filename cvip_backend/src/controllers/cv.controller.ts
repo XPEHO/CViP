@@ -1,0 +1,120 @@
+/** HTTP handlers of the master CVs, the commercial versions and their shares (internal interface). */
+import type { RequestHandler } from 'express'
+import type { CvVersion } from '../entities/CvVersion.ts'
+import {
+  getShareRequest,
+  getVersionName,
+  getVersionUpdate,
+  parseCvContent,
+  toConsultantResponse,
+  toCvContentResponse,
+  toIssuedShareResponse,
+  toShareResponse,
+  toVersionResponse,
+  toVersionSummaryResponse,
+} from '../mappers/cv.mapper.ts'
+import { getId } from '../mappers/http.mapper.ts'
+import { currentUser } from '../middleware/auth.middleware.ts'
+import type { CvService } from '../services/cv.service.ts'
+import { sendCvHtml, sendCvPdf } from '../utils/cv-response.ts'
+import { parseQueryString } from '../utils/validation.ts'
+
+/** HTTP handlers of the CVs, versions and shares. */
+export interface CvController {
+  handleListConsultants: RequestHandler
+  handleGetMasterCv: RequestHandler
+  handleSaveMasterCv: RequestHandler
+  handlePreviewMasterCv: RequestHandler
+  handleListVersions: RequestHandler
+  handleCreateVersion: RequestHandler
+  handleGetVersion: RequestHandler
+  handleUpdateVersion: RequestHandler
+  handleDuplicateVersion: RequestHandler
+  handlePreviewVersion: RequestHandler
+  handleVersionPdf: RequestHandler
+  handleCreateShare: RequestHandler
+  handleListShares: RequestHandler
+  handleRevokeShare: RequestHandler
+  handleRevokeRecipient: RequestHandler
+}
+
+/** File name of the PDF of a version, without the characters a file name cannot hold. */
+export const pdfName = (version: CvVersion): string =>
+  `${version.content.lastName}-${version.name}`.replaceAll(/[^\p{L}\p{N}-]+/gu, '_') + '.pdf'
+
+/** Creates the HTTP handlers of the CVs, versions and shares. */
+export const createCvController = (service: CvService): CvController => ({
+  handleListConsultants: async (req, res) => {
+    const q = parseQueryString(req.query.q, 'q')?.trim() || undefined
+    res.json((await service.listConsultants(currentUser(req), q)).map(toConsultantResponse))
+  },
+
+  handleGetMasterCv: async (req, res) => {
+    const { content, updatedAt } = await service.getMasterCv(currentUser(req), getId(req))
+    res.json({ content: toCvContentResponse(content), updated_at: updatedAt })
+  },
+
+  handleSaveMasterCv: async (req, res) => {
+    const content = parseCvContent((req.body as { content?: unknown } | undefined)?.content)
+    const saved = await service.saveMasterCv(currentUser(req), getId(req), content)
+    res.json({ content: toCvContentResponse(saved.content), updated_at: saved.updatedAt })
+  },
+
+  handlePreviewMasterCv: async (req, res) => {
+    sendCvHtml(res, await service.renderMasterCv(currentUser(req), getId(req)))
+  },
+
+  handleListVersions: async (req, res) => {
+    const { versions, masterUpdatedAt } = await service.listVersions(currentUser(req), getId(req))
+    res.json(versions.map((v) => toVersionSummaryResponse(v, masterUpdatedAt)))
+  },
+
+  handleCreateVersion: async (req, res) => {
+    const version = await service.createVersion(currentUser(req), getId(req), getVersionName(req))
+    res.status(201).json(toVersionResponse(version))
+  },
+
+  handleGetVersion: async (req, res) => {
+    const { version, masterUpdatedAt } = await service.getVersion(currentUser(req), getId(req))
+    res.json(toVersionResponse(version, masterUpdatedAt))
+  },
+
+  handleUpdateVersion: async (req, res) => {
+    const version = await service.updateVersion(currentUser(req), getId(req), getVersionUpdate(req))
+    res.json(toVersionResponse(version))
+  },
+
+  handleDuplicateVersion: async (req, res) => {
+    const version = await service.duplicateVersion(currentUser(req), getId(req))
+    res.status(201).json(toVersionResponse(version))
+  },
+
+  handlePreviewVersion: async (req, res) => {
+    sendCvHtml(res, await service.renderVersion(currentUser(req), getId(req)))
+  },
+
+  handleVersionPdf: async (req, res) => {
+    const { pdf, version } = await service.versionPdf(currentUser(req), getId(req))
+    sendCvPdf(res, pdf, pdfName(version))
+  },
+
+  // Tokens and passwords are returned once; the commercial passes them on, no e-mail is sent.
+  handleCreateShare: async (req, res) => {
+    const share = await service.createShare(currentUser(req), getId(req), getShareRequest(req))
+    res.status(201).json(toIssuedShareResponse(share))
+  },
+
+  handleListShares: async (req, res) => {
+    res.json((await service.listShares(currentUser(req), getId(req))).map(toShareResponse))
+  },
+
+  handleRevokeShare: async (req, res) => {
+    await service.revokeShare(currentUser(req), getId(req))
+    res.status(204).end()
+  },
+
+  handleRevokeRecipient: async (req, res) => {
+    await service.revokeRecipient(currentUser(req), getId(req))
+    res.status(204).end()
+  },
+})

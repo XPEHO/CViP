@@ -22,7 +22,7 @@ import type {
   MergeableReferentialService,
   ReferentialService,
 } from '../services/referential.service.ts'
-import { sendError } from '../utils/api-error.ts'
+import { ApiError } from '../utils/api-error.ts'
 import type { ErrorCode, ReferentialDomain } from '../utils/api-error.ts'
 import type { FieldSpecs } from '../utils/validation.ts'
 
@@ -62,7 +62,10 @@ export const toReferentialCode = (
   return undefined
 }
 
-/** Translates a business error into a response; rethrows any other error to the global handler. */
+/**
+ * Gives a business error its `<DOMAIN>_<NATURE>` code, which only the controller knows, then lets the
+ * global error handler answer, as for every other error.
+ */
 export const withReferentialErrors =
   (
     domain: ReferentialDomain,
@@ -74,7 +77,7 @@ export const withReferentialErrors =
     } catch (err) {
       const code = toReferentialCode(domain, err)
       if (!code || !(err instanceof Error)) throw err
-      sendError(res, code, err.message)
+      throw new ApiError(code, err.message)
     }
   }
 

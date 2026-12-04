@@ -2,7 +2,6 @@
 import { Given, Then, When } from '@cucumber/cucumber'
 import type { DataTable } from '@cucumber/cucumber'
 import assert from 'node:assert/strict'
-import { callApi } from '../support/http.ts'
 import { fieldOf } from '../support/world.ts'
 import type { CvipWorld } from '../support/world.ts'
 
@@ -18,7 +17,7 @@ function listOf(world: CvipWorld): Record<string, unknown>[] {
 Given(
   "l'élément {string} est créé sur {string} avec le corps :",
   async function (this: CvipWorld, name: string, path: string, docString: string) {
-    const response = await callApi('POST', this.fill(path), {
+    const response = await this.call('POST', this.fill(path), {
       body: JSON.parse(this.fill(docString)),
     })
     assert.equal(response.status, 201, JSON.stringify(response.body))
@@ -27,20 +26,20 @@ Given(
 )
 
 When('je lis {string}', async function (this: CvipWorld, path: string) {
-  this.response = await callApi('GET', this.fill(path))
+  this.response = await this.call('GET', this.fill(path))
 })
 
 When(
   'j’envoie une requête {word} sur {string}',
   async function (this: CvipWorld, method: string, path: string) {
-    this.response = await callApi(method, this.fill(path))
+    this.response = await this.call(method, this.fill(path))
   },
 )
 
 When(
   'j’envoie une requête {word} sur {string} avec le corps :',
   async function (this: CvipWorld, method: string, path: string, docString: string) {
-    this.response = await callApi(method, this.fill(path), {
+    this.response = await this.call(method, this.fill(path), {
       body: JSON.parse(this.fill(docString)),
     })
   },
@@ -49,9 +48,13 @@ When(
 When(
   'j’envoie une requête {word} sur {string} avec le corps brut {string}',
   async function (this: CvipWorld, method: string, path: string, raw: string) {
-    this.response = await callApi(method, this.fill(path), { rawBody: raw })
+    this.response = await this.call(method, this.fill(path), { rawBody: raw })
   },
 )
+
+When('je mémorise la réponse sous le nom {string}', function (this: CvipWorld, name: string) {
+  this.items.set(name, this.response.body as Record<string, unknown>)
+})
 
 Then('je reçois le statut {int}', function (this: CvipWorld, status: number) {
   assert.equal(this.response.status, status, JSON.stringify(this.response.body))
@@ -70,6 +73,27 @@ Then(
   'le champ {string} vaut {string}',
   function (this: CvipWorld, field: string, expected: string) {
     assert.equal(String(fieldOf(this.response.body, field)), this.fill(expected))
+  },
+)
+
+Then(
+  'le champ {string} contient {string}',
+  function (this: CvipWorld, field: string, expected: string) {
+    const value = fieldOf(this.response.body, field)
+    assert.ok(Array.isArray(value), `Une liste est attendue dans « ${field} »`)
+    assert.ok(value.includes(this.fill(expected)), `« ${expected} » devrait être dans « ${field} »`)
+  },
+)
+
+Then(
+  'le champ {string} ne contient pas {string}',
+  function (this: CvipWorld, field: string, expected: string) {
+    const value = fieldOf(this.response.body, field)
+    assert.ok(Array.isArray(value), `Une liste est attendue dans « ${field} »`)
+    assert.ok(
+      !value.includes(this.fill(expected)),
+      `« ${expected} » ne devrait pas être dans « ${field} »`,
+    )
   },
 )
 
@@ -121,3 +145,11 @@ Then(
     assert.equal(String(item[field]), this.fill(expected))
   },
 )
+
+Then('la réponse contient le texte {string}', function (this: CvipWorld, text: string) {
+  assert.equal(typeof this.response.body, 'string', 'Une réponse en texte est attendue')
+  assert.ok(
+    (this.response.body as string).includes(this.fill(text)),
+    `La réponse devrait contenir « ${text} »`,
+  )
+})

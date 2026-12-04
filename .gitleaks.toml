@@ -1,6 +1,12 @@
 [extend]
 useDefault = true
 
-[allowlist]
+[[allowlists]]
 description = "Generated files without secrets"
 paths = ['''package-lock\.json''']
+
+# Fictitious passwords of the tests and E2E fixtures, matched by value only: a real secret in a
+# test file is still reported.
+[[allowlists]]
+description = "Fictitious test passwords"
+regexes = ['''^Mot-de-passe-(faux|fictif)-\d+$''', '''^Autre-Mdp-\d{4}$''']

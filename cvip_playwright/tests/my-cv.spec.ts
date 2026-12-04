@@ -1,0 +1,166 @@
+import { expect, expectNoA11yViolations, test } from './support/fixtures'
+import { openAs } from './support/api'
+import { cvContent, inDays, PREVIEW_HTML, user, version } from './support/data'
+
+const ROUTES = {
+  'GET /consultants/c1/cv': { json: { content: cvContent(), updated_at: inDays(-3) } },
+  'GET /consultants/c1/cv/preview': { html: PREVIEW_HTML },
+  'GET /consultants/c1/versions': { json: [] },
+  'GET /skill-levels': { json: [] },
+}
+
+test.describe('Mon CV', () => {
+  test('affiche l’en-tête et les cartes du CV maître', async ({ page }) => {
+    await openAs(page, user('consultant'), ROUTES, '/mon-cv')
+
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Mon CV')
+    await expect(page.getByText('Espace consultant')).toBeVisible()
+    await expect(page.getByText('Dernière mise à jour')).toBeVisible()
+    for (const title of [
+      'Identité & synthèse',
+      'Expériences',
+      'Langues',
+      "Secteurs & centres d'intérêt",
+    ]) {
+      await expect(page.getByRole('group', { name: title })).toBeVisible()
+    }
+    await expect(page.getByRole('region', { name: 'Compétences' })).toContainText('Scrum')
+    const training = page.getByRole('region', { name: 'Études & formations' })
+    await expect(training).toContainText('Master fictif')
+    await expect(page.getByLabel('Intitulé de poste')).toHaveValue('Product Owner')
+    await expect(page.getByLabel("Années d'expérience")).toHaveValue('12')
+  })
+
+  test('enregistre le CV modifié et le confirme', async ({ page }) => {
+    const calls = await openAs(
+      page,
+      user('consultant'),
+      {
+        ...ROUTES,
+        'PUT /consultants/c1/cv': ({ body }) => ({
+          json: { content: (body as { content: unknown }).content, updated_at: inDays(0) },
+        }),
+      },
+      '/mon-cv',
+    )
+
+    await page.getByLabel('Intitulé de poste').fill('Responsable produit')
+    await page.getByRole('button', { name: 'Enregistrer' }).click()
+
+    await expect(page.getByRole('status')).toHaveText('CV enregistré.')
+    const saved = calls.find((call) => call.method === 'PUT')?.body as {
+      content: { job_title: string }
+    }
+    expect(saved.content.job_title).toBe('Responsable produit')
+  })
+
+  test('demande confirmation avant de quitter le CV modifié sans l’enregistrer', async ({
+    page,
+  }) => {
+    await openAs(page, user('consultant'), ROUTES, '/mon-cv')
+    const title = page.getByLabel('Intitulé de poste')
+    await title.fill('Responsable produit')
+    const link = page.getByRole('link', { name: 'Gérer les formations et certifications' })
+
+    await link.click()
+    const dialog = page.getByRole('dialog', { name: 'Quitter sans enregistrer ?' })
+    await expect(dialog).toBeVisible()
+    await expect(dialog.getByRole('button', { name: 'Rester sur la page' })).toBeFocused()
+    await expectNoA11yViolations(page)
+    await page.keyboard.press('Escape')
+    await expect(dialog).toBeHidden()
+    await expect(page).toHaveURL(/\/mon-cv$/)
+    await expect(title).toHaveValue('Responsable produit')
+
+    await link.click()
+    await dialog.getByRole('button', { name: 'Quitter sans enregistrer' }).click()
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Formations & certifications')
+  })
+
+  test('quitte le CV sans question quand rien n’a changé', async ({ page }) => {
+    await openAs(page, user('consultant'), ROUTES, '/mon-cv')
+
+    await page.getByRole('link', { name: 'Gérer les formations et certifications' }).click()
+
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Formations & certifications')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+  })
+
+  test('prévisualise le rendu HTML du CV', async ({ page }) => {
+    await openAs(page, user('consultant'), ROUTES, '/mon-cv')
+
+    await page.getByRole('button', { name: 'Prévisualiser en HTML' }).click()
+
+    await expect(page.locator('iframe[title="Aperçu de mon CV"]')).toBeVisible()
+  })
+
+  test('indique que le CV n’a encore été partagé avec personne', async ({ page }) => {
+    await openAs(page, user('consultant'), ROUTES, '/mon-cv')
+
+    const shares = page.getByRole('region', { name: 'À qui mon CV a été partagé' })
+    await expect(shares).toContainText("Votre CV n'a encore été partagé avec personne.")
+  })
+
+  test('montre à qui le CV a été partagé, sans pouvoir révoquer', async ({ page }) => {
+    await openAs(
+      page,
+      user('consultant'),
+      {
+        ...ROUTES,
+        'GET /consultants/c1/versions': {
+          json: [version(), version({ id: 'v2', name: 'Brouillon interne', status: 'draft' })],
+        },
+        'GET /versions/v1/shares': {
+          json: [
+            {
+              id: 's1',
+              expires_at: inDays(20),
+              allow_download: true,
+              revoked_at: null,
+              created_at: inDays(-10),
+              recipients: [
+                {
+                  id: 'r1',
+                  name: 'Alex Lecteur',
+                  email: 'alex@client.example',
+                  revoked_at: null,
+                  views: 3,
+                  downloads: 1,
+                  last_viewed_at: inDays(-1),
+                },
+              ],
+            },
+          ],
+        },
+        'GET /versions/v2/shares': { json: [] },
+      },
+      '/mon-cv',
+    )
+
+    const shares = page.getByRole('region', { name: 'À qui mon CV a été partagé' })
+    await expect(shares.getByRole('heading', { level: 3 })).toHaveText([
+      'AO fictif — Client exemple',
+    ])
+    await expect(shares.getByText('Actif')).toBeVisible()
+    const row = shares.getByRole('row', { name: /Alex Lecteur/ })
+    await expect(row).toContainText('alex@client.example')
+    await expect(row.getByRole('cell').nth(1)).toHaveText('3')
+    await expect(shares.getByRole('button')).toHaveCount(0)
+  })
+
+  test('affiche l’erreur du serveur quand le CV ne se charge pas', async ({ page }) => {
+    await openAs(
+      page,
+      user('consultant'),
+      {
+        'GET /consultants/c1/cv': {
+          status: 404,
+          json: { code: 'NOT_FOUND', message: 'CV introuvable.' },
+        },
+      },
+      '/mon-cv',
+    )
+
+    await expect(page.getByRole('status')).toHaveText('CV introuvable.')
+  })
+})

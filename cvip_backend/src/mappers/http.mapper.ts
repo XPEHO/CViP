@@ -5,15 +5,21 @@ import { toCamelCaseKeys, toSnakeCaseKeys } from '../utils/naming.ts'
 import { validationError } from '../utils/api-error.ts'
 import {
   parseBody,
+  parseObject,
   parseQueryBoolean,
   parseQueryLimit,
   parseQueryString,
   parseUuid,
+  rejectUnknownKeys,
 } from '../utils/validation.ts'
 import type { FieldSpecs } from '../utils/validation.ts'
 
 /** Identifier `:id` of the route. */
 export const getId = (req: Request): string => parseUuid(req.params.id)
+
+/** Client address of the request, as added by the trusted proxy (`trust proxy`); the password locks count by it. */
+export const clientAddressOf = (req: Request): string =>
+  req.ip ?? req.socket.remoteAddress ?? 'inconnue'
 
 /** List filters: `q`, `active` and `include_merged`. */
 export const getListQuery = (req: Request): ListFilter => ({
@@ -37,10 +43,9 @@ export const getBody = (
 
 /** Merge target `target_id`; rejects an invalid body or a merge into itself. */
 export const getMergeTarget = (req: Request, sourceId: string): string => {
-  const { target_id: rawTargetId, ...rest } = (req.body ?? {}) as Record<string, unknown>
-  const unknown = Object.keys(rest)
-  if (unknown.length > 0) throw validationError(`Champ(s) inconnu(s) : ${unknown.join(', ')}`)
-  const targetId = parseUuid(rawTargetId, 'target_id')
+  const body = parseObject(req.body ?? {}, 'body')
+  rejectUnknownKeys(body, ['target_id'])
+  const targetId = parseUuid(body.target_id, 'target_id')
   if (sourceId === targetId) {
     throw validationError('Un élément ne peut pas être fusionné avec lui-même')
   }
@@ -59,3 +64,17 @@ export const getOrderIds = (req: Request): string[] => {
 
 /** JSON representation of an entity: snake_case keys, as in the API contract. */
 export const toResponse = (entity: object): Record<string, unknown> => toSnakeCaseKeys(entity)
+
+/** Value of a request cookie; a malformed cookie counts as absent. */
+export const readCookie = (req: Request, name: string): string | undefined => {
+  for (const part of req.header('cookie')?.split(';') ?? []) {
+    const separator = part.indexOf('=')
+    if (separator === -1 || part.slice(0, separator).trim() !== name) continue
+    try {
+      return decodeURIComponent(part.slice(separator + 1).trim())
+    } catch {
+      return undefined
+    }
+  }
+  return undefined
+}

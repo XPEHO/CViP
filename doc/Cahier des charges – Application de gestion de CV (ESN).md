@@ -24,8 +24,8 @@ Cinq profils d'utilisateurs internes, plus le client externe qui consulte un CV 
 
 | Rôle | Peut faire | Ne peut pas faire |
 | --- | --- | --- |
-| Consultant (collaborateur) | Mettre à jour son CV maître ; voir ses missions ; voir les versions commerciales de son CV (à confirmer) | Voir les CV des autres ; partager son CV à un client |
-| Commercial / Business manager | Rechercher des consultants ; créer et modifier des versions de CV ; générer des liens de partage ; gérer clients, projets, missions | Modifier le CV maître d'un consultant (à confirmer) |
+| Consultant (collaborateur) | Mettre à jour son CV maître ; voir ses missions ; voir les versions commerciales de son CV | Voir les CV des autres ; partager son CV à un client |
+| Commercial / Business manager | Rechercher des consultants ; créer et modifier des versions de CV ; générer des liens de partage ; gérer clients, projets, missions | Modifier le CV maître d'un consultant |
 | Manager / Responsable d'agence | Voir les CV et missions de son équipe ; valider les CV (si workflow de validation) | Administrer l'application |
 | RH | Créer / désactiver les comptes collaborateurs ; voir tous les CV ; gérer les référentiels (compétences, diplômes) | Gérer les clients et missions (à confirmer) |
 | Administrateur | Paramétrage, rôles, modèles de CV, charte graphique, journaux d'audit | — |
@@ -202,6 +202,7 @@ Ces questions conditionnent le modèle de données ou le chiffrage ; les cocher 
 - [ ] Un commercial peut-il modifier le contenu factuel (dates, compétences) ou seulement sélectionner, réordonner et reformuler ?
 - [ ] Le consultant doit-il voir, voire valider, les versions faites à partir de son CV ?
 - [ ] Une version doit-elle se mettre à jour quand le CV maître change, ou rester figée (instantané) ?
+- [ ] Une version déjà partagée peut-elle encore être modifiée ? Aujourd'hui le client voit aussitôt la version modifiée (contenu, anonymisation) par son lien, et une version archivée reste partageable et consultable. Options : bloquer la modification d'une version qui a un partage actif, imposer une copie (duplication) pour la retravailler, ou figer le contenu au moment du partage ; et dire si archiver une version révoque ses liens.
 - [ ] Faut-il rattacher une version à une opportunité / un appel d'offres ? Existe-t-il un CRM à connecter ?
 
 **Partage client**

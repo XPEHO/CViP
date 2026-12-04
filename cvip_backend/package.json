@@ -5,7 +5,9 @@
   "type": "module",
   "main": "dist/server.js",
   "scripts": {
+    "prebuild": "npm run build -w cvip_cv_render",
     "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc",
+    "pretypecheck": "npm run build -w cvip_cv_render",
     "typecheck": "tsc --noEmit",
     "predev": "npm run build",
     "dev": "run-p dev:tsc dev:node",
@@ -19,11 +21,16 @@
     "migrate": "node --env-file-if-exists=../.env ../node_modules/node-pg-migrate/bin/node-pg-migrate.js -m migrations --migration-file-language sql",
     "migrate:up": "npm run migrate -- up",
     "migrate:down": "npm run migrate -- down",
-    "migrate:create": "npm run migrate -- create"
+    "migrate:create": "npm run migrate -- create",
+    "seed:admin": "node --env-file-if-exists=../.env dist/scripts/seed-admin.js"
   },
   "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "cvip_cv_render": "^0.0.0",
     "express": "^5.3.0",
+    "express-rate-limit": "^8.7.5",
     "helmet": "^8.3.0",
+    "jsonwebtoken": "^9.0.3",
     "node-pg-migrate": "^9.0.0",
     "pg": "^8.23.1",
     "reflect-metadata": "^0.2.2",
@@ -34,6 +41,7 @@
     "@eslint/js": "^10.0.1",
     "@testcontainers/postgresql": "^12.2.2",
     "@types/express": "^5.0.6",
+    "@types/jsonwebtoken": "^9.0.10",
     "@types/node": "^26.6.6",
     "@types/pg": "^8.23.1",
     "@types/swagger-ui-express": "^4.1.8",

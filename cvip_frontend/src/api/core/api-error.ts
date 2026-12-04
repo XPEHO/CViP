@@ -18,6 +18,23 @@ export type ApiErrorCode =
   | `${MergeableDomain}_TARGET_MERGED`
   | `${MergeableDomain}_TARGET_INACTIVE`
   | 'SKILL_DISABLED'
+  | 'AUTH_REQUIRED'
+  | 'INVALID_TOKEN'
+  | 'FORBIDDEN'
+  | 'CROSS_SITE_REQUEST'
+  | 'INVALID_CREDENTIALS'
+  | 'TEMPORARY_PASSWORD_EXPIRED'
+  | 'PASSWORD_CHANGE_REQUIRED'
+  | 'INVALID_CURRENT_PASSWORD'
+  | 'WEAK_PASSWORD'
+  | 'TOO_MANY_REQUESTS'
+  | 'USER_NOT_FOUND'
+  | 'USER_DUPLICATE'
+  | 'CONSULTANT_NOT_FOUND'
+  | 'CV_SECTOR_UNKNOWN'
+  | 'VERSION_NOT_FOUND'
+  | 'SHARE_NOT_FOUND'
+  | 'SHARE_RECIPIENT_NOT_FOUND'
   // Code produced by the client itself: the server did not respond.
   | 'NETWORK_ERROR'
 

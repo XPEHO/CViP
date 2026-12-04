@@ -1,15 +1,12 @@
-/** Scale level routes (`/skill-levels`): wires the repository, service and controller. */
+/** Scale level routes (`/skill-levels`): wires the service and the controller. */
 import { createSkillLevelController } from '../controllers/skill-level.controller.ts'
-import { AppDataSource } from '../db/data-source.ts'
-import { createSkillLevelRepository } from '../repositories/skill-level.repository.ts'
-import { createSkillLevelService } from '../services/skill-level.service.ts'
-import { createReferentialRouter } from './referential.routes.ts'
-
-const controller = createSkillLevelController(
-  createSkillLevelService(createSkillLevelRepository(AppDataSource)),
-)
+import type { SkillLevelService } from '../services/skill-level.service.ts'
+import { createReferentialRouter, requireReferentialWriter } from './referential.routes.ts'
 
 /** Level router. */
-export const skillLevelRouter = createReferentialRouter(controller, (router) => {
-  router.put('/order', controller.handleReorderSkillLevels)
-})
+export const createSkillLevelRouter = (service: SkillLevelService) => {
+  const controller = createSkillLevelController(service)
+  return createReferentialRouter(controller, (router) => {
+    router.put('/order', requireReferentialWriter, controller.handleReorderSkillLevels)
+  })
+}

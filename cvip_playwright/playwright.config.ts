@@ -5,6 +5,7 @@ const isCI = Boolean(process.env.CI)
 
 export default defineConfig({
   testDir: './tests',
+  globalSetup: './tests/support/global-setup.ts',
   outputDir: 'report/results',
   fullyParallel: true,
   forbidOnly: isCI,

@@ -1,0 +1,319 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { defineComponent, h } from 'vue'
+import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
+import type { Router } from 'vue-router'
+import * as cvApi from '@/api/cv/cv.api'
+import * as levelsApi from '@/api/referentials/skill-levels.api'
+import type { CvContent } from '@/api/cv/cv.api'
+import { ApiError } from '@/api/core/api-error'
+import { RouteName } from '@/router/route-name'
+import { useSessionStore } from '@/stores/session'
+import MyCvView from './MyCvView.vue'
+
+vi.mock('@/api/cv/cv.api')
+vi.mock('@/api/referentials/skill-levels.api')
+vi.mock('@/api/core/http-client', () => ({
+  setSessionExpiredHandler: vi.fn<(handler: (() => void) | null) => void>(),
+}))
+
+const CONTENT: CvContent = {
+  first_name: 'Camille',
+  last_name: 'Exemple',
+  job_title: 'Développeuse',
+  years_of_experience: 5,
+  summary: 'Profil fictif.',
+  skills: [],
+  languages: [],
+  education: [],
+  certifications: [],
+  experiences: [],
+  sectors: [],
+  interests: '',
+}
+
+/** Page reached from « Mon CV », to test leaving it. */
+const Elsewhere = { render: () => h('p', 'Ailleurs') }
+
+let router: Router
+
+/** Mounts the page for a consultant, inside a router so that leaving it can be tested. */
+async function mountPage() {
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  useSessionStore().user = {
+    id: 'u1',
+    email: 'camille@example.org',
+    roles: ['consultant'],
+    consultant_id: 'c1',
+    must_change_password: false,
+    capabilities: [],
+  }
+  router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/mon-cv', name: RouteName.MyCv, component: MyCvView },
+      { path: '/mon-cv/formations', name: RouteName.MyTraining, component: Elsewhere },
+      { path: '/mon-cv/competences', name: RouteName.MySkills, component: Elsewhere },
+      { path: '/connexion', name: RouteName.Login, component: Elsewhere },
+    ],
+  })
+  await router.push('/mon-cv')
+  await router.isReady()
+  return mount(defineComponent({ render: () => h(RouterView) }), {
+    attachTo: document.body,
+    global: { plugins: [pinia, router] },
+  })
+}
+
+/** Starts leaving the page for the training screen; resolves once the navigation is settled. */
+async function leave() {
+  const navigation = router.push({ name: RouteName.MyTraining })
+  await flushPromises()
+  return navigation
+}
+
+// Each page listens to `beforeunload` until unmounted.
+enableAutoUnmount(afterEach)
+
+describe('MyCvView', () => {
+  afterEach(() => {
+    document.body.innerHTML = ''
+  })
+
+  beforeEach(() => {
+    vi.resetAllMocks()
+    vi.mocked(cvApi.getMasterCv).mockResolvedValue({
+      content: structuredClone(CONTENT),
+      updated_at: '2027-01-05T10:00:00Z',
+    })
+    vi.mocked(cvApi.listVersions).mockResolvedValue([])
+    vi.mocked(cvApi.listShares).mockResolvedValue([])
+    vi.mocked(levelsApi.listSkillLevels).mockResolvedValue([
+      { id: 'l4', label_fr: 'Confirmé', label_en: null, rank: 4, active: true },
+    ])
+  })
+
+  it('résume les compétences et leur niveau en texte, modifiées sur leur propre écran', async () => {
+    vi.mocked(cvApi.getMasterCv).mockResolvedValue({
+      content: { ...structuredClone(CONTENT), skills: [{ name: 'Vue.js', level: 4, years: 6 }] },
+      updated_at: '2027-01-05T10:00:00Z',
+    })
+    const wrapper = await mountPage()
+    await flushPromises()
+
+    const summary = wrapper.get('section[aria-labelledby="skills-summary-title"]')
+    expect(summary.get('li').text()).toContain('Vue.js')
+    expect(summary.get('.meter__text').text()).toBe('Confirmé')
+    expect(summary.get('a').text()).toBe('Gérer mes compétences')
+  })
+
+  it('résume diplômes et certifications, modifiés sur leur propre écran', async () => {
+    vi.mocked(cvApi.getMasterCv).mockResolvedValue({
+      content: {
+        ...structuredClone(CONTENT),
+        education: [{ degree: 'Master fictif', school: null, year: 2014 }],
+      },
+      updated_at: '2027-01-05T10:00:00Z',
+    })
+    const wrapper = await mountPage()
+    await flushPromises()
+
+    const summary = wrapper.get('section[aria-labelledby="training-summary-title"]')
+    expect(summary.text()).toContain('Master fictif')
+    expect(summary.text()).toContain('Gérer les formations et certifications')
+  })
+
+  it('montre à qui le CV a été partagé, version par version', async () => {
+    vi.mocked(cvApi.listVersions).mockResolvedValue([
+      { id: 'v1', consultant_id: 'c1', name: 'AO Banque', status: 'sent', updated_at: '' },
+      { id: 'v2', consultant_id: 'c1', name: 'Brouillon', status: 'draft', updated_at: '' },
+    ])
+    vi.mocked(cvApi.listShares).mockImplementation(async (versionId) =>
+      versionId === 'v1'
+        ? [
+            {
+              id: 's1',
+              expires_at: '2999-01-01T00:00:00Z',
+              allow_download: false,
+              revoked_at: null,
+              created_at: '2027-01-01T00:00:00Z',
+              recipients: [
+                {
+                  id: 'r1',
+                  name: 'Alex Exemple',
+                  email: 'alex@example.org',
+                  revoked_at: null,
+                  views: 1,
+                  downloads: 0,
+                  last_viewed_at: null,
+                },
+              ],
+            },
+          ]
+        : [],
+    )
+    const wrapper = await mountPage()
+    await flushPromises()
+
+    expect(cvApi.listVersions).toHaveBeenCalledWith('c1')
+    const shares = wrapper.get('section[aria-labelledby="shares-title"]')
+    expect(shares.findAll('h3').map((h) => h.text())).toEqual(['AO Banque'])
+    expect(shares.text()).toContain('Alex Exemple')
+  })
+
+  it('garde le CV modifiable si les partages ne se chargent pas', async () => {
+    vi.mocked(cvApi.listVersions).mockRejectedValue(
+      new ApiError('NETWORK_ERROR', 0, 'Serveur injoignable.'),
+    )
+    const wrapper = await mountPage()
+    await flushPromises()
+
+    expect(wrapper.find('form').exists()).toBe(true)
+    expect(wrapper.find('section[aria-labelledby="shares-title"]').exists()).toBe(false)
+  })
+
+  it('charge le CV maître du consultant connecté et affiche sa dernière mise à jour', async () => {
+    const wrapper = await mountPage()
+    await flushPromises()
+
+    expect(cvApi.getMasterCv).toHaveBeenCalledWith('c1')
+    expect(wrapper.text()).toContain('Dernière mise à jour')
+    expect((wrapper.get('#job-title').element as HTMLInputElement).value).toBe('Développeuse')
+  })
+
+  it('enregistre le CV puis affiche son rendu', async () => {
+    vi.mocked(cvApi.saveMasterCv).mockImplementation(async (_id, content) => ({
+      content,
+      updated_at: '2027-01-06T10:00:00Z',
+    }))
+    vi.mocked(cvApi.previewMasterCv).mockResolvedValue('<p>rendu</p>')
+    const wrapper = await mountPage()
+    await flushPromises()
+
+    await wrapper.get('#job-title').setValue('Architecte')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(cvApi.saveMasterCv).toHaveBeenCalledWith(
+      'c1',
+      expect.objectContaining({ job_title: 'Architecte' }),
+    )
+    expect(wrapper.get('output').text()).toBe('CV enregistré.')
+    expect(wrapper.get('iframe').attributes('srcdoc')).toBe('<p>rendu</p>')
+  })
+
+  it('prévisualise le CV enregistré', async () => {
+    vi.mocked(cvApi.previewMasterCv).mockResolvedValue('<p>rendu</p>')
+    const wrapper = await mountPage()
+    await flushPromises()
+
+    await wrapper
+      .findAll('button')
+      .find((b) => b.text().includes('Prévisualiser'))!
+      .trigger('click')
+    await flushPromises()
+
+    expect(cvApi.previewMasterCv).toHaveBeenCalledWith('c1')
+    expect(wrapper.find('iframe').exists()).toBe(true)
+  })
+
+  it('affiche l’erreur de chargement et ne propose pas d’enregistrer', async () => {
+    vi.mocked(cvApi.getMasterCv).mockRejectedValue(
+      new ApiError('CONSULTANT_NOT_FOUND', 404, 'Consultant introuvable.'),
+    )
+    const wrapper = await mountPage()
+    await flushPromises()
+
+    expect(wrapper.get('output').text()).toBe('Consultant introuvable.')
+    expect(wrapper.find('form').exists()).toBe(false)
+    expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeDefined()
+  })
+
+  it('affiche l’erreur d’enregistrement', async () => {
+    vi.mocked(cvApi.saveMasterCv).mockRejectedValue(
+      new ApiError('VALIDATION_ERROR', 400, 'CV invalide.'),
+    )
+    const wrapper = await mountPage()
+    await flushPromises()
+
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(wrapper.get('output').text()).toBe('CV invalide.')
+  })
+
+  it('demande confirmation avant de quitter avec des modifications non enregistrées', async () => {
+    const wrapper = await mountPage()
+    await flushPromises()
+    await wrapper.get('#job-title').setValue('Architecte')
+
+    const navigation = leave()
+    await flushPromises()
+    const dialog = wrapper.get('dialog')
+    expect(dialog.attributes('open')).toBeDefined()
+    expect(dialog.text()).toContain('Quitter sans enregistrer ?')
+    await dialog
+      .findAll('button')
+      .find((b) => b.text() === 'Rester sur la page')!
+      .trigger('click')
+    await navigation
+
+    expect(router.currentRoute.value.name).toBe(RouteName.MyCv)
+    expect(wrapper.get('dialog').attributes('open')).toBeUndefined()
+    expect((wrapper.get('#job-title').element as HTMLInputElement).value).toBe('Architecte')
+  })
+
+  it('quitte sans enregistrer quand on le confirme', async () => {
+    const wrapper = await mountPage()
+    await flushPromises()
+    await wrapper.get('#job-title').setValue('Architecte')
+
+    const navigation = leave()
+    await flushPromises()
+    await wrapper
+      .get('dialog')
+      .findAll('button')
+      .find((b) => b.text() === 'Quitter sans enregistrer')!
+      .trigger('click')
+    await navigation
+
+    expect(router.currentRoute.value.name).toBe(RouteName.MyTraining)
+    expect(cvApi.saveMasterCv).not.toHaveBeenCalled()
+  })
+
+  it('ne demande rien sans modification, ni une fois le CV enregistré', async () => {
+    vi.mocked(cvApi.saveMasterCv).mockImplementation(async (_id, content) => ({
+      // A copy, as the server sends back (structuredClone refuses Vue proxies).
+      content: JSON.parse(JSON.stringify(content)) as CvContent,
+      updated_at: '2027-01-06T10:00:00Z',
+    }))
+    const wrapper = await mountPage()
+    await flushPromises()
+    const unload = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(unload)
+    expect(unload.defaultPrevented).toBe(false)
+
+    await wrapper.get('#job-title').setValue('Architecte')
+    const pending = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(pending)
+    expect(pending.defaultPrevented).toBe(true)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    await leave()
+
+    expect(router.currentRoute.value.name).toBe(RouteName.MyTraining)
+  })
+
+  it('ne retient pas l’utilisateur que la session renvoie à la connexion', async () => {
+    const wrapper = await mountPage()
+    await flushPromises()
+    await wrapper.get('#job-title').setValue('Architecte')
+
+    useSessionStore().user = null
+    await router.push({ name: RouteName.Login })
+
+    expect(router.currentRoute.value.name).toBe(RouteName.Login)
+  })
+})

@@ -1,17 +1,15 @@
-/** Main router: mounts the master CV referentials (the `/api` prefix is stripped by the proxy). */
+/** Referentials router (the `/api` prefix is stripped by the proxy; the session guard is mounted by the application). */
 import { Router } from 'express'
-import { certificationRouter } from './certification.routes.ts'
-import { sectorRouter } from './sector.routes.ts'
-import { skillLevelRouter } from './skill-level.routes.ts'
-import { skillRouter } from './skill.routes.ts'
+import type { AppServices } from '../composition.ts'
+import { createCertificationRouter } from './certification.routes.ts'
+import { createSectorRouter } from './sector.routes.ts'
+import { createSkillLevelRouter } from './skill-level.routes.ts'
+import { createSkillRouter } from './skill.routes.ts'
 
-// No access control yet: writes will be restricted to the HR and Administrator roles;
-// autocomplete (GET /suggest) and POST /skills/resolve will stay open to any signed-in user.
-
-/** Referentials router. */
-export const router = Router()
-
-router.use('/skills', skillRouter)
-router.use('/skill-levels', skillLevelRouter)
-router.use('/sectors', sectorRouter)
-router.use('/certifications', certificationRouter)
+/** Referentials router: any signed-in user reads them, HR and administrators write them. */
+export const createReferentialsRouter = (services: AppServices): Router =>
+  Router()
+    .use('/skills', createSkillRouter(services.skills))
+    .use('/skill-levels', createSkillLevelRouter(services.skillLevels))
+    .use('/sectors', createSectorRouter(services.sectors))
+    .use('/certifications', createCertificationRouter(services.certifications))

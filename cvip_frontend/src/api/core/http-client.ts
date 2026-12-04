@@ -1,4 +1,4 @@
-/** Single HTTP client of the application: JSON requests on `/api` and conversion of errors into `ApiError`. */
+/** Single HTTP client of the application: JSON requests on `/api` with the session cookie, and conversion of errors into `ApiError`. */
 import { ApiError, type ApiErrorCode } from './api-error'
 
 /** Common prefix of the API addresses (same origin: Vite proxy in dev, nginx in production). */
@@ -9,6 +9,13 @@ interface BackendErrorBody {
   code?: ApiErrorCode
   message?: string
   details?: unknown
+}
+
+let onSessionExpired: (() => void) | null = null
+
+/** Registers what to do when the server ends the session (expired token, disabled account). */
+export function setSessionExpiredHandler(handler: (() => void) | null): void {
+  onSessionExpired = handler
 }
 
 /** Converts an error response into an `ApiError`; without a usable JSON body it is `INTERNAL_ERROR`. */
@@ -27,19 +34,40 @@ async function toApiError(response: Response): Promise<ApiError> {
   )
 }
 
-/** Sends a request to the API and returns the JSON body; throws `ApiError` on failure. */
-export async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+/** Sends a request and returns the raw response; throws `ApiError` on failure. */
+async function send(path: string, init: RequestInit): Promise<Response> {
   let response: Response
   try {
+    // The session travels in an HttpOnly cookie, sent by the browser on same-origin requests: this code never sees it.
     response = await fetch(`${BASE_URL}${path}`, {
       ...init,
+      credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json', ...init.headers },
     })
   } catch {
     throw new ApiError('NETWORK_ERROR', 0, 'Le serveur est injoignable.')
   }
+  if (!response.ok) {
+    const error = await toApiError(response)
+    if (error.code === 'INVALID_TOKEN') onSessionExpired?.()
+    throw error
+  }
+  return response
+}
 
-  if (!response.ok) throw await toApiError(response)
+/** Sends a request to the API and returns the JSON body; throws `ApiError` on failure. */
+export async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const response = await send(path, init)
   if (response.status === 204) return undefined as T
   return (await response.json()) as T
+}
+
+/** Fetches a text resource of the API (HTML preview of a CV). */
+export async function requestText(path: string): Promise<string> {
+  return (await send(path, {})).text()
+}
+
+/** Fetches a file of the API (PDF of a CV). */
+export async function requestBlob(path: string): Promise<Blob> {
+  return (await send(path, {})).blob()
 }

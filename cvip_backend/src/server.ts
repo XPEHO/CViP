@@ -2,6 +2,7 @@
 import { fileURLToPath } from 'node:url'
 import { runner } from 'node-pg-migrate'
 import { createApp } from './app.ts'
+import { createServices } from './composition.ts'
 import { config } from './config/env.ts'
 import { AppDataSource } from './db/data-source.ts'
 
@@ -21,7 +22,7 @@ try {
 
 await AppDataSource.initialize()
 
-const server = createApp().listen(config.port, () => {
+const server = createApp(createServices(AppDataSource)).listen(config.port, () => {
   console.log(`API listening on http://localhost:${config.port}`)
 })
 

@@ -8,24 +8,26 @@ Node 26, Vue 3 en TypeScript strict (`<script setup lang="ts">`, `defineProps<{ 
 
 ## Structure (`src/`)
 
-| Dossier          | Rôle                                                                                                                   |
-| ---------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `api/core/`      | `http-client.ts` (`request<T>()`, seul point d'appel à `fetch`, préfixe `/api`) et `api-error.ts` (`ApiError`).        |
-| `api/<domaine>/` | Un module par domaine (`health/health.api.ts`…) : fonctions typées qui appellent `request`.                            |
-| `router/`        | `index.ts` et `route-name.ts` (enum `RouteName` : on ne référence jamais une route par une chaîne).                    |
-| `views/`         | Une vue par route (`<Nom>View.vue`) : assemble des composants, charge ses données via un composable.                   |
-| `components/`    | Composants réutilisables, sans appel API direct (données et événements par props/emits). Ex. `ApiStatus.vue`.          |
-| `composables/`   | Logique réactive partagée (`useXxx`). Ex. `useLoadState(loader)` : `data`, `error`, `loading`, `load()`.               |
-| `stores/`        | Stores Pinia en « setup stores » (`defineStore('nom', () => { … })`), un fichier par store. Vide pour l'instant.       |
-| `services/`      | Logique métier pure côté client (validation de formulaire, calculs), sans Vue ni appel réseau. Vide pour l'instant.    |
-| `utils/`         | Utilitaires purs. `utils/errors/error-message.ts` : `errorMessage(error)` donne le texte à afficher d'après le `code`. |
-| `assets/`        | `main.scss` : variables de thème (`:root`), réinitialisation, focus visible.                                           |
+| Dossier          | Rôle                                                                                                                                                                                      |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `api/core/`      | `http-client.ts` (`request<T>()`, seul point d'appel à `fetch`, préfixe `/api`) et `api-error.ts` (`ApiError`).                                                                           |
+| `api/<domaine>/` | Un module par domaine (`auth/auth.api.ts`, `cv/cv.api.ts`) : fonctions typées qui appellent `request`.                                                                                    |
+| `router/`        | `index.ts` et `route-name.ts` (enum `RouteName` : on ne référence jamais une route par une chaîne).                                                                                       |
+| `views/`         | Une vue par route (`<Nom>View.vue`) : assemble des composants, charge ses données via un composable.                                                                                      |
+| `components/`    | Composants réutilisables, sans appel API direct (données et événements par props/emits). Ex. `SharePanel.vue`.                                                                            |
+| `composables/`   | Logique réactive partagée (`useXxx`), à créer quand deux vues en ont besoin. `useActionStatus` : message de statut et enveloppe `attempt` de toute action (erreur ou succès, `<output>`). |
+| `stores/`        | Stores Pinia en « setup stores » (`defineStore('nom', () => { … })`), un fichier par store (`session.ts`).                                                                                |
+| `services/`      | Logique métier pure côté client (validation de formulaire, calculs), sans Vue ni appel réseau (`list`, `cv-freshness`…).                                                                  |
+| `utils/`         | Utilitaires purs. `utils/errors/error-message.ts` : `errorMessage(error)` donne le texte à afficher d'après le `code`.                                                                    |
+| `assets/`        | `main.scss` : variables de thème (`:root`), réinitialisation, focus visible.                                                                                                              |
 
-Les tests sont à côté du code (`foo.ts` + `foo.spec.ts`). `stores/` et `services/` ne contiennent qu'un `.gitkeep` (Git ne suit pas les dossiers vides) : le supprimer au premier fichier réel. `HomeView` montre l'enchaînement attendu : `api/` (appel) → composable (`useLoadState`) → composant (`ApiStatus`) → `errorMessage` pour l'erreur.
+Les tests sont à côté du code (`foo.ts` + `foo.spec.ts`). Enchaînement attendu : `api/` (appel) → vue ou composable → `errorMessage` pour afficher l'erreur.
 
+- **Droits** : le serveur renvoie les capacités de l'utilisateur (`SessionUser.capabilities`, `GET /auth/me`) ; le frontend ne réécrit jamais la liste des rôles autorisés. Écrans et navigation (`meta.access` des routes, `canOpen`) et actions (`session.can('writeVersions')`, `account.manageable`) s'y réfèrent. Le serveur reste seul juge.
+- **Session** : le jeton est dans un cookie `HttpOnly` et `SameSite=Strict` posé par le serveur ; le frontend ne le lit ni ne le stocke jamais (ni `sessionStorage` ni `localStorage`). `restore()` demande `/auth/me` une fois par chargement de page et ne conclut « non connecté » que sur un 401. `session.logout()` ferme les sessions côté serveur (`POST /auth/logout`, qui efface le cookie), puis oublie l'utilisateur même si le serveur est injoignable.
 - **Erreurs d'API** : toute réponse d'erreur du backend est `{ code, message, details? }` et devient une `ApiError(code, status, message, details)`. Le frontend **se base sur `code`, jamais sur le texte du message**. `ApiErrorCode` est le miroir du type `ErrorCode` du backend : le mettre à jour avec lui. `NETWORK_ERROR` (statut 0) est produit par le client quand le serveur ne répond pas.
 - **Styles : SCSS uniquement**, jamais de CSS (`<style scoped lang="scss">`, fichiers `.scss`). Couleurs et espacements via les variables `:root`, tailles en `rem`.
-- **Accessibilité** : lien d'évitement, repères (`header`, `main`), `<output>` pour les messages d'état (rôle `status` implicite, règle Sonar S6819), focus visible. Les écrans doivent respecter RGAA / WCAG 2.1 AA (contrôle axe prévu en E2E).
+- **Accessibilité** : lien d'évitement, repères (`header`, `main`), `<output>` pour les messages d'état (rôle `status` implicite, règle Sonar S6819), focus visible. Les écrans doivent respecter RGAA / WCAG 2.1 AA (contrôle axe automatique en fin de chaque test Playwright, voir [cvip_playwright/CLAUDE.md](../cvip_playwright/CLAUDE.md)).
 - **Commentaires** : voir « Commentaires (TSDoc) » dans [../CLAUDE.md](../CLAUDE.md). `file-headers.spec.ts` vérifie l'en-tête de chaque fichier ; ESLint (`eslint-plugin-jsdoc`) impose la ligne sur chaque fonction, interface et classe.
 
 ## Commandes

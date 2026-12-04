@@ -1,0 +1,24 @@
+import { describe, expect, it } from 'vitest'
+import { ageLabel, isStale } from './cv-freshness'
+
+const NOW = new Date('2026-11-27T12:00:00Z')
+
+describe('ageLabel', () => {
+  it.each([
+    ['2026-11-27T08:00:00Z', 'Aujourd’hui'],
+    ['2026-11-26T12:00:00Z', 'Il y a 1 jour'],
+    ['2026-11-18T12:00:00Z', 'Il y a 9 jours'],
+    ['2026-10-20T12:00:00Z', 'Il y a 1 mois'],
+    ['2026-07-27T12:00:00Z', 'Il y a 4 mois'],
+    ['2025-09-27T12:00:00Z', 'Il y a 14 mois'],
+  ])('%s → %s', (date, expected) => {
+    expect(ageLabel(date, NOW)).toBe(expected)
+  })
+})
+
+describe('isStale', () => {
+  it('signale un CV non mis à jour depuis au moins le nombre de mois donné', () => {
+    expect(isStale('2026-05-27T12:00:00Z', NOW, 6)).toBe(true)
+    expect(isStale('2026-05-28T12:00:00Z', NOW, 6)).toBe(false)
+  })
+})

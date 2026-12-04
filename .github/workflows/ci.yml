@@ -57,10 +57,8 @@ jobs:
     timeout-minutes: 30
 
     # Integration tests start their own Postgres (Testcontainers, runner Docker).
-    env:
-      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-      SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
-
+    # The Sonar secrets are given to the Sonar steps only: `npm ci`, lint and tests run
+    # dependency code, which must never see them.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -95,11 +93,23 @@ jobs:
         run: |
           sed -i 's#^SF:#SF:cvip_backend/#' cvip_backend/coverage/lcov.info
           sed -i 's#^SF:#SF:cvip_frontend/#' cvip_frontend/coverage/lcov.info
+          sed -i 's#^SF:#SF:cvip_cv_render/#' cvip_cv_render/coverage/lcov.info
 
-      # Without a token (fork PR, Dependabot), the analysis is skipped
+      # Without a token (fork PR, Dependabot), the analysis is skipped. `secrets` cannot be read in an
+      # `if`: this step only tells whether the token exists.
+      - name: Sonar token
+        id: sonar
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: |
+          if [ -n "$SONAR_TOKEN" ]; then echo "present=true" >> "$GITHUB_OUTPUT"; else echo "present=false" >> "$GITHUB_OUTPUT"; fi
+
       - name: SonarQube
-        if: env.SONAR_TOKEN != ''
+        if: steps.sonar.outputs.present == 'true'
         uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
 
       - name: Build
         if: needs.changes.outputs.code == 'true'
@@ -190,7 +200,7 @@ jobs:
           semgrep scan
           --config p/typescript --config p/nodejs
           --metrics off --error --quiet
-          cvip_backend/src cvip_frontend/src cvip_cucumber/features cvip_playwright/tests
+          cvip_backend/src cvip_frontend/src cvip_cv_render/src cvip_cucumber/features cvip_playwright/tests
 
   e2e:
     # Full stack (database, backend, frontend) started by Docker Compose, then tested from outside:
@@ -223,12 +233,26 @@ jobs:
             echo "POSTGRES_DB=cvip"
             echo "POSTGRES_PORT=5432"
             echo "PORT=3000"
+            echo "JWT_SECRET=$(openssl rand -hex 32)"
             echo "FRONTEND_PORT=8080"
           } > .env
 
       - name: Start the stack
         if: needs.changes.outputs.code == 'true'
         run: docker compose up -d --build --wait
+
+      # Every route needs a session: the first administrator is created like in production, with a final
+      # password known to the run (masked in the logs), so that the suite can sign in again.
+      - name: Seed the E2E administrator
+        if: needs.changes.outputs.code == 'true'
+        run: |
+          password="E2e-$(openssl rand -hex 16)-Aa1"
+          echo "::add-mask::$password"
+          docker compose exec -T -e SEED_ADMIN_PASSWORD="$password" backend node dist/scripts/seed-admin.js e2e-admin@example.org
+          {
+            echo "E2E_ADMIN_EMAIL=e2e-admin@example.org"
+            echo "E2E_ADMIN_PASSWORD=$password"
+          } >> "$GITHUB_ENV"
 
       - name: Cucumber (API)
         if: needs.changes.outputs.code == 'true' && matrix.suite == 'api'

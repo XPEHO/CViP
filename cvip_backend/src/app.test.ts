@@ -1,6 +1,11 @@
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { startTestDatabase, startTestServer } from './test-utils/integration.ts'
+import {
+  createAccount,
+  signIn,
+  startTestDatabase,
+  startTestServer,
+} from './test-utils/integration.ts'
 import type { TestDatabase, TestServer } from './test-utils/integration.ts'
 
 let database: TestDatabase
@@ -22,10 +27,24 @@ test('GET /health renvoie ok quand la base répond', async () => {
   assert.deepEqual(res.body, { status: 'ok', db: 'connected' })
 })
 
-test('route inconnue renvoie 404', async () => {
-  const res = await server.api.get('/inconnue')
+test('route inconnue : 401 sans session, 404 avec', async () => {
+  const anonymous = await server.api.get('/inconnue')
+  assert.equal(anonymous.status, 401)
+  assert.equal(anonymous.body.code, 'AUTH_REQUIRED')
+
+  await createAccount(database, 'admin@example.com', ['admin'])
+  const res = await (await signIn(server.api, 'admin@example.com')).get('/inconnue')
   assert.equal(res.status, 404)
   assert.deepEqual(res.body, { code: 'NOT_FOUND', message: 'Route introuvable' })
+})
+
+test('un corps JSON jusqu’à 1 Mo est accepté, au-delà il est refusé', async () => {
+  const filler = (size: number) => JSON.stringify({ name: 'x'.repeat(size) })
+  const accepted = await server.api.postRaw('/auth/login', filler(500_000))
+  assert.notEqual(accepted.body.code, 'PAYLOAD_TOO_LARGE')
+  const refused = await server.api.postRaw('/auth/login', filler(1_100_000))
+  assert.equal(refused.status, 413)
+  assert.equal(refused.body.code, 'PAYLOAD_TOO_LARGE')
 })
 
 test('corps JSON mal formé renvoie BAD_REQUEST', async () => {

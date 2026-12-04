@@ -5,7 +5,7 @@ import type { NextFunction } from 'express'
 import { ReferentialTargetInactiveError } from '../services/referential.errors.ts'
 import type { MergeableReferentialService } from '../services/referential.service.ts'
 import { asResponse, fakeReq, fakeRes } from '../test-utils/http.ts'
-import { ApiError } from '../utils/api-error.ts'
+import { ApiError, statusOf } from '../utils/api-error.ts'
 import {
   createMergeableReferentialController,
   withReferentialErrors,
@@ -28,17 +28,20 @@ const fakeService = (overrides: Partial<MergeableReferentialService<Row>> = {}) 
 
 const options = { domain: 'SECTOR', fields: { name_fr: { type: 'name', required: true } } } as const
 
-test('une erreur métier devient <DOMAINE>_<NATURE> avec le statut associé', async () => {
+test('une erreur métier devient <DOMAINE>_<NATURE>, transmise au gestionnaire global', async () => {
   const handler = withReferentialErrors('SECTOR', async () => {
     throw new ReferentialTargetInactiveError()
   })
-  const res = fakeRes()
-  await handler(fakeReq(), asResponse(res), next)
-  assert.equal(res.statusCode, 409)
-  assert.deepEqual(res.body, {
-    code: 'SECTOR_TARGET_INACTIVE',
-    message: "L'élément cible est désactivé",
-  })
+  await assert.rejects(
+    async () => handler(fakeReq(), asResponse(fakeRes()), next),
+    (error: unknown) => {
+      assert.ok(error instanceof ApiError)
+      assert.equal(error.code, 'SECTOR_TARGET_INACTIVE')
+      assert.equal(error.message, "L'élément cible est désactivé")
+      assert.equal(statusOf(error.code), 409)
+      return true
+    },
+  )
 })
 
 test('une erreur qui n’est pas métier est relancée au gestionnaire global', async () => {

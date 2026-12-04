@@ -2,7 +2,12 @@ import { describe, test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import type { Pool } from 'pg'
-import { startTestDatabase, startTestServer } from '../test-utils/integration.ts'
+import {
+  createAccount,
+  signIn,
+  startTestDatabase,
+  startTestServer,
+} from '../test-utils/integration.ts'
 import type { ApiClient, ApiResponse, TestDatabase, TestServer } from '../test-utils/integration.ts'
 
 // Shape of the items returned by the API, as used in the assertions.
@@ -25,7 +30,9 @@ before(async () => {
   database = await startTestDatabase()
   pool = database.pool
   server = await startTestServer()
-  api = server.api
+  // The referentials need a session: an administrator account writes them.
+  await createAccount(database, 'admin@example.com', ['admin'])
+  api = await signIn(server.api, 'admin@example.com')
 })
 
 after(async () => {
