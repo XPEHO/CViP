@@ -1,0 +1,11 @@
+{
+  "reporter": ["lcov", "text"],
+  "include": ["**"],
+  "exclude": ["vendor/**", "test/**", "**/*.json", "**/*.d.ts"],
+  "exclude-after-remap": true,
+  "check-coverage": true,
+  "lines": 80,
+  "statements": 80,
+  "functions": 80,
+  "branches": 75
+}

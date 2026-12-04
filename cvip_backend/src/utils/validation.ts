@@ -2,6 +2,11 @@
 import { validationError } from './api-error.ts'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+// The labels of the domain cannot contain the dot that separates them: no backtracking, linear time.
+const EMAIL_RE = /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/
+
+/** Longest e-mail address allowed (RFC 5321), checked before the regular expression. */
+const MAX_EMAIL_LENGTH = 254
 
 /** Removes superfluous whitespace from a free-text entry, keeping the case. */
 export const normalizeName = (value: string): string => value.trim().replaceAll(/\s+/g, ' ')
@@ -10,6 +15,29 @@ export const normalizeName = (value: string): string => value.trim().replaceAll(
 export const parseUuid = (value: unknown, label = 'id'): string => {
   if (typeof value !== 'string' || !UUID_RE.test(value)) throw validationError(`${label} invalide`)
   return value.toLowerCase()
+}
+
+/** Plain object, or a validation error naming `label`. */
+export const parseObject = (value: unknown, label: string): Record<string, unknown> => {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw validationError(`${label} doit être un objet`)
+  }
+  return value as Record<string, unknown>
+}
+
+/** Refuses the keys of `record` that are not in `allowed`. */
+export const rejectUnknownKeys = (record: object, allowed: readonly string[]): void => {
+  const unknown = Object.keys(record).filter((key) => !allowed.includes(key))
+  if (unknown.length > 0) throw validationError(`Champ(s) inconnu(s) : ${unknown.join(', ')}`)
+}
+
+/** Lowercase e-mail, checked for a plausible format. */
+export const parseEmail = (value: unknown, label = 'email'): string => {
+  const email = typeof value === 'string' ? value.trim() : ''
+  if (email.length > MAX_EMAIL_LENGTH || !EMAIL_RE.test(email)) {
+    throw validationError(`${label} invalide`)
+  }
+  return email.toLowerCase()
 }
 
 /** Escapes the LIKE special characters so they are taken literally. */
@@ -51,8 +79,8 @@ export type FieldSpec =
 /** Description of the fields accepted by a JSON body, indexed by field name. */
 export type FieldSpecs = Record<string, FieldSpec>
 
-/** Required, normalized name. */
-const parseName = (value: unknown, key: string): string => {
+/** Required, normalized single-line name. */
+export const parseName = (value: unknown, key: string): string => {
   if (typeof value !== 'string' || normalizeName(value) === '') {
     throw validationError(`${key} est obligatoire`)
   }
@@ -113,14 +141,8 @@ export const parseBody = (
   fields: FieldSpecs,
   { partial = false }: { partial?: boolean } = {},
 ): Record<string, unknown> => {
-  const input = body ?? {}
-  if (typeof input !== 'object' || Array.isArray(input)) {
-    throw validationError('Corps de requête invalide')
-  }
-  const record = input as Record<string, unknown>
-
-  const unknown = Object.keys(record).filter((key) => !Object.hasOwn(fields, key))
-  if (unknown.length > 0) throw validationError(`Champ(s) inconnu(s) : ${unknown.join(', ')}`)
+  const record = parseObject(body ?? {}, 'body')
+  rejectUnknownKeys(record, Object.keys(fields))
 
   const values: Record<string, unknown> = {}
   for (const [key, field] of Object.entries(fields)) {

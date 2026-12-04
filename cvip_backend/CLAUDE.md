@@ -17,19 +17,24 @@ TypeScript strict, Node 26 (ESM), Express 5, **TypeORM** (entités à décorateu
 
 `routes → controllers → services → repositories → entities`. Chaque couche n'appelle que celle du dessous.
 
-| Dossier         | Rôle                                                                                                                                        |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `routes/`       | Déclare les routes Express et assemble dépôt, service et contrôleur d'un domaine (`<domaine>.routes.ts`).                                   |
-| `controllers/`  | Gestionnaires `handle*` : lisent la requête via les mappers, appellent le service, répondent, traduisent les erreurs métier en codes d'API. |
-| `services/`     | Règles métier, **sans HTTP ni TypeORM** : le dépôt est injecté, ce qui permet les tests unitaires avec un faux dépôt.                       |
-| `repositories/` | Accès aux données. Seule couche qui parle à TypeORM.                                                                                        |
-| `entities/`     | Entités TypeORM, miroirs manuels des migrations SQL (propriétés camelCase, colonnes snake_case).                                            |
-| `mappers/`      | `http.mapper.ts` : requête ↔ valeurs typées, entités → JSON snake_case. Aucune règle métier.                                                |
-| `middleware/`   | Gestionnaire d'erreurs et route inconnue.                                                                                                   |
-| `utils/`        | `api-error` (codes), `validation`, `naming`, `pg-error`. `config/env.ts` : variables d'environnement.                                       |
-| `db/`           | `data-source.ts` (connexion TypeORM, `withTransaction`).                                                                                    |
+| Dossier         | Rôle                                                                                                                                          |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `routes/`       | Fabriques `create*Router(service)` d'un domaine (`<domaine>.routes.ts`) : reçoivent leur service et le relient aux contrôleurs.               |
+| `controllers/`  | Gestionnaires `handle*` : lisent la requête via les mappers, appellent le service, répondent, traduisent les erreurs métier en codes d'API.   |
+| `services/`     | Règles métier, **sans HTTP ni TypeORM** : le dépôt est injecté, ce qui permet les tests unitaires avec un faux dépôt.                         |
+| `repositories/` | Accès aux données. Seule couche qui parle à TypeORM.                                                                                          |
+| `entities/`     | Entités TypeORM, miroirs manuels des migrations SQL (propriétés camelCase, colonnes snake_case).                                              |
+| `mappers/`      | `http.mapper.ts` : requête ↔ valeurs typées, entités → JSON snake_case. Aucune règle métier.                                                  |
+| `middleware/`   | Garde de session, mot de passe provisoire, capacité d'une route ; `domain-errors.ts` (erreurs métier → codes d'API) ; gestionnaire d'erreurs. |
+| `utils/`        | `api-error` (codes), `validation`, `naming`, `pg-error`. `config/env.ts` : variables d'environnement.                                         |
+| `db/`           | `data-source.ts` (connexion TypeORM, `withTransaction`).                                                                                      |
 
-- `app.ts` exporte `createApp()` (sans effet de bord) ; `server.ts` joue les migrations (**échec = arrêt du processus**), initialise TypeORM puis écoute. `migrations/` est hors de `src/`.
+- `composition.ts` : `createServices(dataSource)` construit tous les services (`AppServices`) et branche le moteur de rendu (chargé à la première utilisation). `server.ts`, le script `seed-admin` et les tests d'intégration l'appellent, puis passent les services à `createApp(services)` ; aucune route ne construit de service ni n'importe la base.
+- **Sécurisé par défaut** : `app.ts` monte d'abord les routes publiques (`/health`, `/p`, `/auth/login`, `/api-docs`), puis le garde de session, puis tout le reste, route inconnue comprise (401 sans session). Une nouvelle route est donc protégée sans rien déclarer ; avec un mot de passe provisoire, seules `/auth/me`, `/auth/me/password` et `/auth/logout` répondent.
+- **Droits** : une seule table, `services/permissions.ts` (capacité → rôles). Les **services** vérifient les droits (`assertCan`, `can`, `mayManageAccount`) ; seuls les référentiels génériques, dont les services ne connaissent pas l'utilisateur, les vérifient par route (`requireCapability`). `/auth/me` renvoie les capacités de l'utilisateur, que le frontend utilise pour afficher ou masquer ses écrans, et la spec OpenAPI les lit dans la même table.
+- `trust proxy` vaut 1 : l'adresse cliente est celle que le proxy (nginx, Vite) ajoute à `X-Forwarded-For`, et c'est elle que comptent les limites de connexion et de pages publiques. Le port du backend ne doit être joignable que par ce proxy.
+- Essais de mot de passe (connexion et liens clients) : comptés **par couple (adresse cliente, compte ou destinataire)** dans `login_attempt` et `share_attempt`, pour que personne ne puisse bloquer un compte ou un lien pour tout le monde. `repositories/attempts.ts` : un seul `UPDATE` compte l'essai et pose le blocage (5 échecs en 15 min, blocage de 15 min, `services/attempts.ts`) ; seule l'empreinte SHA-256 de l'adresse est stockée, et une ligne sans essai depuis un jour est effacée. La réponse d'un compte verrouillé est celle d'un compte inconnu ; une réinitialisation du mot de passe lève tous les verrous du compte.
+- `app.ts` exporte `createApp(services)` (sans effet de bord, ne lit ni la base ni l'environnement : des faux services suffisent pour lister ou tester des routes, voir `routes/documented-routes.test.ts`) ; `server.ts` joue les migrations (**échec = arrêt du processus**), initialise TypeORM puis écoute. `migrations/` est hors de `src/`.
 - Le contrat JSON reste en **snake_case** (`merged_into_id`, `include_merged`, `target_id`) ; les entités sont en camelCase, la conversion est faite par `toResponse` / `getBody`.
 - **Pas de SQL brut hors des repositories**, et seulement dans ces exceptions documentées : l'autocomplétion (jointure sur l'élément canonique), le report de références `cv_*` lors des fusions, la résolution d'une compétence par nom et la permutation des rangs d'un niveau (`unnest`). Tout le reste passe par le dépôt TypeORM / QueryBuilder.
 - Les quatre référentiels (compétences, niveaux, certifications, secteurs) partagent un dépôt, un service, un contrôleur et un routeur génériques (`referential.*`) ; chaque domaine n'ajoute que sa spécification (colonnes, tri) et ses particularités.
@@ -41,14 +46,14 @@ Toute erreur renvoie `{ code, message, details? }`. `code` est stable et c'est l
 
 - Codes globaux : `VALIDATION_ERROR` (400), `BAD_REQUEST` (400), `PAYLOAD_TOO_LARGE` (413), `NOT_FOUND` (route inconnue, 404), `REFERENCED_OR_MISSING` (409), `INTERNAL_ERROR` (500).
 - Codes par domaine, `<DOMAINE>_<NATURE>` (type `ErrorCode` dans `utils/api-error.ts`) : `*_NOT_FOUND` (404), `*_DUPLICATE`, `*_MERGED`, `*_ALREADY_MERGED`, `*_TARGET_MERGED`, `*_TARGET_INACTIVE` (409), `SKILL_DISABLED` (409). Domaines : `SKILL`, `SKILL_LEVEL`, `SECTOR`, `CERTIFICATION`.
-- Les **services** lèvent une classe d'erreur par cas (`ReferentialNotFoundError`, `ReferentialTargetInactiveError`, `SkillDisabledError`… dans `services/referential.errors.ts`, indépendantes de HTTP) ; le **contrôleur** les traduit en `<DOMAINE>_<NATURE>` par `instanceof` (`toReferentialCode`, `withReferentialErrors`). Les **mappers** lèvent `ApiError` / `validationError` (400). Toute autre erreur remonte au `handleError` : les erreurs PostgreSQL attendues (`23503`, `23514`, `22P02`) sont traduites, le reste est journalisé et renvoie `INTERNAL_ERROR` sans détail.
+- Les **services** lèvent une classe d'erreur par cas (`ReferentialNotFoundError`, `SkillDisabledError`… dans `services/*.errors.ts`, indépendantes de HTTP). Un seul endroit les traduit en codes d'API, `handleError` : `middleware/domain-errors.ts` pour les comptes, CV, versions et partages (table classe → code → message), et `withReferentialErrors` pour les référentiels, qui ajoute le préfixe `<DOMAINE>_` puis relance. Les contrôleurs n'attrapent donc rien : un oubli ne peut pas produire un 500. Les **mappers** lèvent `ApiError` / `validationError` (400). Les erreurs PostgreSQL attendues (`23503`, `23514`, `22P02`) sont traduites, le reste est journalisé et renvoie `INTERNAL_ERROR` sans détail.
 - Une violation d'unicité (`23505`) est traduite en `*_DUPLICATE` par le dépôt (`translateUniqueViolation`).
 - Ajouter un code : l'ajouter au type `ErrorCode`, documenter la route dans `config/openapi.ts`, ajouter un test.
 - `/health` (servi en `/api/health` derrière le proxy) garde son propre format (`{ status: 'ok'|'degraded', db: 'connected'|'unavailable' }`), ce n'est pas une erreur d'API. Il n'expose jamais le message d'erreur de la base (endpoint public) : la cause est écrite dans les logs.
 
 ## Documentation OpenAPI
 
-`GET /api-docs` (Swagger UI) et `GET /api-docs.json`. En production, nginx retirant `/api`, elles sont joignables en `/api/api-docs` ; en dev, directement sur `localhost:3000/api-docs`. La spec est **générée** dans `config/openapi.ts` à partir de la description des référentiels (leurs routeurs sont génériques) ; toute route ajoutée ou modifiée doit y figurer. Pas de `swagger-jsdoc` ni de blocs `@openapi` : ils dupliqueraient quatre fois les mêmes blocs.
+`GET /api-docs` (Swagger UI) et `GET /api-docs.json`. En production, nginx retirant `/api`, elles sont joignables en `/api/api-docs` ; en dev, directement sur `localhost:3000/api-docs`. La spec est **générée** dans `config/openapi.ts` : les référentiels à partir de leur description (leurs routeurs sont génériques), les autres domaines opération par opération avec leur accès (`withAccess`), dont les 401 et 403 viennent de la table `services/permissions.ts`. Toute route ajoutée ou modifiée doit y figurer : `routes/documented-routes.test.ts` parcourt l'application montée et échoue sur une route absente de la spec. Pas de `swagger-jsdoc` ni de blocs `@openapi` : ils dupliqueraient quatre fois les mêmes blocs.
 
 ## Commandes
 
@@ -60,6 +65,7 @@ npm run typecheck -w cvip_backend
 npm test -w cvip_backend               # requiert Docker (Postgres jetable par Testcontainers)
 npm run test:coverage -w cvip_backend  # c8 : coverage/lcov.info
 npm run migrate:create -w cvip_backend -- nom-de-la-migration
+npm run seed:admin -w cvip_backend -- admin@exemple.fr   # premier administrateur, mot de passe dans SEED_ADMIN_PASSWORD (voir le README)
 ```
 
 ## Pièges
@@ -75,8 +81,9 @@ npm run migrate:create -w cvip_backend -- nom-de-la-migration
 
 Utiliser `src/test-utils/integration.ts` (le fichier de test démarre sa propre base, donc pas de nettoyage) :
 
-- `before` : `startTestDatabase()` (Postgres 18 jetable, migrations rejouées, pose `DATABASE_URL`, fournit `database.pool` pour les fixtures SQL), puis `startTestServer()` : il initialise TypeORM et démarre l'app. Les imports de l'app sont **dynamiques** dans le helper : `config/env.ts` lit `DATABASE_URL` à l'import, un `import` statique de l'app en haut du fichier échouerait.
-- `server.api` : `get`, `post`, `patch`, `put`, `postRaw` ; renvoie `{ status, body }`.
+- `before` : `startTestDatabase()` (Postgres 18 jetable, migrations rejouées, pose `DATABASE_URL`, fournit `database.pool` pour les fixtures SQL), puis `startTestServer()` : il initialise TypeORM et démarre l'app. Les imports de `composition` et de `db/data-source` sont **dynamiques** dans le helper : `config/env.ts` lit `DATABASE_URL` à l'import, un `import` statique en haut du fichier échouerait.
+- `server.api` : `get`, `post`, `patch`, `put`, `postRaw`, `as(jeton)` ; renvoie `{ status, body }`. Chaque requête porte une adresse cliente distincte (`X-Forwarded-For`) : les limites par adresse ne se mélangent pas d'un test à l'autre.
+- Comptes de test : `createAccount(database, email, roles, consultantId?)`, `insertConsultant(database, email)` et `signIn(api, email)` (mot de passe `TEST_PASSWORD`), jamais d'`INSERT INTO app_user` recopié dans un test.
 - `after` : `server.close()` (ferme aussi TypeORM) puis `database.stop()`.
 - Chaque fichier a sa base ; les fichiers tournent en parallèle, donc ne pas supposer d'état partagé.
 - Tests unitaires de services, mappers et contrôleurs : faux dépôt injecté et faux `req`/`res` (`src/test-utils/http.ts`), sans Docker.

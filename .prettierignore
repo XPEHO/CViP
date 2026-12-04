@@ -8,3 +8,4 @@ doc/
 cvip_cucumber/report/
 cvip_playwright/report/
 cvip_playwright/test-results/
+cvip_cv_render/vendor/

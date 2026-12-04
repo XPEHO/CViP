@@ -1,6 +1,9 @@
 # language: fr
 Fonctionnalité: Échelle de niveaux de compétence
 
+  Contexte:
+    Soit je suis connecté en tant qu’administrateur
+
   Scénario: Une échelle de 1 à 5 est proposée par défaut
     Quand je lis "/skill-levels?active=true"
     Alors je reçois le statut 200

@@ -1,6 +1,9 @@
 # language: fr
 Fonctionnalité: Référentiels de secteurs et de certifications
 
+  Contexte:
+    Soit je suis connecté en tant qu’administrateur
+
   Scénario: Un secteur se retrouve par son libellé anglais
     Soit l'élément "banque" est créé sur "/sectors" avec le corps :
       """

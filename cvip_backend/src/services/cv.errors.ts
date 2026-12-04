@@ -1,0 +1,20 @@
+/** Business errors of the CVs, versions and shares (independent of HTTP). */
+
+/** No consultant with this identifier, or no master CV for them. */
+export class ConsultantNotFoundError extends Error {}
+
+/** A sector of the CV does not exist in the referential. */
+export class UnknownSectorError extends Error {
+  constructor(readonly sector: string) {
+    super(`Secteur inconnu : ${sector}`)
+  }
+}
+
+/** No version with this identifier. */
+export class VersionNotFoundError extends Error {}
+
+/** No share with this identifier. */
+export class ShareNotFoundError extends Error {}
+
+/** No share recipient with this identifier. */
+export class ShareRecipientNotFoundError extends Error {}

@@ -1,4 +1,10 @@
-/** OpenAPI specification of the API, generated from the description of the referentials (generic router). */
+/** OpenAPI specification of the API, generated from the description of the routes and the access table. */
+import { CV_SECTION_IDS } from 'cvip_cv_render/document'
+import { CV_VERSION_STATUSES } from '../entities/CvVersion.ts'
+import { USER_ROLES } from '../entities/roles.ts'
+import { MAX_SHARE_RECIPIENTS } from '../mappers/cv.mapper.ts'
+import { CAPABILITIES, PERMISSIONS } from '../services/permissions.ts'
+import type { Capability } from '../services/permissions.ts'
 import type { ReferentialDomain } from '../utils/api-error.ts'
 
 /** OpenAPI specification fragment (any JSON object). */
@@ -316,6 +322,596 @@ const schemas: Json = {
       active: { type: 'boolean' },
     },
   },
+  Role: { type: 'string', enum: [...USER_ROLES] },
+  LoginRequest: {
+    type: 'object',
+    required: ['email', 'password'],
+    properties: { email: { type: 'string', format: 'email' }, password: { type: 'string' } },
+  },
+  PasswordChangeRequest: {
+    type: 'object',
+    required: ['current_password', 'new_password'],
+    properties: {
+      current_password: { type: 'string' },
+      new_password: {
+        type: 'string',
+        description:
+          '12 caractères et trois types parmi minuscules, majuscules, chiffres, symboles',
+      },
+    },
+  },
+  AuthUser: {
+    type: 'object',
+    properties: {
+      id: uuid,
+      email: { type: 'string' },
+      roles: array(ref('Role')),
+      consultant_id: nullable(uuid),
+      must_change_password: { type: 'boolean' },
+      capabilities: array({ type: 'string', enum: CAPABILITIES }),
+    },
+  },
+  Session: { type: 'object', properties: { user: ref('AuthUser') } },
+  Account: {
+    type: 'object',
+    properties: {
+      id: uuid,
+      email: { type: 'string' },
+      roles: array(ref('Role')),
+      consultant_id: nullable(uuid),
+      active: { type: 'boolean' },
+      must_change_password: { type: 'boolean' },
+      temporary_password_expires_at: nullable(date),
+      locked_until: {
+        ...nullable(date),
+        description:
+          'Fin du verrou en cours depuis au moins une adresse cliente (5 échecs de connexion) ; null sinon',
+      },
+      created_at: date,
+      manageable: {
+        type: 'boolean',
+        description: 'L’utilisateur connecté peut réinitialiser, désactiver ou modifier ce compte',
+      },
+    },
+  },
+  AccountCreated: {
+    allOf: [
+      ref('Account'),
+      { type: 'object', properties: { temporary_password: { type: 'string' } } },
+    ],
+  },
+  AccountRequest: {
+    type: 'object',
+    required: ['email', 'roles'],
+    properties: {
+      email: { type: 'string', format: 'email' },
+      roles: { ...array(ref('Role')), minItems: 1, uniqueItems: true },
+      first_name: { type: 'string', description: 'Obligatoire avec le rôle consultant' },
+      last_name: { type: 'string', description: 'Obligatoire avec le rôle consultant' },
+    },
+  },
+  AccountUpdate: {
+    type: 'object',
+    properties: {
+      active: { type: 'boolean' },
+      roles: { ...array(ref('Role')), minItems: 1, uniqueItems: true },
+      first_name: { type: 'string', description: 'Pour ajouter le rôle consultant' },
+      last_name: { type: 'string', description: 'Pour ajouter le rôle consultant' },
+    },
+  },
+  Consultant: {
+    type: 'object',
+    properties: {
+      id: uuid,
+      first_name: { type: 'string' },
+      last_name: { type: 'string' },
+      job_title: nullable({ type: 'string' }),
+      cv_updated_at: date,
+      skills: {
+        ...array({ type: 'string' }),
+        description: 'Compétences du CV maître, dans l’ordre du CV',
+      },
+    },
+  },
+  CvSkill: {
+    type: 'object',
+    required: ['name'],
+    properties: {
+      name: { type: 'string', description: 'Nom du référentiel ; un nom inconnu y est ajouté' },
+      level: nullable({ type: 'integer', minimum: 1, maximum: 5 }),
+      years: nullable({ type: 'integer', minimum: 0, maximum: 60 }),
+      hidden: { type: 'boolean', description: 'Version seulement : compétence absente du CV' },
+      featured: {
+        type: 'boolean',
+        description:
+          'Version seulement : nommée sous le titre (« Spécialiste … ») et placée en tête ; 5 au plus, jamais une compétence masquée',
+      },
+    },
+  },
+  CvContent: {
+    type: 'object',
+    description: 'Textes en Markdown limité (gras, italique, listes) ; le HTML est refusé.',
+    properties: {
+      first_name: { type: 'string', description: 'Lu depuis la fiche consultant' },
+      last_name: { type: 'string', description: 'Lu depuis la fiche consultant' },
+      job_title: { type: 'string' },
+      years_of_experience: nullable({ type: 'integer', minimum: 0, maximum: 60 }),
+      summary: { type: 'string' },
+      skills: array(ref('CvSkill')),
+      languages: array({ type: 'object' }),
+      education: array({ type: 'object' }),
+      certifications: array({ type: 'object' }),
+      experiences: array({ type: 'object' }),
+      sectors: array({ type: 'string' }),
+      interests: { type: 'string' },
+    },
+  },
+  MasterCv: { type: 'object', properties: { content: ref('CvContent'), updated_at: date } },
+  MasterCvInput: {
+    type: 'object',
+    required: ['content'],
+    properties: { content: ref('CvContent') },
+  },
+  CvLayout: {
+    type: 'object',
+    properties: {
+      order: array({ type: 'string', enum: [...CV_SECTION_IDS] }),
+      hidden: array({ type: 'string', enum: [...CV_SECTION_IDS] }),
+      anonymized: { type: 'boolean' },
+    },
+  },
+  VersionSummary: {
+    type: 'object',
+    properties: {
+      id: uuid,
+      consultant_id: uuid,
+      name: { type: 'string' },
+      status: { type: 'string', enum: [...CV_VERSION_STATUSES] },
+      source_updated_at: date,
+      outdated: { type: 'boolean', description: 'Le CV maître a changé depuis l’instantané' },
+      created_at: date,
+      updated_at: date,
+    },
+  },
+  Version: {
+    allOf: [
+      ref('VersionSummary'),
+      { type: 'object', properties: { content: ref('CvContent'), layout: ref('CvLayout') } },
+    ],
+  },
+  VersionCreate: { type: 'object', required: ['name'], properties: { name: { type: 'string' } } },
+  VersionUpdate: {
+    type: 'object',
+    properties: {
+      name: { type: 'string' },
+      status: { type: 'string', enum: [...CV_VERSION_STATUSES] },
+      content: ref('CvContent'),
+      layout: ref('CvLayout'),
+    },
+  },
+  ShareRequest: {
+    type: 'object',
+    required: ['recipients'],
+    properties: {
+      recipients: {
+        type: 'array',
+        minItems: 1,
+        maxItems: MAX_SHARE_RECIPIENTS,
+        items: {
+          type: 'object',
+          required: ['name', 'email'],
+          properties: { name: { type: 'string' }, email: { type: 'string', format: 'email' } },
+        },
+      },
+      expires_in_days: { type: 'integer', minimum: 1, maximum: 90, default: 30 },
+      allow_download: { type: 'boolean', default: false },
+    },
+  },
+  IssuedShare: {
+    type: 'object',
+    properties: {
+      expires_at: date,
+      allow_download: { type: 'boolean' },
+      recipients: array({
+        type: 'object',
+        properties: {
+          id: uuid,
+          name: { type: 'string' },
+          email: { type: 'string' },
+          path: { type: 'string', description: 'Lien personnel `/p/{token}`' },
+          password: { type: 'string' },
+        },
+      }),
+    },
+  },
+  Share: {
+    type: 'object',
+    properties: {
+      id: uuid,
+      expires_at: date,
+      allow_download: { type: 'boolean' },
+      revoked_at: nullable(date),
+      created_at: date,
+      recipients: array({
+        type: 'object',
+        properties: {
+          id: uuid,
+          name: { type: 'string' },
+          email: { type: 'string' },
+          revoked_at: nullable(date),
+          views: { type: 'integer' },
+          downloads: { type: 'integer' },
+          last_viewed_at: nullable(date),
+        },
+      }),
+    },
+  },
+}
+
+/**
+ * Access of an operation: public, any session (even with a temporary password), a session whose password
+ * was changed, or a capability of the access table (`own-cv`: the consultant's own CV, or `readAllCvs`).
+ */
+type Access = 'public' | 'pending' | 'session' | 'own-cv' | Capability
+
+/** French names of the roles, for the 403 descriptions. */
+const ROLE_NAMES: Record<string, string> = {
+  consultant: 'consultants',
+  commercial: 'commerciaux',
+  manager: 'managers',
+  hr: 'RH',
+  admin: 'administrateurs',
+}
+
+/** Roles of a capability, in words. */
+const rolesOf = (capability: Capability): string =>
+  PERMISSIONS[capability].map((role) => ROLE_NAMES[role]).join(', ')
+
+/** Description of the 403 response of a non-public access. */
+const forbiddenDescription = (access: Exclude<Access, 'public' | 'pending'>): string => {
+  if (access === 'session') return 'Mot de passe provisoire à changer (`PASSWORD_CHANGE_REQUIRED`)'
+  if (access === 'own-cv') {
+    return `Réservé au consultant lui-même et aux rôles qui lisent tous les CV : ${rolesOf('readAllCvs')} (\`FORBIDDEN\`, \`PASSWORD_CHANGE_REQUIRED\`)`
+  }
+  return `Réservé aux ${rolesOf(access)} (\`FORBIDDEN\`, \`PASSWORD_CHANGE_REQUIRED\`)`
+}
+
+/** Adds the access responses of an operation: none when public, 401 otherwise, 403 for a restricted one. */
+const withAccess = (access: Access, operation: Json): Json => {
+  if (access === 'public') return { ...operation, security: [] }
+  const responses: Json = {
+    ...(operation.responses as Json),
+    401: errorResponse('Session absente ou invalide (`AUTH_REQUIRED`, `INVALID_TOKEN`)'),
+  }
+  if (access !== 'pending') {
+    responses[403] = errorResponse(forbiddenDescription(access))
+  }
+  return { ...operation, responses }
+}
+
+/** Access of the referential operations: reads for every session, writes for the referential writers. */
+const referentialAccess = (path: string, method: string): Access =>
+  method === 'get' || path === '/skills/resolve' ? 'session' : 'writeReferentials'
+
+/** Applies `access` to every operation of the referential paths. */
+const withReferentialAccess = (paths: Json): Json =>
+  Object.fromEntries(
+    Object.entries(paths).map(([path, item]) => [
+      path,
+      Object.fromEntries(
+        Object.entries(item as Record<string, Json>).map(([method, operation]) => [
+          method,
+          path === '/health'
+            ? withAccess('public', operation)
+            : withAccess(referentialAccess(path, method), operation),
+        ]),
+      ),
+    ]),
+  )
+
+/** Path parameter of a personal link token. */
+const tokenParam: Json = {
+  name: 'token',
+  in: 'path',
+  required: true,
+  schema: { type: 'string', pattern: String.raw`^[\w-]{43}$` },
+}
+/** HTML page response. */
+const html = (description: string): Json => ({
+  description,
+  content: { 'text/html': { schema: { type: 'string' } } },
+})
+/** PDF download response. */
+const pdf: Json = {
+  description: 'PDF en pièce jointe',
+  content: { 'application/pdf': { schema: { type: 'string', format: 'binary' } } },
+}
+/** 204 response without body. */
+const noContent: Json = { description: 'Fait, sans contenu' }
+/** 404 response with its code. */
+const missing = (code: string): Json => errorResponse(`\`${code}\``)
+/** Unavailable personal link (expired, revoked or unknown). */
+const unavailable = html('Lien expiré, révoqué ou inconnu')
+
+/** Account, CV, version and share operations, each with its access. */
+const domainPaths: Json = {
+  '/auth/login': {
+    post: withAccess('public', {
+      tags: ['Session'],
+      summary: 'Connexion',
+      description:
+        'Un compte inconnu, désactivé ou verrouillé répond la même erreur. Le verrou (5 échecs en 15 min) ne bloque que l’adresse cliente d’où viennent les échecs, pendant 15 min ; 20 essais par adresse et par quart d’heure, tous comptes confondus.',
+      requestBody: { required: true, ...json(ref('LoginRequest')) },
+      responses: {
+        200: { description: 'Session ouverte', ...json(ref('Session')) },
+        400: validation,
+        401: errorResponse('`INVALID_CREDENTIALS`, `TEMPORARY_PASSWORD_EXPIRED`'),
+        429: errorResponse('`TOO_MANY_REQUESTS`'),
+      },
+    }),
+  },
+  '/auth/me': {
+    get: withAccess('pending', {
+      tags: ['Session'],
+      summary: 'Utilisateur connecté et ses droits',
+      responses: { 200: { description: 'Utilisateur', ...json(ref('AuthUser')) } },
+    }),
+  },
+  '/auth/me/password': {
+    patch: withAccess('pending', {
+      tags: ['Session'],
+      summary: 'Change son mot de passe ; les autres sessions sont fermées',
+      requestBody: { required: true, ...json(ref('PasswordChangeRequest')) },
+      responses: {
+        200: { description: 'Nouvelle session', ...json(ref('Session')) },
+        400: errorResponse('`VALIDATION_ERROR`, `WEAK_PASSWORD`'),
+      },
+    }),
+  },
+  '/auth/logout': {
+    post: withAccess('pending', {
+      tags: ['Session'],
+      summary: 'Déconnexion : ferme toutes les sessions du compte',
+      responses: { 204: noContent },
+    }),
+  },
+  '/users': {
+    get: withAccess('manageAccounts', {
+      tags: ['Comptes'],
+      summary: 'Liste des comptes',
+      responses: { 200: { description: 'Comptes', ...json(array(ref('Account'))) } },
+    }),
+    post: withAccess('manageAccounts', {
+      tags: ['Comptes'],
+      summary: 'Crée un compte et son mot de passe provisoire (affiché une seule fois)',
+      description: `Les RH créent les comptes consultant ; les autres rôles sont donnés par les ${rolesOf('assignRoles')}.`,
+      requestBody: { required: true, ...json(ref('AccountRequest')) },
+      responses: {
+        201: { description: 'Compte créé', ...json(ref('AccountCreated')) },
+        400: validation,
+        409: conflict(['USER_DUPLICATE']),
+      },
+    }),
+  },
+  '/users/{id}': {
+    patch: withAccess('manageAccounts', {
+      tags: ['Comptes'],
+      summary: 'Active, désactive un compte ou change ses rôles',
+      description: `Les RH gèrent les comptes consultant ; les rôles ne sont changés que par les ${rolesOf('assignRoles')}. Personne ne change ses propres rôles ni ne se désactive.`,
+      parameters: [idParam],
+      requestBody: { required: true, ...json(ref('AccountUpdate')) },
+      responses: {
+        200: { description: 'Compte', ...json(ref('Account')) },
+        400: validation,
+        404: missing('USER_NOT_FOUND'),
+      },
+    }),
+  },
+  '/users/{id}/reset-password': {
+    post: withAccess('manageAccounts', {
+      tags: ['Comptes'],
+      summary:
+        'Nouveau mot de passe provisoire (valable 72 h) ; les sessions du compte sont fermées',
+      parameters: [idParam],
+      responses: {
+        200: { description: 'Compte', ...json(ref('AccountCreated')) },
+        400: validation,
+        404: missing('USER_NOT_FOUND'),
+      },
+    }),
+  },
+  '/consultants': {
+    get: withAccess('readAllCvs', {
+      tags: ['CV'],
+      summary: 'Recherche des consultants (nom, prénom ou compétence)',
+      parameters: [query('q', { type: 'string' }, 'Recherche')],
+      responses: { 200: { description: 'Consultants', ...json(array(ref('Consultant'))) } },
+    }),
+  },
+  '/consultants/{id}/cv': {
+    get: withAccess('own-cv', {
+      tags: ['CV'],
+      summary: 'CV maître',
+      parameters: [idParam],
+      responses: {
+        200: { description: 'CV maître', ...json(ref('MasterCv')) },
+        400: validation,
+        404: missing('CONSULTANT_NOT_FOUND'),
+      },
+    }),
+    put: withAccess('own-cv', {
+      tags: ['CV'],
+      summary: 'Remplace le CV maître',
+      description: `Réservé au consultant lui-même et aux ${rolesOf('editAnyMasterCv')}.`,
+      parameters: [idParam],
+      requestBody: { required: true, ...json(ref('MasterCvInput')) },
+      responses: {
+        200: { description: 'CV enregistré', ...json(ref('MasterCv')) },
+        400: errorResponse('`VALIDATION_ERROR`, `CV_SECTOR_UNKNOWN`'),
+        404: missing('CONSULTANT_NOT_FOUND'),
+        409: conflict(['SKILL_DISABLED']),
+      },
+    }),
+  },
+  '/consultants/{id}/cv/preview': {
+    get: withAccess('own-cv', {
+      tags: ['CV'],
+      summary: 'Rendu HTML du CV maître',
+      parameters: [idParam],
+      responses: { 200: html('Page du CV'), 404: missing('CONSULTANT_NOT_FOUND') },
+    }),
+  },
+  '/consultants/{id}/versions': {
+    get: withAccess('own-cv', {
+      tags: ['Versions'],
+      summary: 'Versions commerciales, sans leur contenu',
+      parameters: [idParam],
+      responses: {
+        200: { description: 'Versions', ...json(array(ref('VersionSummary'))) },
+        404: missing('CONSULTANT_NOT_FOUND'),
+      },
+    }),
+    post: withAccess('writeVersions', {
+      tags: ['Versions'],
+      summary: 'Crée une version, instantané du CV maître',
+      parameters: [idParam],
+      requestBody: { required: true, ...json(ref('VersionCreate')) },
+      responses: {
+        201: { description: 'Version', ...json(ref('Version')) },
+        400: validation,
+        404: missing('CONSULTANT_NOT_FOUND'),
+      },
+    }),
+  },
+  '/versions/{id}': {
+    get: withAccess('own-cv', {
+      tags: ['Versions'],
+      summary: 'Version, et son écart avec le CV maître (`outdated`)',
+      parameters: [idParam],
+      responses: {
+        200: { description: 'Version', ...json(ref('Version')) },
+        404: missing('VERSION_NOT_FOUND'),
+      },
+    }),
+    patch: withAccess('writeVersions', {
+      tags: ['Versions'],
+      summary: 'Modifie le nom, le statut, le contenu ou la mise en page',
+      parameters: [idParam],
+      requestBody: { required: true, ...json(ref('VersionUpdate')) },
+      responses: {
+        200: { description: 'Version', ...json(ref('Version')) },
+        400: validation,
+        404: missing('VERSION_NOT_FOUND'),
+      },
+    }),
+  },
+  '/versions/{id}/duplicate': {
+    post: withAccess('writeVersions', {
+      tags: ['Versions'],
+      summary: 'Duplique une version',
+      parameters: [idParam],
+      responses: {
+        201: { description: 'Copie', ...json(ref('Version')) },
+        404: missing('VERSION_NOT_FOUND'),
+      },
+    }),
+  },
+  '/versions/{id}/preview': {
+    get: withAccess('own-cv', {
+      tags: ['Versions'],
+      summary: 'Rendu HTML de la version',
+      parameters: [idParam],
+      responses: { 200: html('Page du CV'), 404: missing('VERSION_NOT_FOUND') },
+    }),
+  },
+  '/versions/{id}/pdf': {
+    get: withAccess('own-cv', {
+      tags: ['Versions'],
+      summary: 'PDF de la version',
+      parameters: [idParam],
+      responses: { 200: pdf, 404: missing('VERSION_NOT_FOUND') },
+    }),
+  },
+  '/versions/{id}/shares': {
+    get: withAccess('own-cv', {
+      tags: ['Partages'],
+      summary: 'Partages de la version, destinataires et consultations',
+      parameters: [idParam],
+      responses: {
+        200: { description: 'Partages', ...json(array(ref('Share'))) },
+        404: missing('VERSION_NOT_FOUND'),
+      },
+    }),
+    post: withAccess('writeVersions', {
+      tags: ['Partages'],
+      summary:
+        'Partage la version : un lien et un mot de passe par destinataire, affichés une seule fois',
+      parameters: [idParam],
+      requestBody: { required: true, ...json(ref('ShareRequest')) },
+      responses: {
+        201: { description: 'Liens créés', ...json(ref('IssuedShare')) },
+        400: validation,
+        404: missing('VERSION_NOT_FOUND'),
+      },
+    }),
+  },
+  '/shares/{id}/revoke': {
+    post: withAccess('writeVersions', {
+      tags: ['Partages'],
+      summary: 'Révoque un partage pour tous ses destinataires',
+      parameters: [idParam],
+      responses: { 204: noContent, 404: missing('SHARE_NOT_FOUND') },
+    }),
+  },
+  '/share-recipients/{id}/revoke': {
+    post: withAccess('writeVersions', {
+      tags: ['Partages'],
+      summary: 'Révoque le lien d’un destinataire',
+      parameters: [idParam],
+      responses: { 204: noContent, 404: missing('SHARE_RECIPIENT_NOT_FOUND') },
+    }),
+  },
+  '/p/{token}': {
+    get: withAccess('public', {
+      tags: ['Page publique'],
+      summary: 'Page du CV partagé, ou formulaire du mot de passe',
+      parameters: [tokenParam],
+      responses: { 200: html('CV ou formulaire du mot de passe'), 404: unavailable },
+    }),
+    post: withAccess('public', {
+      tags: ['Page publique'],
+      summary: 'Saisie du mot de passe ; ouvre l’accès de cet appareil (cookie)',
+      description:
+        '5 essais, puis 15 min de blocage ; 60 requêtes par adresse et par quart d’heure.',
+      parameters: [tokenParam],
+      requestBody: {
+        required: true,
+        content: {
+          'application/x-www-form-urlencoded': {
+            schema: { type: 'object', properties: { password: { type: 'string' } } },
+          },
+        },
+      },
+      responses: {
+        303: { description: 'Mot de passe correct : retour à la page du CV' },
+        401: html('Mot de passe incorrect'),
+        404: unavailable,
+        429: html('Trop d’essais depuis cette adresse : lien bloqué 15 min pour elle seule'),
+      },
+    }),
+  },
+  '/p/{token}/pdf': {
+    get: withAccess('public', {
+      tags: ['Page publique'],
+      summary: 'PDF du CV partagé, si le partage l’autorise',
+      parameters: [tokenParam],
+      responses: {
+        200: pdf,
+        403: html('Appareil sans accès, ou téléchargement non autorisé'),
+        404: unavailable,
+      },
+    }),
+  },
 }
 
 /** Builds the OpenAPI 3 specification served at `/api-docs`. */
@@ -325,8 +921,17 @@ export const buildOpenApiSpec = (): Json => ({
     title: 'CViP API',
     version: '0.0.0',
     description:
-      'Gestion des CV des consultants. Toute erreur renvoie `{ code, message, details? }`.',
+      'Gestion des CV des consultants. Toute erreur renvoie `{ code, message, details? }`. Une écriture envoyée par un autre site répond 403 (`CROSS_SITE_REQUEST`). Toute route exige une session (cookie `cvip_session`, HttpOnly, posé par `/auth/login`), sauf `/health`, `/auth/login` et les pages publiques des liens personnels (`/p/{token}`) ; une route inconnue répond donc 401 sans session. Avec un mot de passe provisoire, seules les routes `/auth/me`, `/auth/me/password` et `/auth/logout` répondent.',
   },
-  paths: Object.assign({}, ...REFERENTIALS.map(referentialPaths), extraPaths),
-  components: { schemas },
+  security: [{ sessionCookie: [] }],
+  paths: {
+    ...withReferentialAccess(
+      Object.assign({}, ...REFERENTIALS.map(referentialPaths), extraPaths) as Json,
+    ),
+    ...domainPaths,
+  },
+  components: {
+    schemas,
+    securitySchemes: { sessionCookie: { type: 'apiKey', in: 'cookie', name: 'cvip_session' } },
+  },
 })

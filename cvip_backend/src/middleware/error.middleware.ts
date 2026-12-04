@@ -1,7 +1,8 @@
-/** Centralized error handling: unknown route, HTTP, PostgreSQL and unexpected errors. */
+/** Centralized error handling: unknown route, business, HTTP, PostgreSQL and unexpected errors. */
 import type { ErrorRequestHandler, RequestHandler } from 'express'
 import { ApiError, sendError } from '../utils/api-error.ts'
 import { pgErrorCode } from '../utils/pg-error.ts'
+import { toDomainApiError } from './domain-errors.ts'
 
 /** PostgreSQL errors not caught by a controller, translated as a safety net. */
 const PG_ERRORS: Record<string, ApiError> = {
@@ -17,6 +18,8 @@ const PG_ERRORS: Record<string, ApiError> = {
 export const toApiError = (err: unknown): ApiError | null => {
   if (err instanceof ApiError) return err
   if (typeof err !== 'object' || err === null) return null
+  const domainError = toDomainApiError(err)
+  if (domainError) return domainError
 
   const pgCode = pgErrorCode(err)
   if (pgCode && PG_ERRORS[pgCode]) return PG_ERRORS[pgCode]

@@ -1,0 +1,230 @@
+/** CV calls: master CV, commercial versions, previews and client shares. */
+import { BASE_URL, request, requestBlob, requestText } from '../core/http-client'
+
+/** CEFR language levels, from beginner to mastery. */
+export const CEFR_LEVELS = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'] as const
+
+/** CEFR language level. */
+export type CefrLevel = (typeof CEFR_LEVELS)[number]
+
+/** Identifier of a CV section. */
+export type CvSectionId =
+  | 'summary'
+  | 'experience'
+  | 'skills'
+  | 'languages'
+  | 'education'
+  | 'certifications'
+  | 'sectors'
+  | 'interests'
+
+/** Labels of the CV sections. */
+export const SECTION_LABELS: Record<CvSectionId, string> = {
+  summary: 'Profil',
+  experience: 'Expériences',
+  skills: 'Compétences',
+  languages: 'Langues',
+  education: 'Formation',
+  certifications: 'Certifications',
+  sectors: "Secteurs d'activité",
+  interests: "Centres d'intérêt",
+}
+
+/** Skill of a CV (level 1 to 5). */
+export interface CvSkill {
+  name: string
+  level: number | null
+  years: number | null
+  hidden?: boolean
+  /** Put forward by a version: named under the title and listed first. */
+  featured?: boolean
+}
+
+/** Professional experience (dates `YYYY-MM-DD`). */
+export interface CvExperience {
+  company: string
+  title: string
+  start_date: string
+  end_date: string | null
+  description: string
+  skills: string[]
+  hidden?: boolean
+}
+
+/** Content of a CV, as exchanged with the API. */
+export interface CvContent {
+  first_name: string
+  last_name: string
+  job_title: string
+  years_of_experience: number | null
+  summary: string
+  skills: CvSkill[]
+  languages: { code: string; level: CefrLevel }[]
+  education: { degree: string; school: string | null; year: number | null }[]
+  certifications: {
+    title: string
+    organization: string | null
+    obtained_on: string | null
+    expires_on: string | null
+  }[]
+  experiences: CvExperience[]
+  sectors: string[]
+  interests: string
+}
+
+/** Layout of a version. */
+export interface CvLayout {
+  order: CvSectionId[]
+  hidden: CvSectionId[]
+  anonymized: boolean
+}
+
+/** Status of a version. */
+export type VersionStatus = 'draft' | 'ready' | 'sent' | 'archived'
+
+/** Labels of the version statuses. */
+export const STATUS_LABELS: Record<VersionStatus, string> = {
+  draft: 'Brouillon',
+  ready: 'Prête',
+  sent: 'Envoyée',
+  archived: 'Archivée',
+}
+
+/** Commercial version as listed, without its content. */
+export interface VersionSummary {
+  id: string
+  consultant_id: string
+  name: string
+  status: VersionStatus
+  outdated?: boolean
+  updated_at: string
+}
+
+/** Commercial version of a CV. */
+export interface CvVersion extends VersionSummary {
+  content: CvContent
+  layout: CvLayout
+}
+
+/** Consultant as listed for the commercial team. */
+export interface ConsultantSummary {
+  id: string
+  first_name: string
+  last_name: string
+  job_title: string | null
+  cv_updated_at: string
+  /** Names of the skills of the master CV, in the order of the CV. */
+  skills: string[]
+}
+
+/** Recipient of a share, with its views. */
+export interface ShareRecipient {
+  id: string
+  name: string
+  email: string
+  revoked_at: string | null
+  views: number
+  downloads: number
+  last_viewed_at: string | null
+}
+
+/** Share of a version. */
+export interface Share {
+  id: string
+  expires_at: string
+  allow_download: boolean
+  revoked_at: string | null
+  created_at: string
+  recipients: ShareRecipient[]
+}
+
+/** Personal link just created: path and password shown once. */
+export interface IssuedLink {
+  id: string
+  name: string
+  email: string
+  path: string
+  password: string
+}
+
+/** Consultants, filtered by name or skill. */
+export const listConsultants = (q = ''): Promise<ConsultantSummary[]> =>
+  request(q ? `/consultants?q=${encodeURIComponent(q)}` : '/consultants')
+
+/** Master CV of a consultant. */
+export const getMasterCv = (
+  consultantId: string,
+): Promise<{ content: CvContent; updated_at: string }> => request(`/consultants/${consultantId}/cv`)
+
+/** Saves the whole master CV. */
+export const saveMasterCv = (
+  consultantId: string,
+  content: CvContent,
+): Promise<{ content: CvContent; updated_at: string }> =>
+  request(`/consultants/${consultantId}/cv`, { method: 'PUT', body: JSON.stringify({ content }) })
+
+/** HTML rendering of the master CV. */
+export const previewMasterCv = (consultantId: string): Promise<string> =>
+  requestText(`/consultants/${consultantId}/cv/preview`)
+
+/** Versions of a consultant's CV, without their content. */
+export const listVersions = (consultantId: string): Promise<VersionSummary[]> =>
+  request(`/consultants/${consultantId}/versions`)
+
+/** Creates a version from the master CV. */
+export const createVersion = (consultantId: string, name: string): Promise<CvVersion> =>
+  request(`/consultants/${consultantId}/versions`, {
+    method: 'POST',
+    body: JSON.stringify({ name }),
+  })
+
+/** One version. */
+export const getVersion = (id: string): Promise<CvVersion> => request(`/versions/${id}`)
+
+/** Updates a version (name, status, content, layout). */
+export const updateVersion = (
+  id: string,
+  values: Partial<Pick<CvVersion, 'name' | 'status' | 'content' | 'layout'>>,
+): Promise<CvVersion> =>
+  request(`/versions/${id}`, { method: 'PATCH', body: JSON.stringify(values) })
+
+/** Duplicates a version. */
+export const duplicateVersion = (id: string): Promise<CvVersion> =>
+  request(`/versions/${id}/duplicate`, { method: 'POST' })
+
+/** HTML rendering of a version. */
+export const previewVersion = (id: string): Promise<string> =>
+  requestText(`/versions/${id}/preview`)
+
+/** PDF of a version. */
+export const versionPdf = (id: string): Promise<Blob> => requestBlob(`/versions/${id}/pdf`)
+
+/** Shares of a version. */
+export const listShares = (versionId: string): Promise<Share[]> =>
+  request(`/versions/${versionId}/shares`)
+
+/** Values of a new share. */
+export interface NewShare {
+  recipients: { name: string; email: string }[]
+  expires_in_days: number
+  allow_download: boolean
+}
+
+/** Shares a version with named recipients. */
+export const createShare = (
+  versionId: string,
+  values: NewShare,
+): Promise<{ expires_at: string; recipients: IssuedLink[] }> =>
+  request(`/versions/${versionId}/shares`, { method: 'POST', body: JSON.stringify(values) })
+
+/** Revokes a whole share. */
+export const revokeShare = (id: string): Promise<void> =>
+  request(`/shares/${id}/revoke`, { method: 'POST' })
+
+/** Revokes the link of one recipient. */
+export const revokeRecipient = (id: string): Promise<void> =>
+  request(`/share-recipients/${id}/revoke`, { method: 'POST' })
+
+/** Public address of a personal link (served by the API, outside the internal interface). */
+export const publicLinkUrl = (path: string): string =>
+  `${globalThis.location.origin}${BASE_URL}${path}`

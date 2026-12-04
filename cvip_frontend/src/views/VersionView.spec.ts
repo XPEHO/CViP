@@ -1,0 +1,349 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import * as cvApi from '@/api/cv/cv.api'
+import type { CvContent, CvVersion, Share } from '@/api/cv/cv.api'
+import { ApiError } from '@/api/core/api-error'
+import { RouteName } from '@/router/route-name'
+import { useSessionStore } from '@/stores/session'
+import VersionView from './VersionView.vue'
+
+vi.mock('@/api/cv/cv.api')
+vi.mock('@/api/core/http-client', () => ({
+  setSessionExpiredHandler: vi.fn<(handler: (() => void) | null) => void>(),
+}))
+
+const CONTENT: CvContent = {
+  first_name: 'Camille',
+  last_name: 'Exemple',
+  job_title: 'Développeuse',
+  years_of_experience: 5,
+  summary: 'Profil fictif.',
+  skills: [
+    { name: 'Vue', level: 4, years: 3 },
+    { name: 'Node', level: 3, years: 2 },
+  ],
+  languages: [],
+  education: [],
+  certifications: [],
+  experiences: [
+    {
+      company: 'Client A',
+      title: 'Dev',
+      start_date: '2020-01-01',
+      end_date: null,
+      description: '',
+      skills: [],
+    },
+  ],
+  sectors: [],
+  interests: '',
+}
+
+/** Fictitious version, a fresh copy each time because the page edits it in place. */
+function version(values: Partial<CvVersion> = {}): CvVersion {
+  return {
+    id: 'v1',
+    consultant_id: 'c1',
+    name: 'AO fictif',
+    status: 'draft',
+    updated_at: '2027-01-05T10:00:00Z',
+    content: structuredClone(CONTENT),
+    layout: { order: ['summary', 'experience', 'skills'], hidden: [], anonymized: false },
+    ...values,
+  }
+}
+
+const SHARE: Share = {
+  id: 's1',
+  expires_at: '2999-01-01T00:00:00Z',
+  allow_download: false,
+  revoked_at: null,
+  created_at: '2027-01-01T00:00:00Z',
+  recipients: [
+    {
+      id: 'r1',
+      name: 'Alex Exemple',
+      email: 'alex@example.org',
+      revoked_at: null,
+      views: 0,
+      downloads: 0,
+      last_viewed_at: null,
+    },
+  ],
+}
+
+/** Mounts the page for a user who may or may not write versions. */
+async function mountPage(canWrite = true) {
+  const stub = { template: '<p>page</p>' }
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/consultants', name: RouteName.Consultants, component: stub },
+      { path: '/consultants/:id', name: RouteName.ConsultantVersions, component: stub },
+      { path: '/versions/:id', name: RouteName.Version, component: VersionView, props: true },
+    ],
+  })
+  await router.push('/versions/v1')
+  await router.isReady()
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  useSessionStore().user = {
+    id: 'u1',
+    email: 'sam@example.org',
+    roles: ['commercial'],
+    consultant_id: null,
+    must_change_password: false,
+    capabilities: canWrite ? ['readAllCvs', 'writeVersions'] : ['readAllCvs'],
+  }
+  const wrapper = mount(VersionView, {
+    props: { id: 'v1' },
+    global: { plugins: [router, pinia] },
+    attachTo: document.body,
+  })
+  await flushPromises()
+  return { wrapper, router }
+}
+
+describe('VersionView', () => {
+  beforeEach(() => {
+    vi.resetAllMocks()
+    vi.mocked(cvApi.getVersion).mockImplementation(async () => version())
+    vi.mocked(cvApi.previewVersion).mockResolvedValue('<p>rendu</p>')
+    vi.mocked(cvApi.listShares).mockResolvedValue([])
+    vi.mocked(cvApi.publicLinkUrl).mockImplementation((path) => `https://exemple.test${path}`)
+  })
+
+  afterEach(() => {
+    document.body.innerHTML = ''
+    vi.unstubAllGlobals()
+  })
+
+  it('charge la version, son rendu et ses partages', async () => {
+    vi.mocked(cvApi.listShares).mockResolvedValue([SHARE])
+
+    const { wrapper } = await mountPage()
+
+    expect(wrapper.get('.page-header__subtitle').text()).toBe('AO fictif')
+    expect(wrapper.get('.page-header__eyebrow').text()).toContain('Camille Exemple')
+    expect(wrapper.get('iframe').attributes('srcdoc')).toBe('<p>rendu</p>')
+    expect(wrapper.text()).toContain('Alex Exemple')
+  })
+
+  it('prévient quand le CV maître a changé depuis la version', async () => {
+    vi.mocked(cvApi.getVersion).mockImplementation(async () => version({ outdated: true }))
+
+    const { wrapper } = await mountPage()
+
+    expect(wrapper.get('.alert').text()).toContain('Le CV maître a changé')
+  })
+
+  it('enregistre le nom, le statut, le contenu et la présentation modifiés', async () => {
+    vi.mocked(cvApi.updateVersion).mockImplementation(async (_id, values) => ({
+      ...version(),
+      ...values,
+    }))
+    const { wrapper } = await mountPage()
+
+    await wrapper.get('#name').setValue('AO Banque')
+    await wrapper.get('#status').setValue('ready')
+    await wrapper.get('#summary').setValue('Nouvelle synthèse.')
+    await wrapper.get('#anonymized').setValue(true)
+    await wrapper.get('#exp-0').setValue(false)
+    await wrapper.get('#skill-1').setValue(false)
+    await wrapper.get('#section-skills').setValue(false)
+    await wrapper.get('button[aria-label="Monter Expériences"]').trigger('click')
+    await wrapper.get('#version-form').trigger('submit')
+    await flushPromises()
+
+    const [id, values] = vi.mocked(cvApi.updateVersion).mock.calls[0]!
+    expect(id).toBe('v1')
+    expect(values).toMatchObject({ name: 'AO Banque', status: 'ready' })
+    expect(values!.content!.summary).toBe('Nouvelle synthèse.')
+    expect(values!.content!.experiences[0]!.hidden).toBe(true)
+    expect(values!.content!.skills[1]!.hidden).toBe(true)
+    expect(values!.layout).toEqual({
+      order: ['experience', 'summary', 'skills'],
+      hidden: ['skills'],
+      anonymized: true,
+    })
+    expect(wrapper.get('output').text()).toBe('Version enregistrée.')
+    expect(cvApi.previewVersion).toHaveBeenCalledTimes(2)
+  })
+
+  it('réécrit le titre, met en avant une compétence et réordonne les expériences', async () => {
+    const second = { ...CONTENT.experiences[0]!, company: 'Client B', title: 'Tech lead' }
+    vi.mocked(cvApi.getVersion).mockImplementation(async () => {
+      const loaded = version()
+      loaded.content.experiences.push(structuredClone(second))
+      return loaded
+    })
+    vi.mocked(cvApi.updateVersion).mockImplementation(async (_id, values) => ({
+      ...version(),
+      ...values,
+    }))
+    const { wrapper } = await mountPage()
+
+    await wrapper.get('#job-title').setValue('Tech lead Vue')
+    await wrapper.get('#skill-featured-1').setValue(true)
+    await wrapper.get('button[aria-label="Descendre l’expérience Dev"]').trigger('click')
+    await wrapper.get('#version-form').trigger('submit')
+    await flushPromises()
+
+    const values = vi.mocked(cvApi.updateVersion).mock.calls[0]![1]!
+    expect(values.content!.job_title).toBe('Tech lead Vue')
+    expect(values.content!.skills.map((skill) => skill.featured)).toEqual([undefined, true])
+    expect(values.content!.experiences.map((e) => e.company)).toEqual(['Client B', 'Client A'])
+  })
+
+  it('ne met pas en avant une compétence masquée', async () => {
+    const { wrapper } = await mountPage()
+    const featured = wrapper.get<HTMLInputElement>('#skill-featured-0')
+    expect(featured.attributes('aria-label')).toBe('Mettre en avant Vue')
+    await featured.setValue(true)
+
+    await wrapper.get('#skill-0').setValue(false)
+
+    expect(featured.element.disabled).toBe(true)
+    expect(featured.element.checked).toBe(false)
+  })
+
+  it('met en avant 5 compétences au plus', async () => {
+    vi.mocked(cvApi.getVersion).mockImplementation(async () => {
+      const loaded = version()
+      loaded.content.skills = ['A', 'B', 'C', 'D', 'E', 'F'].map((name, i) => ({
+        name,
+        level: null,
+        years: null,
+        featured: i < 5,
+      }))
+      return loaded
+    })
+    const { wrapper } = await mountPage()
+    const last = wrapper.get<HTMLInputElement>('#skill-featured-5')
+    expect(last.element.disabled).toBe(true)
+    expect(wrapper.get('#featured-hint').text()).toContain('5 au plus')
+
+    await wrapper.get('#skill-featured-0').setValue(false)
+
+    expect(last.element.disabled).toBe(false)
+  })
+
+  it('réaffiche une rubrique masquée', async () => {
+    vi.mocked(cvApi.getVersion).mockImplementation(async () =>
+      version({ layout: { order: ['summary'], hidden: ['summary'], anonymized: false } }),
+    )
+    const { wrapper } = await mountPage()
+    expect(wrapper.get('.sections').text()).toContain('Masquée')
+
+    await wrapper.get('#section-summary').setValue(true)
+
+    expect(wrapper.get('.sections').text()).toContain('Affichée')
+  })
+
+  it('est en lecture seule sans le droit d’écrire des versions', async () => {
+    vi.mocked(cvApi.listShares).mockResolvedValue([SHARE])
+
+    const { wrapper } = await mountPage(false)
+
+    expect(wrapper.findAll('fieldset[disabled]')).toHaveLength(3)
+    const labels = wrapper.findAll('.actions button').map((b) => b.text())
+    expect(labels).toEqual(['Exporter en PDF'])
+    expect(wrapper.find('button[aria-label^="Révoquer"]').exists()).toBe(false)
+  })
+
+  it('télécharge le PDF de la version', async () => {
+    vi.mocked(cvApi.versionPdf).mockResolvedValue(new Blob(['pdf']))
+    const createObjectURL = vi.fn<(blob: Blob) => string>().mockReturnValue('blob:pdf')
+    const revokeObjectURL = vi.fn<(url: string) => void>()
+    vi.stubGlobal('URL', { createObjectURL, revokeObjectURL })
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined)
+    const { wrapper } = await mountPage()
+
+    await wrapper
+      .findAll('button')
+      .find((b) => b.text() === 'Exporter en PDF')!
+      .trigger('click')
+    await flushPromises()
+
+    expect(cvApi.versionPdf).toHaveBeenCalledWith('v1')
+    expect(click).toHaveBeenCalled()
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:pdf')
+    click.mockRestore()
+  })
+
+  it('duplique la version et ouvre la copie', async () => {
+    vi.mocked(cvApi.duplicateVersion).mockResolvedValue(version({ id: 'v2' }))
+    const { wrapper, router } = await mountPage()
+
+    await wrapper
+      .findAll('button')
+      .find((b) => b.text() === 'Dupliquer')!
+      .trigger('click')
+    await flushPromises()
+
+    expect(cvApi.duplicateVersion).toHaveBeenCalledWith('v1')
+    expect(router.currentRoute.value.params.id).toBe('v2')
+    expect(cvApi.getVersion).toHaveBeenCalledTimes(2)
+  })
+
+  it('partage la version, montre les liens et la passe à « Envoyée »', async () => {
+    vi.mocked(cvApi.createShare).mockResolvedValue({
+      expires_at: '2999-01-01T00:00:00Z',
+      recipients: [
+        {
+          id: 'l1',
+          name: 'Alex Exemple',
+          email: 'alex@example.org',
+          path: '/p/jeton',
+          password: 'Mot-de-passe-fictif-1',
+        },
+      ],
+    })
+    vi.mocked(cvApi.listShares).mockResolvedValueOnce([]).mockResolvedValue([SHARE])
+    const { wrapper } = await mountPage()
+
+    await wrapper.get('#r-name-0').setValue('Alex Exemple')
+    await wrapper.get('#r-email-0').setValue('alex@example.org')
+    await wrapper.get('.share__new form').trigger('submit')
+    await flushPromises()
+
+    expect(cvApi.createShare).toHaveBeenCalledWith('v1', {
+      recipients: [{ name: 'Alex Exemple', email: 'alex@example.org' }],
+      expires_in_days: 30,
+      allow_download: false,
+    })
+    expect(wrapper.get('[aria-label="Liens générés"]').text()).toContain(
+      'https://exemple.test/p/jeton',
+    )
+    expect((wrapper.get('#status').element as HTMLSelectElement).value).toBe('sent')
+  })
+
+  it('révoque un destinataire puis un partage entier', async () => {
+    vi.mocked(cvApi.listShares).mockResolvedValue([SHARE])
+    vi.mocked(cvApi.revokeRecipient).mockResolvedValue()
+    vi.mocked(cvApi.revokeShare).mockResolvedValue()
+    const { wrapper } = await mountPage()
+
+    await wrapper.get('button[aria-label="Révoquer le lien de Alex Exemple"]').trigger('click')
+    await flushPromises()
+    expect(cvApi.revokeRecipient).toHaveBeenCalledWith('r1')
+
+    await wrapper.get('.share__head button').trigger('click')
+    await flushPromises()
+    expect(cvApi.revokeShare).toHaveBeenCalledWith('s1')
+    expect(wrapper.get('output').text()).toBe('Accès révoqué.')
+  })
+
+  it('affiche l’erreur du serveur quand la version ne se charge pas', async () => {
+    vi.mocked(cvApi.getVersion).mockRejectedValue(
+      new ApiError('VERSION_NOT_FOUND', 404, 'Version introuvable.'),
+    )
+
+    const { wrapper } = await mountPage()
+
+    expect(wrapper.get('output').text()).toBe('Version introuvable.')
+    expect(wrapper.find('form').exists()).toBe(false)
+  })
+})

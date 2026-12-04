@@ -22,6 +22,27 @@ export type ErrorCode =
   | `${MergeableDomain}_TARGET_MERGED`
   | `${MergeableDomain}_TARGET_INACTIVE`
   | 'SKILL_DISABLED'
+  | AuthErrorCode
+  | 'USER_NOT_FOUND'
+  | 'USER_DUPLICATE'
+  | 'CONSULTANT_NOT_FOUND'
+  | 'CV_SECTOR_UNKNOWN'
+  | 'VERSION_NOT_FOUND'
+  | 'SHARE_NOT_FOUND'
+  | 'SHARE_RECIPIENT_NOT_FOUND'
+
+/** Authentication and access-control error codes. */
+export type AuthErrorCode =
+  | 'AUTH_REQUIRED'
+  | 'INVALID_TOKEN'
+  | 'FORBIDDEN'
+  | 'CROSS_SITE_REQUEST'
+  | 'INVALID_CREDENTIALS'
+  | 'TEMPORARY_PASSWORD_EXPIRED'
+  | 'PASSWORD_CHANGE_REQUIRED'
+  | 'INVALID_CURRENT_PASSWORD'
+  | 'WEAK_PASSWORD'
+  | 'TOO_MANY_REQUESTS'
 
 /** JSON body returned for any error. */
 export interface ErrorBody {
@@ -36,6 +57,17 @@ const FIXED_STATUS: Partial<Record<ErrorCode, number>> = {
   PAYLOAD_TOO_LARGE: 413,
   NOT_FOUND: 404,
   INTERNAL_ERROR: 500,
+  AUTH_REQUIRED: 401,
+  INVALID_TOKEN: 401,
+  INVALID_CREDENTIALS: 401,
+  TEMPORARY_PASSWORD_EXPIRED: 401,
+  INVALID_CURRENT_PASSWORD: 401,
+  FORBIDDEN: 403,
+  CROSS_SITE_REQUEST: 403,
+  PASSWORD_CHANGE_REQUIRED: 403,
+  WEAK_PASSWORD: 400,
+  CV_SECTOR_UNKNOWN: 400,
+  TOO_MANY_REQUESTS: 429,
 }
 
 /** HTTP status of a code: `*_NOT_FOUND` is 404, business conflicts are 409. */

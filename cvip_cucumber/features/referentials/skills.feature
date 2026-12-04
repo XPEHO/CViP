@@ -1,6 +1,9 @@
 # language: fr
 Fonctionnalité: Référentiel de compétences
 
+  Contexte:
+    Soit je suis connecté en tant qu’administrateur
+
   Scénario: Créer une compétence en normalisant les espaces
     Quand j’envoie une requête POST sur "/skills" avec le corps :
       """

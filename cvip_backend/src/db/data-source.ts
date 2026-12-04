@@ -4,9 +4,23 @@ import { DataSource } from 'typeorm'
 import type { EntityManager } from 'typeorm'
 import { config } from '../config/env.ts'
 import { Certification } from '../entities/Certification.ts'
+import { Consultant } from '../entities/Consultant.ts'
+import { CvVersion } from '../entities/CvVersion.ts'
+import {
+  CvCertificationRow,
+  CvEducationRow,
+  CvExperienceRow,
+  CvLanguageRow,
+  CvSectorRow,
+  CvSkillRow,
+  MasterCv,
+} from '../entities/MasterCv.ts'
+import { LoginAttempt, ShareAttempt } from '../entities/PasswordAttempt.ts'
 import { Sector } from '../entities/Sector.ts'
+import { ShareLink, ShareRecipient, ShareView } from '../entities/Share.ts'
 import { Skill } from '../entities/Skill.ts'
 import { SkillLevel } from '../entities/SkillLevel.ts'
+import { User } from '../entities/User.ts'
 
 /** Single PostgreSQL connection; `synchronize` stays `false`, the migrations are the source of truth. */
 export const AppDataSource = new DataSource({
@@ -14,7 +28,27 @@ export const AppDataSource = new DataSource({
   url: config.databaseUrl,
   synchronize: false,
   logging: false,
-  entities: [Skill, SkillLevel, Sector, Certification],
+  entities: [
+    Skill,
+    SkillLevel,
+    Sector,
+    Certification,
+    User,
+    Consultant,
+    MasterCv,
+    CvSkillRow,
+    CvLanguageRow,
+    CvSectorRow,
+    CvEducationRow,
+    CvCertificationRow,
+    CvExperienceRow,
+    CvVersion,
+    ShareLink,
+    ShareRecipient,
+    ShareView,
+    LoginAttempt,
+    ShareAttempt,
+  ],
 })
 
 /** Runs `fn` in a transaction, committed if it succeeds and rolled back if it throws. */

@@ -1,0 +1,372 @@
+/** Master CV, commercial versions and client shares: business rules and access rights per role. */
+import type { CvContent, CvDocument, CvLayout } from 'cvip_cv_render/document'
+import type { CvVersion, CvVersionStatus } from '../entities/CvVersion.ts'
+import type { ShareRecipient } from '../entities/Share.ts'
+import type { ConsultantSummary, CvRepository } from '../repositories/cv.repository.ts'
+import type {
+  RecipientAccess,
+  ShareWithRecipients,
+  VersionRepository,
+  VersionSummary,
+} from '../repositories/version.repository.ts'
+import { attemptPolicy } from './attempts.ts'
+import { ForbiddenError } from './auth.errors.ts'
+import { assertCan } from './auth.service.ts'
+import type { AuthUser } from './auth.service.ts'
+import {
+  ConsultantNotFoundError,
+  ShareNotFoundError,
+  ShareRecipientNotFoundError,
+  UnknownSectorError,
+  VersionNotFoundError,
+} from './cv.errors.ts'
+import { can } from './permissions.ts'
+
+/** Rendering of the CVs (HTML page, PDF and password page) and layout given to a new version. */
+export interface CvRendering {
+  defaultLayout: CvLayout
+  page: (
+    document: CvDocument,
+    options: { notice?: string; downloadUrl?: string },
+  ) => Promise<string>
+  pdf: (document: CvDocument) => Promise<Uint8Array>
+  passwordPage: (wrongPassword: boolean) => Promise<string>
+}
+
+/** Device access to a shared CV, kept by the browser after the right password. */
+export interface DeviceAccess {
+  token: string
+  expiresAt: Date
+}
+
+/** Primitives of the shared links, injected to keep the service testable. */
+export interface ShareCrypto {
+  generateToken: () => string
+  generatePassword: () => string
+  fingerprint: (token: string) => string
+  hashPassword: (password: string) => Promise<string>
+  verifyPassword: (password: string, hash: string) => Promise<boolean>
+  /** Signed proof that this device entered the password of the recipient's link. */
+  signDevice: (recipientId: string) => DeviceAccess
+  /** Recipient proven by a device token, or `null` if it is invalid or expired. */
+  readDevice: (token: string) => string | null
+}
+
+/** Personal link created for a recipient: the token and password are only known at this moment. */
+export interface IssuedRecipient {
+  recipient: ShareRecipient
+  token: string
+  password: string
+}
+
+/** Outcome of a password entered on a shared link; the right password gives the device its access. */
+export type SharePasswordResult =
+  { result: 'ok'; device: DeviceAccess } | { result: 'wrong' } | { result: 'locked' }
+
+/** Confidentiality notice of the shared page. */
+const CONFIDENTIALITY_NOTICE =
+  'Document confidentiel transmis nominativement par XPEHO. Merci de ne pas le diffuser.'
+
+/** Service of the CVs, versions and shares. */
+export interface CvService {
+  listConsultants: (user: AuthUser, q?: string) => Promise<ConsultantSummary[]>
+  getMasterCv: (
+    user: AuthUser,
+    consultantId: string,
+  ) => Promise<{ content: CvContent; updatedAt: Date }>
+  saveMasterCv: (
+    user: AuthUser,
+    consultantId: string,
+    content: CvContent,
+  ) => Promise<{ content: CvContent; updatedAt: Date }>
+  renderMasterCv: (user: AuthUser, consultantId: string) => Promise<string>
+  listVersions: (
+    user: AuthUser,
+    consultantId: string,
+  ) => Promise<{ versions: VersionSummary[]; masterUpdatedAt: Date }>
+  createVersion: (user: AuthUser, consultantId: string, name: string) => Promise<CvVersion>
+  getVersion: (user: AuthUser, id: string) => Promise<{ version: CvVersion; masterUpdatedAt: Date }>
+  updateVersion: (
+    user: AuthUser,
+    id: string,
+    values: { name?: string; status?: CvVersionStatus; content?: CvContent; layout?: CvLayout },
+  ) => Promise<CvVersion>
+  duplicateVersion: (user: AuthUser, id: string) => Promise<CvVersion>
+  renderVersion: (user: AuthUser, id: string) => Promise<string>
+  versionPdf: (user: AuthUser, id: string) => Promise<{ pdf: Uint8Array; version: CvVersion }>
+  createShare: (
+    user: AuthUser,
+    versionId: string,
+    request: {
+      recipients: { name: string; email: string }[]
+      expiresInDays: number
+      allowDownload: boolean
+    },
+  ) => Promise<{ expiresAt: Date; allowDownload: boolean; recipients: IssuedRecipient[] }>
+  listShares: (user: AuthUser, versionId: string) => Promise<ShareWithRecipients[]>
+  revokeShare: (user: AuthUser, shareId: string) => Promise<void>
+  revokeRecipient: (user: AuthUser, recipientId: string) => Promise<void>
+  /** Recipient of a personal link still usable (not revoked, not expired), or `null`. */
+  openShare: (token: string) => Promise<RecipientAccess | null>
+  /** Whether the device token proves that this device already entered the recipient's password. */
+  isUnlocked: (access: RecipientAccess, deviceToken: string | undefined) => boolean
+  /** Checks a password entered on a link; 5 failures from one client address lock that address only. */
+  checkSharePassword: (
+    access: RecipientAccess,
+    password: string,
+    clientAddress: string,
+  ) => Promise<SharePasswordResult>
+  passwordPage: (wrongPassword: boolean) => Promise<string>
+  renderShared: (
+    access: RecipientAccess,
+    options: { downloadUrl: string; userAgent: string | null },
+  ) => Promise<string>
+  /** PDF of a shared CV; `ForbiddenError` when the share does not allow downloading. */
+  sharedPdf: (access: RecipientAccess, userAgent: string | null) => Promise<Uint8Array>
+}
+
+/** Creates the service of the CVs, versions and shares. */
+export const createCvService = (
+  cvs: CvRepository,
+  versions: VersionRepository,
+  dependencies: {
+    resolveSkill: (name: string) => Promise<string>
+    rendering: CvRendering
+    crypto: ShareCrypto
+    now?: () => Date
+  },
+): CvService => {
+  const { resolveSkill, rendering, crypto } = dependencies
+  const now = dependencies.now ?? (() => new Date())
+
+  /** Throws unless the user may read the CVs of this consultant. */
+  const assertCanRead = (user: AuthUser, consultantId: string) => {
+    if (!can(user, 'readAllCvs') && user.consultantId !== consultantId) throw new ForbiddenError()
+  }
+  /** Master CV of a consultant, or `ConsultantNotFoundError`. */
+  const loadCv = async (consultantId: string) => {
+    const cv = await cvs.load(consultantId)
+    if (!cv) throw new ConsultantNotFoundError()
+    return cv
+  }
+  /** Date of the last change of a master CV, or `ConsultantNotFoundError`. */
+  const masterUpdatedAt = async (consultantId: string) => {
+    const updatedAt = await cvs.findUpdatedAt(consultantId)
+    if (!updatedAt) throw new ConsultantNotFoundError()
+    return updatedAt
+  }
+  /** Version readable by the user. */
+  const loadVersion = async (user: AuthUser, id: string) => {
+    const version = await versions.findById(id)
+    if (!version) throw new VersionNotFoundError()
+    assertCanRead(user, version.consultantId)
+    return version
+  }
+  /** Identifier of each skill name of the CV, resolved (or created) in the referential. */
+  const resolveSkills = async (content: CvContent) => {
+    const names = [
+      ...new Set([
+        ...content.skills.map((s) => s.name),
+        ...content.experiences.flatMap((e) => e.skills),
+      ]),
+    ]
+    // The referential resolves concurrent creations of the same name: the names are resolved together.
+    const ids = await Promise.all(names.map(resolveSkill))
+    return new Map(names.map((name, i) => [name, ids[i] ?? '']))
+  }
+  /** Whether a personal link can still be used. */
+  const usable = (access: RecipientAccess) =>
+    !access.link.revokedAt && !access.recipient.revokedAt && access.link.expiresAt > now()
+
+  return {
+    listConsultants: async (user, q) => {
+      assertCan(user, 'readAllCvs')
+      return cvs.listConsultants(q)
+    },
+
+    getMasterCv: async (user, consultantId) => {
+      assertCanRead(user, consultantId)
+      return loadCv(consultantId)
+    },
+
+    saveMasterCv: async (user, consultantId, content) => {
+      // The consultant maintains their own CV; the commercial team works on versions only.
+      if (user.consultantId !== consultantId && !can(user, 'editAnyMasterCv'))
+        throw new ForbiddenError()
+      const [skillIds, sectorIds] = await Promise.all([
+        resolveSkills(content),
+        cvs.findSectorIds(content.sectors),
+      ])
+      const unknown = content.sectors.find((sector) => !sectorIds.has(sector.toLowerCase()))
+      if (unknown) throw new UnknownSectorError(unknown)
+      const saved = await cvs.save(consultantId, content, {
+        skillIds,
+        sectorIds: content.sectors.map((sector) => sectorIds.get(sector.toLowerCase()) ?? ''),
+      })
+      if (!saved) throw new ConsultantNotFoundError()
+      // Read back: the response gives the canonical names of the referentials, as the next read will.
+      return loadCv(consultantId)
+    },
+
+    renderMasterCv: async (user, consultantId) => {
+      assertCanRead(user, consultantId)
+      const { content } = await loadCv(consultantId)
+      return rendering.page({ content, layout: rendering.defaultLayout }, {})
+    },
+
+    listVersions: async (user, consultantId) => {
+      assertCanRead(user, consultantId)
+      const [updatedAt, list] = await Promise.all([
+        masterUpdatedAt(consultantId),
+        versions.listByConsultant(consultantId),
+      ])
+      return { versions: list, masterUpdatedAt: updatedAt }
+    },
+
+    createVersion: async (user, consultantId, name) => {
+      assertCan(user, 'writeVersions')
+      const { content, updatedAt } = await loadCv(consultantId)
+      return versions.create({
+        consultantId,
+        name,
+        content,
+        layout: rendering.defaultLayout,
+        sourceUpdatedAt: updatedAt,
+        createdBy: user.id,
+      })
+    },
+
+    getVersion: async (user, id) => {
+      const version = await loadVersion(user, id)
+      return { version, masterUpdatedAt: await masterUpdatedAt(version.consultantId) }
+    },
+
+    updateVersion: async (user, id, values) => {
+      assertCan(user, 'writeVersions')
+      await loadVersion(user, id)
+      const updated = await versions.update(id, values)
+      if (!updated) throw new VersionNotFoundError()
+      return updated
+    },
+
+    duplicateVersion: async (user, id) => {
+      assertCan(user, 'writeVersions')
+      const version = await loadVersion(user, id)
+      return versions.create({
+        consultantId: version.consultantId,
+        name: `${version.name} (copie)`,
+        content: version.content,
+        layout: version.layout,
+        sourceUpdatedAt: version.sourceUpdatedAt,
+        createdBy: user.id,
+      })
+    },
+
+    renderVersion: async (user, id) => {
+      const { content, layout } = await loadVersion(user, id)
+      return rendering.page({ content, layout }, {})
+    },
+
+    versionPdf: async (user, id) => {
+      const version = await loadVersion(user, id)
+      return {
+        version,
+        pdf: await rendering.pdf({ content: version.content, layout: version.layout }),
+      }
+    },
+
+    createShare: async (user, versionId, request) => {
+      assertCan(user, 'writeVersions')
+      await loadVersion(user, versionId)
+      const issued = await Promise.all(
+        request.recipients.map(async (recipient) => {
+          const token = crypto.generateToken()
+          const password = crypto.generatePassword()
+          return {
+            token,
+            password,
+            values: {
+              ...recipient,
+              tokenHash: crypto.fingerprint(token),
+              passwordHash: await crypto.hashPassword(password),
+            },
+          }
+        }),
+      )
+      const expiresAt = new Date(now().getTime() + request.expiresInDays * 24 * 60 * 60 * 1000)
+      const { recipients } = await versions.createShare(
+        { versionId, expiresAt, allowDownload: request.allowDownload, createdBy: user.id },
+        issued.map((i) => i.values),
+      )
+      // The repository returns the recipients in the order they were given.
+      return {
+        expiresAt,
+        allowDownload: request.allowDownload,
+        recipients: issued.flatMap(({ token, password }, i) => {
+          const recipient = recipients[i]
+          return recipient ? [{ recipient, token, password }] : []
+        }),
+      }
+    },
+
+    // The consultant sees to whom their own CV was shared (GDPR transparency); `loadVersion` keeps out
+    // the versions of the other consultants.
+    listShares: async (user, versionId) => {
+      await loadVersion(user, versionId)
+      return versions.listShares(versionId)
+    },
+
+    revokeShare: async (user, shareId) => {
+      assertCan(user, 'writeVersions')
+      if (!(await versions.revokeShare(shareId))) throw new ShareNotFoundError()
+    },
+
+    revokeRecipient: async (user, recipientId) => {
+      assertCan(user, 'writeVersions')
+      if (!(await versions.revokeRecipient(recipientId))) throw new ShareRecipientNotFoundError()
+    },
+
+    openShare: async (token) => {
+      const access = await versions.findRecipientByTokenHash(crypto.fingerprint(token))
+      return access && usable(access) ? access : null
+    },
+
+    isUnlocked: (access, deviceToken) =>
+      deviceToken !== undefined && crypto.readDevice(deviceToken) === access.recipient.id,
+
+    checkSharePassword: async (access, password, clientAddress) => {
+      const { recipient } = access
+      if (
+        !(await versions.reservePasswordAttempt(recipient.id, clientAddress, attemptPolicy(now())))
+      ) {
+        return { result: 'locked' }
+      }
+      if (!(await crypto.verifyPassword(password, recipient.passwordHash))) {
+        return { result: 'wrong' }
+      }
+      await versions.recordPasswordSuccess(recipient.id, clientAddress)
+      return { result: 'ok', device: crypto.signDevice(recipient.id) }
+    },
+
+    passwordPage: (wrongPassword) => rendering.passwordPage(wrongPassword),
+
+    renderShared: async (access, { downloadUrl, userAgent }) => {
+      await versions.recordView(access.recipient.id, false, userAgent)
+      const { content, layout } = access.version
+      return rendering.page(
+        { content, layout },
+        {
+          notice: `${CONFIDENTIALITY_NOTICE} Destinataire : ${access.recipient.name}.`,
+          ...(access.link.allowDownload ? { downloadUrl } : {}),
+        },
+      )
+    },
+
+    sharedPdf: async (access, userAgent) => {
+      if (!access.link.allowDownload) throw new ForbiddenError()
+      await versions.recordView(access.recipient.id, true, userAgent)
+      const { content, layout } = access.version
+      return rendering.pdf({ content, layout })
+    },
+  }
+}

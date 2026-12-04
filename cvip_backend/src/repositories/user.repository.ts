@@ -1,0 +1,184 @@
+/** Access to the user accounts; creating a consultant account also creates its consultant record and master CV. */
+import type { DataSource, EntityManager, QueryDeepPartialEntity } from 'typeorm'
+import { Consultant } from '../entities/Consultant.ts'
+import { MasterCv } from '../entities/MasterCv.ts'
+import { LoginAttempt } from '../entities/PasswordAttempt.ts'
+import { User } from '../entities/User.ts'
+import type { UserRole } from '../entities/roles.ts'
+import { UserDuplicateError } from '../services/auth.errors.ts'
+import { isUniqueViolation } from '../utils/pg-error.ts'
+import { clearAllAttempts, clearAttempts, reserveAttempt } from './attempts.ts'
+import type { AttemptPolicy } from './attempts.ts'
+
+/** Account with its password hash, read only for authentication. */
+export type UserWithHash = User & { passwordHash: string }
+
+/** Names of the consultant record created with a consultant account. */
+export interface ConsultantNames {
+  firstName: string
+  lastName: string
+}
+
+/** Values of a new account; without an expiry date, the password is final (not temporary). */
+export interface NewUser {
+  email: string
+  roles: UserRole[]
+  passwordHash: string
+  temporaryPasswordExpiresAt: Date | null
+  /** Required for the consultant role: the consultant record created with the account. */
+  consultant?: ConsultantNames
+}
+
+/** Password change: a temporary password must be changed at the next login. */
+export interface PasswordChange {
+  passwordHash: string
+  temporary: boolean
+  temporaryPasswordExpiresAt: Date | null
+}
+
+/** Changes of an account, applied together. */
+export interface AccountChange {
+  roles?: UserRole[]
+  /** Consultant record to create with the roles, if the account has none yet. */
+  consultant?: ConsultantNames
+  active?: boolean
+}
+
+/** Persistence operations of the accounts. */
+export interface UserRepository {
+  findByEmailWithHash: (email: string) => Promise<UserWithHash | null>
+  findByIdWithHash: (id: string) => Promise<UserWithHash | null>
+  findById: (id: string) => Promise<User | null>
+  list: () => Promise<User[]>
+  /** Whether an active administrator account exists. */
+  hasAdministrator: () => Promise<boolean>
+  create: (values: NewUser) => Promise<User>
+  /** Counts a login attempt from this address before the password check; `false` while it is locked. */
+  reserveLoginAttempt: (
+    id: string,
+    clientAddress: string,
+    policy: AttemptPolicy,
+  ) => Promise<boolean>
+  recordLoginSuccess: (id: string, clientAddress: string) => Promise<void>
+  /** Changes the password, lifts the login locks and ends the other sessions. */
+  changePassword: (id: string, change: PasswordChange) => Promise<User>
+  /** Ends every session of the account (logout). */
+  endSessions: (id: string) => Promise<void>
+  /**
+   * Applies roles and state in one transaction (all or nothing); disabling ends the sessions.
+   * Returns `null` if the account does not exist.
+   */
+  updateAccount: (id: string, change: AccountChange) => Promise<User | null>
+}
+
+/** Subject of the login attempts. */
+const LOGIN_SUBJECT = { property: 'userId', column: 'user_id' }
+
+/** Creates the consultant record of an account and its empty master CV; returns the consultant id. */
+const createConsultant = async (manager: EntityManager, names: ConsultantNames, email: string) => {
+  const consultant = await manager.save(
+    manager.create(Consultant, { ...names, email, active: true }),
+  )
+  await manager.save(manager.create(MasterCv, { consultantId: consultant.id }))
+  return consultant.id
+}
+
+/** Creates the account repository. */
+export const createUserRepository = (dataSource: DataSource): UserRepository => {
+  const users = dataSource.getRepository(User)
+  const attempts = dataSource.getRepository(LoginAttempt)
+  /** Account with its hash, selected explicitly (the column is hidden by default). */
+  const withHash = (where: string, value: string) =>
+    users
+      .createQueryBuilder('u')
+      .addSelect('u.passwordHash')
+      .where(where, { value })
+      .getOne() as Promise<UserWithHash | null>
+  /** Increments the session version: every token signed before is refused. */
+  const nextSessionVersion = { sessionVersion: () => 'session_version + 1' }
+
+  return {
+    findByEmailWithHash: (email) => withHash('lower(u.email) = lower(:value)', email),
+    findByIdWithHash: (id) => withHash('u.id = :value', id),
+    findById: (id) => users.findOneBy({ id }),
+    list: () => users.find({ order: { email: 'ASC' } }),
+
+    hasAdministrator: async () =>
+      (await users
+        .createQueryBuilder('u')
+        .where(`'admin' = ANY (u.roles)`)
+        .andWhere('u.active')
+        .getCount()) > 0,
+
+    create: async (values) => {
+      try {
+        return await dataSource.transaction(async (manager) => {
+          const consultantId = values.consultant
+            ? await createConsultant(manager, values.consultant, values.email)
+            : null
+          const saved = await manager.save(
+            manager.create(User, {
+              email: values.email,
+              roles: values.roles,
+              passwordHash: values.passwordHash,
+              consultantId,
+              mustChangePassword: values.temporaryPasswordExpiresAt !== null,
+              temporaryPasswordExpiresAt: values.temporaryPasswordExpiresAt,
+              sessionVersion: 0,
+              active: true,
+            }),
+          )
+          return manager.findOneByOrFail(User, { id: saved.id })
+        })
+      } catch (err) {
+        if (isUniqueViolation(err)) throw new UserDuplicateError()
+        throw err
+      }
+    },
+
+    reserveLoginAttempt: (id, clientAddress, policy) =>
+      reserveAttempt(attempts, LOGIN_SUBJECT, id, clientAddress, policy),
+    recordLoginSuccess: (id, clientAddress) =>
+      clearAttempts(attempts, LOGIN_SUBJECT, id, clientAddress),
+
+    changePassword: async (id, change) => {
+      await users.update(
+        { id },
+        {
+          passwordHash: change.passwordHash,
+          mustChangePassword: change.temporary,
+          temporaryPasswordExpiresAt: change.temporaryPasswordExpiresAt,
+          ...nextSessionVersion,
+        },
+      )
+      // A reset by HR also unlocks the account: it is the way out for a user locked from their own address.
+      await clearAllAttempts(attempts, LOGIN_SUBJECT, id)
+      return users.findOneByOrFail({ id })
+    },
+
+    endSessions: async (id) => {
+      await users.update({ id }, nextSessionVersion)
+    },
+
+    updateAccount: (id, change) =>
+      dataSource.transaction(async (manager) => {
+        // The row lock serializes concurrent changes: two requests cannot both create a consultant record.
+        const user = await manager.findOne(User, {
+          where: { id },
+          lock: { mode: 'pessimistic_write' },
+        })
+        if (!user) return null
+        const values: QueryDeepPartialEntity<User> = {}
+        if (change.roles) values.roles = change.roles
+        if (change.roles && change.consultant && !user.consultantId) {
+          values.consultantId = await createConsultant(manager, change.consultant, user.email)
+        }
+        if (change.active !== undefined) {
+          values.active = change.active
+          if (!change.active) Object.assign(values, nextSessionVersion)
+        }
+        if (Object.keys(values).length > 0) await manager.update(User, { id }, values)
+        return manager.findOneBy(User, { id })
+      }),
+  }
+}

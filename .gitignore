@@ -2,6 +2,9 @@ node_modules/
 dist/
 coverage/
 .env
+.env.*
+!.env.example
 .claude/settings.local.json
+.claude/launch.json
 *.log
 .DS_Store

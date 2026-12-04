@@ -1,13 +1,33 @@
 // Global styles: theme variables, reset and typographic base.
 :root {
-  --color-background: #f7f7f8;
+  --color-background: #f6f5f2;
   --color-surface: #ffffff;
-  --color-border: #d9dbe1;
-  --color-text: #1f2023;
-  --color-muted: #565a63;
-  --color-primary: #1f5fbf;
-  --color-primary-hover: #184c99;
+  --color-surface-muted: #f1f0ec;
+  --color-border: #e3e1db;
+  --color-border-soft: #eceae4;
+  --color-border-input: #8a867d;
+  --color-text: #1b1f24;
+  --color-text-soft: #3a3f47;
+  --color-muted: #5a6069;
+  --color-primary: #1f4fb5;
+  --color-primary-hover: #163a87;
+  --color-primary-soft: #e8eefb;
+  --color-primary-faint: #f4f7fd;
+  --color-primary-line: #c9d6f3;
   --color-on-primary: #ffffff;
+  --color-success: #1d6b43;
+  --color-success-soft: #e6f4ec;
+  --color-warning: #7a4f00;
+  --color-warning-soft: #fbf0d9;
+  --color-warning-line: #ebcb8b;
+  --color-danger: #9b1c1c;
+  --color-danger-soft: #fbe7e7;
+  --color-danger-line: #e7b4b4;
+
+  --radius-sm: 0.5rem;
+  --radius-md: 0.625rem;
+  --radius-lg: 0.75rem;
+  --sidebar-width: 14rem;
 
   color-scheme: light;
 }
@@ -26,14 +46,23 @@ body {
   min-height: 100vh;
   background: var(--color-background);
   color: var(--color-text);
+  // Manrope is the font of the mock-ups, bundled by `main.ts`; the system font is only the fallback.
   font-family:
+    Manrope,
     system-ui,
     -apple-system,
     'Segoe UI',
     Roboto,
     sans-serif;
-  font-size: 1rem;
+  font-size: 0.875rem;
   line-height: 1.5;
+}
+
+h1,
+h2,
+h3 {
+  font-weight: 800;
+  line-height: 1.25;
 }
 
 a {
@@ -48,4 +77,374 @@ a {
 :focus-visible {
   outline: 3px solid var(--color-primary);
   outline-offset: 2px;
+}
+
+// Shared building blocks of the screens: page, card, form fields, buttons and tables.
+.page {
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: 2rem 2rem 3rem;
+
+  h1 {
+    margin: 0 0 0.5rem;
+    font-size: 1.75rem;
+  }
+}
+
+// Page title block: eyebrow, title and subtitle on the left, main actions on the right.
+.page-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1.25rem;
+
+  &__eyebrow {
+    margin: 0;
+    color: var(--color-muted);
+    font-size: 0.8125rem;
+  }
+
+  h1 {
+    margin: 0.125rem 0 0.25rem;
+  }
+
+  &__subtitle {
+    margin: 0;
+    color: var(--color-muted);
+  }
+
+  .actions {
+    gap: 0.75rem;
+  }
+}
+
+.card {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  padding: 1.5rem;
+  margin-bottom: 1rem;
+
+  > h2,
+  > legend {
+    font-size: 1.125rem;
+    margin: 0 0 1rem;
+  }
+}
+
+fieldset.card {
+  min-width: 0;
+
+  // A floated legend stays inside the card instead of straddling its border.
+  > legend {
+    float: left;
+    width: 100%;
+    padding: 0;
+    font-weight: 800;
+
+    + * {
+      clear: both;
+    }
+  }
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  margin-bottom: 0.875rem;
+
+  label {
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: var(--color-text-soft);
+  }
+}
+
+.hint {
+  color: var(--color-muted);
+  font-size: 0.75rem;
+  line-height: 1.5;
+}
+
+// Error of a field, right under it.
+.field-error {
+  margin-top: -0.5rem;
+  color: var(--color-danger);
+}
+
+// Fields side by side, wrapping on a narrow screen.
+.field-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+
+  .field {
+    flex: 1 1 8rem;
+  }
+}
+
+// Second line of an entry: its kind and where it comes from.
+.entry-detail {
+  display: block;
+  color: var(--color-muted);
+  font-size: 0.75rem;
+}
+
+// List next to its editing panel; stacked on small screens, the panel after the list.
+.panel-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(18rem, 24rem);
+  gap: 1rem;
+  align-items: start;
+
+  @media (width <= 64rem) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .card {
+    margin-bottom: 0;
+  }
+}
+
+input,
+select,
+textarea {
+  font: inherit;
+  min-height: 2.75rem;
+  padding: 0 0.75rem;
+  border: 1px solid var(--color-border-input);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+input[type='checkbox'],
+input[type='radio'] {
+  min-height: 0;
+  width: 1.125rem;
+  height: 1.125rem;
+  padding: 0;
+  accent-color: var(--color-primary);
+}
+
+textarea {
+  min-height: 6rem;
+  padding: 0.625rem 0.75rem;
+  resize: vertical;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  // A flex box drops the plain spaces between a sign, a word and a span: the gap puts them back.
+  gap: 0.375em;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  min-height: 2.25rem;
+  padding: 0 0.75rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border-input);
+  background: var(--color-surface);
+  color: var(--color-text);
+  text-decoration: none;
+
+  &:hover {
+    background: var(--color-background);
+    color: var(--color-text);
+  }
+
+  &[aria-pressed='true'] {
+    border-color: var(--color-primary);
+    background: var(--color-primary-soft);
+    color: var(--color-primary);
+  }
+
+  &--primary {
+    min-height: 2.5rem;
+    padding: 0 1rem;
+    border-color: var(--color-primary);
+    border-radius: var(--radius-md);
+    background: var(--color-primary);
+    color: var(--color-on-primary);
+
+    &:hover {
+      background: var(--color-primary-hover);
+      border-color: var(--color-primary-hover);
+      color: var(--color-on-primary);
+    }
+  }
+
+  &--small {
+    min-height: 2rem;
+    font-size: 0.8125rem;
+  }
+
+  &--danger {
+    border-color: var(--color-danger-line);
+    color: var(--color-danger);
+
+    &:hover {
+      background: var(--color-danger-soft);
+      color: var(--color-danger);
+    }
+  }
+
+  &:disabled {
+    cursor: not-allowed;
+    opacity: 0.6;
+  }
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+// Frame of a table wider than a phone: it scrolls by itself, and its `tabindex` lets the keyboard do so.
+.table-scroll {
+  // Positioned, so that the visually hidden texts of the table (absolute) stay in the frame
+  // instead of widening the page.
+  position: relative;
+  overflow-x: auto;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+
+  th,
+  td {
+    text-align: left;
+    padding: 0.75rem 0.5rem;
+    border-bottom: 1px solid var(--color-border-soft);
+    vertical-align: middle;
+  }
+
+  th {
+    color: var(--color-muted);
+    font-size: 0.75rem;
+    font-weight: 700;
+    border-bottom-color: var(--color-border);
+  }
+}
+
+// Status messages are tinted boxes, like the notes and alerts of the mock-ups.
+.message {
+  display: block;
+  margin: 0.5rem 0;
+  padding: 0.75rem 0.875rem;
+  border-radius: var(--radius-md);
+  line-height: 1.5;
+
+  &--error {
+    background: var(--color-danger-soft);
+    border: 1px solid var(--color-danger-line);
+    color: var(--color-danger);
+  }
+
+  &--success {
+    background: var(--color-success-soft);
+    border: 1px solid var(--color-success-soft);
+    color: var(--color-success);
+  }
+}
+
+// Highlighted notice that stays on the page (not a status message), like the amber banner of the mock-ups.
+.alert {
+  margin: 0 0 1rem;
+  padding: 0.75rem 0.875rem;
+  border: 1px solid var(--color-warning-line);
+  border-radius: var(--radius-md);
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
+  line-height: 1.5;
+}
+
+// Checkbox with its label on one line; `--boxed` draws it as a row of a list.
+.check {
+  display: flex;
+  // On a narrow screen the badge and the buttons go to the next line rather than out of the page.
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.625rem;
+  min-height: 2.25rem;
+  font-weight: 600;
+
+  &--boxed {
+    padding: 0.375rem 0.75rem;
+    margin-bottom: 0.5rem;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    background: var(--color-surface);
+  }
+
+  .badge {
+    margin-left: auto;
+  }
+}
+
+// Small caption above a group of controls.
+.group-label {
+  margin: 1rem 0 0.5rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--color-text-soft);
+}
+
+.badge {
+  display: inline-block;
+  padding: 0.1875rem 0.5rem;
+  border-radius: 0.375rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  background: var(--color-border-soft);
+  color: var(--color-text-soft);
+  white-space: nowrap;
+
+  &--warning {
+    background: var(--color-warning-soft);
+    color: var(--color-warning);
+  }
+
+  &--success {
+    background: var(--color-success-soft);
+    color: var(--color-success);
+  }
+}
+
+// Small screens: tighter margins so cards and tables fit the width of a phone.
+@media (width <= 48rem) {
+  .page {
+    padding: 1rem 0.75rem 2rem;
+  }
+
+  .card {
+    padding: 1rem;
+  }
+
+  .table.card {
+    padding: 0.5rem;
+  }
+
+  .table th,
+  .table td {
+    padding: 0.625rem 0.375rem;
+  }
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }

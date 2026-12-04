@@ -8,6 +8,7 @@ COPY package.json package-lock.json ./
 COPY scripts/prepare.mjs scripts/
 COPY cvip_backend/package.json cvip_backend/
 COPY cvip_frontend/package.json cvip_frontend/
+COPY cvip_cv_render/package.json cvip_cv_render/
 COPY cvip_cucumber/package.json cvip_cucumber/
 COPY cvip_playwright/package.json cvip_playwright/
 RUN npm ci -w cvip_frontend

@@ -1,22 +1,96 @@
 import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import App from './App.vue'
 import { RouteName } from './router/route-name'
+import { useSessionStore } from './stores/session'
+
+/** Mounts the application on a minimal router, with the session store of the given state. */
+async function mountApp(signIn: boolean) {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/', name: RouteName.Home, component: { template: '<p>vue</p>' } },
+      {
+        path: '/mon-cv',
+        name: RouteName.MyCv,
+        component: { template: '<p>cv</p>' },
+        meta: { access: 'ownCv' },
+      },
+      {
+        path: '/mon-cv/competences',
+        name: RouteName.MySkills,
+        component: { template: '<p>compétences</p>' },
+        meta: { access: 'ownCv' },
+      },
+      {
+        path: '/mon-cv/formations',
+        name: RouteName.MyTraining,
+        component: { template: '<p>formations</p>' },
+        meta: { access: 'ownCv' },
+      },
+      {
+        path: '/consultants',
+        name: RouteName.Consultants,
+        component: { template: '<p>liste</p>' },
+        meta: { access: 'readAllCvs' },
+      },
+      {
+        path: '/comptes',
+        name: RouteName.Accounts,
+        component: { template: '<p>comptes</p>' },
+        meta: { access: 'manageAccounts' },
+      },
+      {
+        path: '/mot-de-passe',
+        name: RouteName.ChangePassword,
+        component: { template: '<p>mdp</p>' },
+      },
+    ],
+  })
+  await router.push('/')
+  await router.isReady()
+
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  if (signIn) {
+    useSessionStore().user = {
+      id: '1',
+      email: 'camille@example.org',
+      roles: ['consultant'],
+      consultant_id: 'c1',
+      must_change_password: false,
+      capabilities: [],
+    }
+  }
+  return mount(App, { global: { plugins: [router, pinia] } })
+}
 
 describe('App', () => {
-  it('affiche le lien d’évitement, l’en-tête et la vue courante dans le repère main', async () => {
-    const router = createRouter({
-      history: createMemoryHistory(),
-      routes: [{ path: '/', name: RouteName.Home, component: { template: '<p>vue</p>' } }],
-    })
-    await router.push('/')
-    await router.isReady()
-
-    const wrapper = mount(App, { global: { plugins: [router] } })
+  it('affiche le lien d’évitement et la vue courante dans le repère main, sans barre latérale hors session', async () => {
+    const wrapper = await mountApp(false)
 
     expect(wrapper.get('a.skip-link').attributes('href')).toBe('#contenu')
-    expect(wrapper.get('header').text()).toBe('CViP')
+    expect(wrapper.find('header').exists()).toBe(false)
+    expect(wrapper.get('main#contenu').text()).toBe('vue')
+  })
+
+  it('affiche la marque, la navigation du rôle et l’utilisateur connecté dans la barre latérale', async () => {
+    const wrapper = await mountApp(true)
+
+    const header = wrapper.get('header')
+    expect(header.text()).toContain('CVthèque XPEHO')
+    const nav = header.get('nav').text()
+    expect(nav).toContain('Mon CV')
+    expect(nav).toContain('Mes compétences')
+    expect(nav).toContain('Formations & certifications')
+    expect(nav).toContain('Mot de passe')
+    // The navigation follows the rights: a consultant sees neither the list nor the accounts.
+    expect(nav).not.toContain('Consultants')
+    expect(nav).not.toContain('Comptes')
+    expect(header.text()).toContain('camille@example.org')
+    expect(header.text()).toContain('Consultant')
     expect(wrapper.get('main#contenu').text()).toBe('vue')
   })
 })

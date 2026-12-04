@@ -2,8 +2,15 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { buildOpenApiSpec } from './openapi.ts'
 
+/** Operation as read by the access test. */
+interface Operation {
+  security?: unknown
+  responses: Record<string, unknown>
+}
+
 const spec = buildOpenApiSpec() as {
-  paths: Record<string, Record<string, unknown>>
+  security: unknown
+  paths: Record<string, Record<string, Operation>>
   components: { schemas: Record<string, unknown> }
 }
 
@@ -46,4 +53,66 @@ test('toutes les références $ref pointent vers un schéma existant', () => {
     const name = ref.replace('#/components/schemas/', '')
     assert.ok(names.has(name), `schéma manquant : ${name}`)
   }
+})
+
+/** Description of the 403 response of an operation, or `undefined`. */
+const forbidden = (path: string, method: string) =>
+  (spec.paths[path]?.[method]?.responses[403] as { description?: string } | undefined)?.description
+
+test('les référentiels exigent une session et leurs écritures un rôle RH ou administrateur', () => {
+  assert.deepEqual(spec.security, [{ sessionCookie: [] }])
+  assert.ok(spec.paths['/skills']!.get!.responses[401])
+  assert.doesNotMatch(forbidden('/skills', 'get') ?? '', /FORBIDDEN/)
+  assert.match(forbidden('/skills', 'post') ?? '', /RH, administrateurs/)
+  assert.match(forbidden('/skill-levels/order', 'put') ?? '', /FORBIDDEN/)
+  assert.doesNotMatch(forbidden('/skills/resolve', 'post') ?? '', /FORBIDDEN/)
+  assert.deepEqual(spec.paths['/health']!.get!.security, [])
+  assert.equal(spec.paths['/health']!.get!.responses[401], undefined)
+})
+
+test('la spec documente les comptes, les CV, les versions, les partages et la page publique', () => {
+  const routes: [string, string][] = [
+    ['post', '/auth/login'],
+    ['get', '/auth/me'],
+    ['patch', '/auth/me/password'],
+    ['post', '/auth/logout'],
+    ['get', '/users'],
+    ['post', '/users'],
+    ['patch', '/users/{id}'],
+    ['post', '/users/{id}/reset-password'],
+    ['get', '/consultants'],
+    ['get', '/consultants/{id}/cv'],
+    ['put', '/consultants/{id}/cv'],
+    ['get', '/consultants/{id}/cv/preview'],
+    ['get', '/consultants/{id}/versions'],
+    ['post', '/consultants/{id}/versions'],
+    ['get', '/versions/{id}'],
+    ['patch', '/versions/{id}'],
+    ['post', '/versions/{id}/duplicate'],
+    ['get', '/versions/{id}/preview'],
+    ['get', '/versions/{id}/pdf'],
+    ['get', '/versions/{id}/shares'],
+    ['post', '/versions/{id}/shares'],
+    ['post', '/shares/{id}/revoke'],
+    ['post', '/share-recipients/{id}/revoke'],
+    ['get', '/p/{token}'],
+    ['post', '/p/{token}'],
+    ['get', '/p/{token}/pdf'],
+  ]
+  for (const [method, path] of routes) assert.ok(spec.paths[path]?.[method], `${method} ${path}`)
+})
+
+test('les accès des routes suivent la table des droits', () => {
+  for (const path of ['/auth/login', '/p/{token}', '/p/{token}/pdf']) {
+    assert.deepEqual(spec.paths[path]!.get?.security ?? spec.paths[path]!.post!.security, [])
+  }
+  // With a temporary password, the own session stays reachable.
+  assert.equal(forbidden('/auth/me', 'get'), undefined)
+  assert.equal(forbidden('/auth/logout', 'post'), undefined)
+  assert.match(
+    forbidden('/consultants/{id}/versions', 'post') ?? '',
+    /commerciaux, administrateurs/,
+  )
+  assert.match(forbidden('/versions/{id}/shares', 'get') ?? '', /managers/)
+  assert.match(forbidden('/consultants/{id}/cv', 'get') ?? '', /consultant lui-même/)
 })

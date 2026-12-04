@@ -4,6 +4,7 @@
   "workspaces": [
     "cvip_backend",
     "cvip_frontend",
+    "cvip_cv_render",
     "cvip_cucumber",
     "cvip_playwright"
   ],

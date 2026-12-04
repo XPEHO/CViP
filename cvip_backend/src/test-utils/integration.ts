@@ -3,6 +3,7 @@ import type { Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { fileURLToPath } from 'node:url'
 import { PostgreSqlContainer } from '@testcontainers/postgresql'
+import bcrypt from 'bcryptjs'
 import { runner } from 'node-pg-migrate'
 import pg from 'pg'
 
@@ -11,6 +12,8 @@ const MIGRATIONS_DIR = fileURLToPath(new URL('../../migrations', import.meta.url
 /** JSON response of the API; `body` stays untyped, each test inspects it as needed. */
 export interface ApiResponse {
   status: number
+  /** Session token set by the response (`cvip_session` cookie), if any. */
+  session?: string
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   body: any
 }
@@ -23,6 +26,8 @@ export interface ApiClient {
   put: (path: string, body?: unknown) => Promise<ApiResponse>
   /** Sends an already serialized body, including malformed JSON. */
   postRaw: (path: string, rawBody: string) => Promise<ApiResponse>
+  /** Same client, sending the session cookie of a signed-in user. */
+  as: (token: string) => ApiClient
 }
 
 /** Migrated ephemeral Postgres database; `pool` serves fixtures and direct SQL checks. */
@@ -66,17 +71,38 @@ export const startTestDatabase = async (): Promise<TestDatabase> => {
   }
 }
 
+let lastAddress = 0
+
+/**
+ * New client address, sent as `X-Forwarded-For` (the app trusts one proxy): each request counts apart
+ * for the per-address rate limits, which a test of those limits sets itself.
+ */
+export const uniqueClientAddress = (): string => {
+  lastAddress += 1
+  return `10.${(lastAddress >> 16) & 255}.${(lastAddress >> 8) & 255}.${lastAddress & 255}`
+}
+
+/** Session token in the `Set-Cookie` headers of a response; an emptied cookie (logout) counts as none. */
+const sessionOf = (setCookies: string[]): string | undefined =>
+  setCookies
+    .map((cookie) => /^cvip_session=([^;]+)/.exec(cookie)?.[1])
+    .find((token) => token !== undefined)
+
 /** Test HTTP client bound to `baseUrl`. */
-const createClient = (baseUrl: string): ApiClient => {
-  /** Sends a request and returns the status and the decoded JSON body. */
+const createClient = (baseUrl: string, token?: string): ApiClient => {
+  /** Sends a request and returns the status and the decoded body (JSON, otherwise text). */
   const send = async (method: string, path: string, body?: string): Promise<ApiResponse> => {
-    const res = await fetch(`${baseUrl}${path}`, {
-      method,
-      headers: body === undefined ? undefined : { 'content-type': 'application/json' },
-      body,
-    })
+    const headers: Record<string, string> = { 'x-forwarded-for': uniqueClientAddress() }
+    if (body !== undefined) headers['content-type'] = 'application/json'
+    if (token) headers.cookie = `cvip_session=${token}`
+    const res = await fetch(`${baseUrl}${path}`, { method, headers, body })
     const text = await res.text()
-    return { status: res.status, body: text ? JSON.parse(text) : undefined }
+    const isJson = res.headers.get('content-type')?.includes('json')
+    return {
+      status: res.status,
+      session: sessionOf(res.headers.getSetCookie()),
+      body: text && isJson ? JSON.parse(text) : text || undefined,
+    }
   }
   /** Serializes a request body, or `undefined` when there is none. */
   const json = (body: unknown) => (body === undefined ? undefined : JSON.stringify(body))
@@ -87,7 +113,56 @@ const createClient = (baseUrl: string): ApiClient => {
     patch: (path, body) => send('PATCH', path, json(body)),
     put: (path, body) => send('PUT', path, json(body)),
     postRaw: (path, rawBody) => send('POST', path, rawBody),
+    as: (sessionToken) => createClient(baseUrl, sessionToken),
   }
+}
+
+/** Password of the accounts created by `createAccount`, compliant with the policy. */
+export const TEST_PASSWORD = 'Compte-Test-2026'
+
+/** Inserts a consultant record and its empty master CV; returns the consultant id. */
+export const insertConsultant = async (
+  database: TestDatabase,
+  email: string,
+  names: { firstName: string; lastName: string } = { firstName: 'Test', lastName: 'Exemple' },
+): Promise<string> => {
+  const {
+    rows: [consultant],
+  } = await database.pool.query(
+    'INSERT INTO consultant (first_name, last_name, email) VALUES ($1, $2, $3) RETURNING id',
+    [names.firstName, names.lastName, email],
+  )
+  await database.pool.query('INSERT INTO master_cv (consultant_id) VALUES ($1)', [consultant.id])
+  return consultant.id as string
+}
+
+/** Inserts an active account with a final password (`TEST_PASSWORD`); returns its id. */
+export const createAccount = async (
+  database: TestDatabase,
+  email: string,
+  roles: string[],
+  consultantId: string | null = null,
+): Promise<string> => {
+  const {
+    rows: [account],
+  } = await database.pool.query(
+    `INSERT INTO app_user (email, password_hash, roles, consultant_id, must_change_password)
+     VALUES ($1, $2, $3::user_role[], $4, false) RETURNING id`,
+    [email, await bcrypt.hash(TEST_PASSWORD, 4), roles, consultantId],
+  )
+  return account.id as string
+}
+
+/** Signs in and returns a client carrying the session cookie. */
+export const signIn = async (
+  api: ApiClient,
+  email: string,
+  password = TEST_PASSWORD,
+): Promise<ApiClient> => {
+  const res = await api.post('/auth/login', { email, password })
+  if (res.status !== 200) throw new Error(`Connexion de ${email} : ${JSON.stringify(res.body)}`)
+  if (!res.session) throw new Error(`Connexion de ${email} : aucun cookie de session`)
+  return api.as(res.session)
 }
 
 /**
@@ -97,10 +172,11 @@ const createClient = (baseUrl: string): ApiClient => {
 export const startTestServer = async (): Promise<TestServer> => {
   const { AppDataSource } = await import('../db/data-source.ts')
   const { createApp } = await import('../app.ts')
+  const { createServices } = await import('../composition.ts')
   await AppDataSource.initialize()
 
   const server = await new Promise<Server>((resolve) => {
-    const listening = createApp().listen(0, () => resolve(listening))
+    const listening = createApp(createServices(AppDataSource)).listen(0, () => resolve(listening))
   })
   const baseUrl = `http://localhost:${(server.address() as AddressInfo).port}`
 

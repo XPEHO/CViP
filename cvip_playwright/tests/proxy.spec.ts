@@ -9,11 +9,13 @@ test.describe('proxy /api', () => {
     expect(await response.json()).toEqual({ status: 'ok', db: 'connected' })
   })
 
-  test('une route d’API inconnue renvoie l’erreur structurée du backend', async ({ request }) => {
+  test('une route d’API inconnue exige d’abord une session, avec l’erreur structurée du backend', async ({
+    request,
+  }) => {
     const response = await request.get('/api/inconnue')
 
-    expect(response.status()).toBe(404)
-    expect(await response.json()).toMatchObject({ code: 'NOT_FOUND' })
+    expect(response.status()).toBe(401)
+    expect(await response.json()).toMatchObject({ code: 'AUTH_REQUIRED' })
   })
 
   test('une route du frontend retombe sur l’application (secours SPA)', async ({ page }) => {
@@ -21,7 +23,8 @@ test.describe('proxy /api', () => {
 
     expect(response?.status()).toBe(200)
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Page introuvable')
+    // Without a session the home page leads to the login page.
     await page.getByRole('link', { name: "Retour à l'accueil" }).click()
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('CViP')
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Connexion')
   })
 })

@@ -32,6 +32,16 @@ describe('http-client request', () => {
     )
   })
 
+  it('laisse le navigateur joindre le cookie de session, sans en-tête Authorization', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(jsonResponse({ ok: true }))
+
+    await request('/auth/me')
+
+    const init = vi.mocked(fetch).mock.calls[0]?.[1]
+    expect(init?.credentials).toBe('same-origin')
+    expect(init?.headers).not.toHaveProperty('Authorization')
+  })
+
   it('renvoie le corps JSON d’une réponse 2xx', async () => {
     vi.mocked(fetch).mockResolvedValueOnce(jsonResponse([{ id: 'a' }]))
 

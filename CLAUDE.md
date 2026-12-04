@@ -18,6 +18,7 @@ Monorepo npm workspaces :
 | ------------------ | ---------------------------------------------------------------- |
 | `cvip_backend/`    | Node 26, Express 5, TypeORM, node-pg-migrate (ESM)               |
 | `cvip_frontend/`   | Vue 3, Vite, Vue Router, Pinia, Vitest                           |
+| `cvip_cv_render/`  | Rendu HTML/PDF des CV (moteur reactive-resume repris, MIT)       |
 | `cvip_cucumber/`   | Tests E2E de l'API (Cucumber, Gherkin en français)               |
 | `cvip_playwright/` | Tests E2E de l'interface (Playwright) + accessibilité (axe-core) |
 | `doc/`             | Cahier des charges                                               |
@@ -26,7 +27,7 @@ Base technique : backend en couches avec TypeORM, `tsc` vers `dist`, Testcontain
 
 **Langage : TypeScript** (mode `strict`) dans `cvip_backend/` et `cvip_frontend/`, pas de nouveau fichier `.js`. Seuls restent en JS les fichiers de configuration d'outils (`eslint.config.js`, `commitlint.config.mjs`) et `scripts/`. Pas de `any` : utiliser `unknown` et rétrécir le type. `npm run typecheck` doit passer avant de conclure.
 
-Détails par dossier : [cvip_backend/CLAUDE.md](cvip_backend/CLAUDE.md), [cvip_frontend/CLAUDE.md](cvip_frontend/CLAUDE.md), [cvip_cucumber/CLAUDE.md](cvip_cucumber/CLAUDE.md), [cvip_playwright/CLAUDE.md](cvip_playwright/CLAUDE.md).
+Détails par dossier : [cvip_backend/CLAUDE.md](cvip_backend/CLAUDE.md), [cvip_frontend/CLAUDE.md](cvip_frontend/CLAUDE.md), [cvip_cv_render/CLAUDE.md](cvip_cv_render/CLAUDE.md), [cvip_cucumber/CLAUDE.md](cvip_cucumber/CLAUDE.md), [cvip_playwright/CLAUDE.md](cvip_playwright/CLAUDE.md).
 
 ## Commandes (depuis la racine)
 
@@ -68,7 +69,7 @@ Les tests backend démarrent leur propre Postgres (Testcontainers) : **Docker do
 
 ## Commentaires (TSDoc)
 
-Le code se reprend sans ouvrir d'autres fichiers ; le commentaire est court, utile, en **anglais**. Valable pour les quatre workspaces (`cvip_backend/`, `cvip_frontend/` et leurs `.vue`, `cvip_cucumber/`, `cvip_playwright/`) et les scripts.
+Le code se reprend sans ouvrir d'autres fichiers ; le commentaire est court, utile, en **anglais**. Valable pour les cinq workspaces (`cvip_backend/`, `cvip_frontend/` et leurs `.vue`, `cvip_cv_render/` hors `vendor/`, `cvip_cucumber/`, `cvip_playwright/`) et les scripts.
 
 - **En-tête de fichier** : une ligne `/** … */` en tête (dans le `<script>` d'un `.vue`, ou commentaire HTML avant `<template>`) qui dit ce que le fichier contient ou fait.
 - **Un élément, une ligne** : chaque fonction (exportée ou non), composable, store, type, énumération et constante exportés, et chaque composant a une ligne `/** … */` qui dit **ce que c'est ou ce que ça renvoie**, pas comment. Pas de `@param` ni `@returns` sauf si le nom et le type ne suffisent pas.
@@ -76,5 +77,5 @@ Le code se reprend sans ouvrir d'autres fichiers ; le commentaire est court, uti
 - **`//` = un « pourquoi » non intuitif** (piège, ordre qui compte, contrainte métier, choix qui surprendrait). Un `//` qui décrit simplement un élément devient un `/** */`. Une exception de règle de lint porte toujours sa raison en commentaire.
 - **Jamais** de numéro de ticket, de renvoi à une maquette, à une règle de gestion ou à une user story, ni d'historique d'une décision (git le garde).
 - **Hors périmètre** : tests (`*.test.ts`, `*.spec.ts`), fichiers générés et `*.d.ts`.
-- **Contrôles** : `eslint-plugin-jsdoc` (`npm run lint`, présent dans les quatre workspaces) impose la ligne et sa description pour chaque fonction, interface et classe (y compris les fonctions fléchées affectées à une constante) ; un test d'en-têtes par workspace (`file-headers.test.ts` côté backend, qui vérifie aussi les exports, `file-headers.spec.ts` côté frontend) impose l'en-tête de fichier. Aucun outil ne juge la qualité.
+- **Contrôles** : `eslint-plugin-jsdoc` (`npm run lint`, présent dans les cinq workspaces) impose la ligne et sa description pour chaque fonction, interface et classe (y compris les fonctions fléchées affectées à une constante) ; un test d'en-têtes par workspace (`file-headers.test.ts` côté backend, qui vérifie aussi les exports, `file-headers.spec.ts` côté frontend) impose l'en-tête de fichier. Aucun outil ne juge la qualité.
 - **Relecture** : avant de rendre un travail, se demander « un nouveau venu comprendrait-il ce fichier sans ouvrir les autres ? » et relire le diff avec `/simplify` (ou `/code-review` sur une PR) pour retirer ce qui redit le code.

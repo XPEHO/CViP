@@ -2,6 +2,8 @@ import { mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { NextFunction } from 'express'
 import { asResponse, fakeReq, fakeRes } from '../test-utils/http.ts'
+import { ForbiddenError } from '../services/auth.errors.ts'
+import { UnknownSectorError } from '../services/cv.errors.ts'
 import { ApiError } from '../utils/api-error.ts'
 import { handleError, handleNotFound, toApiError } from './error.middleware.ts'
 
@@ -16,6 +18,13 @@ test('toApiError traduit les erreurs PostgreSQL, brutes ou enveloppées par Type
 test('toApiError traduit les erreurs de lecture du corps', () => {
   assert.equal(toApiError({ status: 413, expose: true })?.code, 'PAYLOAD_TOO_LARGE')
   assert.equal(toApiError({ status: 400, expose: true })?.code, 'BAD_REQUEST')
+})
+
+test('toApiError traduit les erreurs métier avec leur message ou celui de la table', () => {
+  assert.equal(toApiError(new ForbiddenError())?.code, 'FORBIDDEN')
+  const sector = toApiError(new UnknownSectorError('Spatial'))
+  assert.equal(sector?.code, 'CV_SECTOR_UNKNOWN')
+  assert.equal(sector?.message, 'Secteur inconnu : Spatial')
 })
 
 test('toApiError renvoie null pour une erreur inattendue', () => {

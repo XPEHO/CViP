@@ -1,0 +1,75 @@
+# language: fr
+Fonctionnalité: Droits sur les CV et les versions
+
+  Contexte:
+    Soit je suis connecté en tant qu’administrateur
+    Et l'élément "cible" est créé sur "/users" avec le corps :
+      """
+      { "email": "{tag}-cible@example.org", "roles": ["consultant"], "first_name": "Camille", "last_name": "{tag}" }
+      """
+
+  Scénario: Un consultant lit et enregistre son propre CV, pas celui d'un autre
+    Soit je suis connecté en tant que "consultant"
+    Quand je lis "/auth/me"
+    Et je mémorise la réponse sous le nom "moi"
+    Et je lis "/consultants/{item:moi.consultant_id}/cv"
+    Alors je reçois le statut 200
+    Quand j’envoie une requête PUT sur "/consultants/{item:moi.consultant_id}/cv" avec le corps :
+      """
+      { "content": { "job_title": "Développeuse", "summary": "Profil **fictif**.", "skills": [{ "name": "{tag} Vue", "level": 3, "years": 2 }], "experiences": [], "sectors": [], "interests": "" } }
+      """
+    Alors je reçois le statut 200
+    Quand je lis "/consultants/{item:cible.consultant_id}/cv"
+    Alors je reçois l’erreur "FORBIDDEN" avec le statut 403
+    Quand je lis "/consultants"
+    Alors je reçois l’erreur "FORBIDDEN" avec le statut 403
+
+  Scénario: Un commercial lit les CV mais ne modifie pas un CV maître
+    Soit je suis connecté en tant que "commercial"
+    Quand je lis "/consultants/{item:cible.consultant_id}/cv"
+    Alors je reçois le statut 200
+    Quand j’envoie une requête PUT sur "/consultants/{item:cible.consultant_id}/cv" avec le corps :
+      """
+      { "content": { "summary": "", "skills": [], "experiences": [], "sectors": [], "interests": "" } }
+      """
+    Alors je reçois l’erreur "FORBIDDEN" avec le statut 403
+
+  Scénario: Un manager consulte mais ne crée pas de version
+    Soit je suis connecté en tant que "manager"
+    Quand je lis "/consultants/{item:cible.consultant_id}/versions"
+    Alors je reçois le statut 200
+    Quand j’envoie une requête POST sur "/consultants/{item:cible.consultant_id}/versions" avec le corps :
+      """
+      { "name": "{tag} Interdite" }
+      """
+    Alors je reçois l’erreur "FORBIDDEN" avec le statut 403
+
+  Scénario: Un CV maître refuse un secteur inconnu
+    Soit je suis connecté en tant qu’administrateur
+    Quand j’envoie une requête PUT sur "/consultants/{item:cible.consultant_id}/cv" avec le corps :
+      """
+      { "content": { "summary": "", "skills": [], "experiences": [], "sectors": ["{tag} Secteur inexistant"], "interests": "" } }
+      """
+    Alors je reçois l’erreur "CV_SECTOR_UNKNOWN" avec le statut 400
+
+  Scénario: Un CV maître refuse une certification qui expire avant d'avoir été obtenue
+    Soit je suis connecté en tant qu’administrateur
+    Quand j’envoie une requête PUT sur "/consultants/{item:cible.consultant_id}/cv" avec le corps :
+      """
+      { "content": { "summary": "", "skills": [], "certifications": [{ "title": "{tag} Certification", "organization": "Organisme fictif", "obtained_on": "2024-03-01", "expires_on": "2024-02-29" }], "experiences": [], "sectors": [], "interests": "" } }
+      """
+    Alors je reçois l’erreur "VALIDATION_ERROR" avec le statut 400
+    Quand j’envoie une requête PUT sur "/consultants/{item:cible.consultant_id}/cv" avec le corps :
+      """
+      { "content": { "summary": "", "skills": [], "certifications": [{ "title": "{tag} Certification", "organization": "Organisme fictif", "obtained_on": "2024-03-01", "expires_on": "2025-03-01" }], "experiences": [], "sectors": [], "interests": "" } }
+      """
+    Alors je reçois le statut 200
+
+  Scénario: Un CV maître ignore la mise en avant, réservée aux versions, sans limite de nombre
+    Soit je suis connecté en tant qu’administrateur
+    Quand j’envoie une requête PUT sur "/consultants/{item:cible.consultant_id}/cv" avec le corps :
+      """
+      { "content": { "summary": "", "skills": [{ "name": "{tag} A", "featured": true }, { "name": "{tag} B", "featured": true }, { "name": "{tag} C", "featured": true }, { "name": "{tag} D", "featured": true }, { "name": "{tag} E", "featured": true }, { "name": "{tag} F", "featured": true }], "experiences": [], "sectors": [], "interests": "" } }
+      """
+    Alors je reçois le statut 200
+    Et aucune compétence du CV n’est mise en avant
