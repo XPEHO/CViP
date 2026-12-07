@@ -1,5 +1,6 @@
 version: 2
 
+# Major versions are left out on purpose (npm and Docker images): they are migrations, started by hand.
 updates:
   # npm dependencies (all workspaces, single lockfile at the root)
   - package-ecosystem: 'npm'
@@ -11,6 +12,9 @@ updates:
     open-pull-requests-limit: 10
     commit-message:
       prefix: 'chore(deps)'
+    ignore:
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major']
     groups:
       npm-minor-patch:
         update-types:
@@ -28,6 +32,9 @@ updates:
       timezone: 'Europe/Paris'
     commit-message:
       prefix: 'chore(docker)'
+    ignore:
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major']
 
   # Postgres image of docker-compose
   - package-ecosystem: 'docker-compose'
@@ -38,6 +45,9 @@ updates:
       timezone: 'Europe/Paris'
     commit-message:
       prefix: 'chore(docker)'
+    ignore:
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major']
 
   # Actions used in the CI/CD workflows (pinned by SHA: the version tag stays in a comment)
   - package-ecosystem: 'github-actions'
