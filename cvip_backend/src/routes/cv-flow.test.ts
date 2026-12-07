@@ -640,6 +640,39 @@ describe('lien personnel du client', () => {
     assert.equal((await sales.post(`/shares/${share.id}/revoke`)).body.code, 'SHARE_NOT_FOUND')
   })
 
+  test('la page d’un CV partagé bien rempli est servie en moins de 2 s', async () => {
+    const consultantId = await insertConsultant(database, 'delai@example.com')
+    const experiences = Array.from({ length: 15 }, (_, i) => ({
+      company: `Client fictif ${i + 1}`,
+      title: `Mission ${i + 1}`,
+      start_date: `${2005 + i}-01-01`,
+      end_date: `${2005 + i}-12-31`,
+      description: '- Conception et développement\n- **Accompagnement** de l’équipe\n'.repeat(10),
+      skills: [],
+    }))
+    const saved = await admin.put(`/consultants/${consultantId}/cv`, {
+      content: { summary: 'Synthèse', interests: '', skills: [], experiences, sectors: [] },
+    })
+    assert.equal(saved.status, 200, JSON.stringify(saved.body))
+    const version = await sales.post(`/consultants/${consultantId}/versions`, { name: 'AO délai' })
+    const issued = await sales.post(`/versions/${version.body.id}/shares`, {
+      recipients: [{ name: 'Alex Client', email: 'alex-delai@client.example' }],
+    })
+    assert.equal(issued.status, 201, JSON.stringify(issued.body))
+    const [link] = issued.body.recipients as { path: string; password: string }[]
+    assert.ok(link)
+    const cookie = cookieOf(await unlock(link.path, link.password))
+
+    const start = performance.now()
+    const page = await visit(link.path, { headers: { cookie } })
+    const html = await page.text()
+    const elapsed = performance.now() - start
+
+    assert.equal(page.status, 200)
+    assert.match(html, /Mission 15/)
+    assert.ok(elapsed < 2000, `page servie en ${Math.round(elapsed)} ms`)
+  })
+
   test('un jeton mal formé ou inconnu répond la page indisponible', async () => {
     assert.equal((await visit('/p/court')).status, 404)
     assert.equal((await visit(`/p/${'a'.repeat(43)}`)).status, 404)
