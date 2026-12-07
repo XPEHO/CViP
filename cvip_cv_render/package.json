@@ -22,8 +22,8 @@
   },
   "dependencies": {
     "@bramus/specificity": "^2.4.3",
-    "@formepdf/core": "0.30.0",
-    "@formepdf/react": "0.30.0",
+    "@formepdf/core": "0.34.1",
+    "@formepdf/react": "0.34.1",
     "@sindresorhus/slugify": "^3.0.1",
     "@uiw/color-convert": "^2.10.3",
     "cn": "^0.5.2",
@@ -42,7 +42,7 @@
   },
   "devDependencies": {
     "@types/css-tree": "^2.3.11",
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "@types/react": "^19.3.0",
     "@types/react-reconciler": "^0.34.1",
     "c8": "^12.0.0",
