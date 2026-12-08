@@ -118,5 +118,44 @@ export function account(overrides: Record<string, unknown> = {}) {
   }
 }
 
+/** Item of a mergeable referential, active and canonical by default. */
+export function referentialItem(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 'r1',
+    active: true,
+    merged_into_id: null,
+    created_at: '2027-01-01T00:00:00Z',
+    updated_at: '2027-01-01T00:00:00Z',
+    ...overrides,
+  }
+}
+
+/** Skill of the referential. */
+export const skill = (overrides: Record<string, unknown> = {}) =>
+  referentialItem({ name: 'React', kind: 'technical', category: 'Front-end', ...overrides })
+
+/** Certification of the referential. */
+export const certification = (overrides: Record<string, unknown> = {}) =>
+  referentialItem({ name: 'AWS Solutions Architect', organization: 'AWS', ...overrides })
+
+/** Business sector of the referential. */
+export const sector = (overrides: Record<string, unknown> = {}) =>
+  referentialItem({ name_fr: 'Énergie', name_en: 'Energy', ...overrides })
+
+/** Scale of the skill levels, ranks 1 to 5 as on the CVs. */
+export const SKILL_LEVELS = [
+  ['Notions', 'Basic knowledge'],
+  ['Débutant', 'Beginner'],
+  ['Intermédiaire', 'Intermediate'],
+  ['Confirmé', 'Advanced'],
+  ['Expert', 'Expert'],
+].map(([label_fr, label_en], i) => ({
+  id: `l${i + 1}`,
+  label_fr,
+  label_en,
+  rank: i + 1,
+  active: true,
+}))
+
 /** Placeholder HTML returned by the previews of the rendered CV. */
 export const PREVIEW_HTML = '<html lang="fr"><body><h1>Aperçu fictif</h1></body></html>'

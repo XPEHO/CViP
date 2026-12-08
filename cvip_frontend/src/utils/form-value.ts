@@ -10,3 +10,8 @@ export function numberOrNull(event: Event): number | null {
   const { value } = event.target as HTMLInputElement
   return value === '' ? null : Number(value)
 }
+
+/** Trimmed text, `null` when blank. */
+export function blankToNull(value: string): string | null {
+  return value.trim() || null
+}

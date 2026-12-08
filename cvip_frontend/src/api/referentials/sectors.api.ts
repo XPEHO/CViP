@@ -1,0 +1,20 @@
+/** Business sector referential calls: administration of the sectors. */
+import { referentialApi } from './referential.api'
+
+/** Business sector of the referential; a merged duplicate points to its canonical sector. */
+export interface Sector {
+  id: string
+  name_fr: string
+  name_en: string | null
+  active: boolean
+  merged_into_id: string | null
+}
+
+/** Editable values of a sector. */
+export interface SectorValues {
+  name_fr: string
+  name_en: string | null
+}
+
+/** Administration of the sectors referential. */
+export const sectorsAdmin = referentialApi<Sector, SectorValues>('/sectors', { mergeable: true })
