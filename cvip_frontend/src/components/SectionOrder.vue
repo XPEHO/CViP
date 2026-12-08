@@ -89,7 +89,7 @@ function move(index: number, delta: number): void {
       </template>
       <template v-else>
         <span :id="`sections-${i}`" class="sections__name">{{ row.label }}</span>
-        <span role="group" :aria-labelledby="`sections-${i}`" class="sections__parts">
+        <fieldset :aria-labelledby="`sections-${i}`" class="sections__parts">
           <span v-for="id in row.ids" :key="id" class="sections__part">
             <input
               :id="`section-${id}`"
@@ -99,7 +99,7 @@ function move(index: number, delta: number): void {
             />
             <label :for="`section-${id}`">{{ SECTION_LABELS[id] }}</label>
           </span>
-        </span>
+        </fieldset>
       </template>
       <button
         type="button"
@@ -133,7 +133,11 @@ function move(index: number, delta: number): void {
   display: flex;
   flex-wrap: wrap;
   gap: 0.25rem 0.75rem;
-  margin-left: auto;
+  // A fieldset brings its own border and spacing, and refuses to shrink below its content.
+  min-width: 0;
+  margin: 0 0 0 auto;
+  padding: 0;
+  border: 0;
   font-weight: 400;
 }
 
