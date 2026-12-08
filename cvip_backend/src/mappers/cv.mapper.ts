@@ -1,7 +1,20 @@
 /** Validation of the CV content and layout sent by the frontend, and JSON form of the CVs, versions and shares. */
 import type { Request } from 'express'
-import { CEFR_LEVELS, CV_SECTION_IDS, MAX_FEATURED_SKILLS } from 'cvip_cv_render/document'
-import type { CefrLevel, CvContent, CvLayout, CvSectionId } from 'cvip_cv_render/document'
+import {
+  CEFR_LEVELS,
+  CV_SECTION_IDS,
+  EXPERIENCE_KINDS,
+  MAX_FEATURED_CATEGORIES,
+  MAX_FEATURED_SKILLS,
+  MAX_SKILL_LEVEL,
+} from 'cvip_cv_render/document'
+import type {
+  CefrLevel,
+  CvContent,
+  CvLayout,
+  CvSectionId,
+  ExperienceKind,
+} from 'cvip_cv_render/document'
 import type { CvVersion, CvVersionStatus } from '../entities/CvVersion.ts'
 import { CV_VERSION_STATUSES } from '../entities/CvVersion.ts'
 import type { ShareRecipient } from '../entities/Share.ts'
@@ -10,6 +23,7 @@ import type { ShareWithRecipients, VersionSummary } from '../repositories/versio
 import { validationError } from '../utils/api-error.ts'
 import {
   parseEmail,
+  parseEnum,
   parseName as name,
   parseObject as object,
   rejectUnknownKeys,
@@ -58,11 +72,15 @@ const optionalDate = (value: unknown, path: string): string | null => {
   return value
 }
 
+/** Kind of an experience, a mission when not given. */
+const experienceKind = (value: unknown, path: string): ExperienceKind =>
+  value === null || value === undefined ? 'mission' : parseEnum(value, path, EXPERIENCE_KINDS)
+
 /** Optional boolean flag of an entry (`hidden`, `featured`), omitted when false. */
 const flag = <K extends string>(key: K, value: unknown) =>
   (value === true ? { [key]: true } : {}) as Partial<Record<K, true>>
 
-/** CV content (`identity` fields come from the consultant record and are ignored for the master CV; the master CV does not store `hidden` and `featured` either). */
+/** CV content (`identity` fields come from the consultant record and are ignored for the master CV; the master CV does not store `hidden` and `featured` either, and a skill category always comes from the referential). */
 export const parseCvContent = (value: unknown): CvContent => {
   const body = object(value, 'content')
   return {
@@ -72,11 +90,13 @@ export const parseCvContent = (value: unknown): CvContent => {
     yearsOfExperience: optionalInt(body.years_of_experience, 'years_of_experience', 0, 60),
     photoUrl: null,
     summary: markdown(body.summary, 'summary'),
+    aiExpertise: markdown(body.ai_expertise, 'ai_expertise'),
     skills: list(body.skills ?? [], 'skills').map((item, i) => {
       const skill = object(item, `skills[${i}]`)
       return {
         name: name(skill.name, `skills[${i}].name`),
-        level: optionalInt(skill.level, `skills[${i}].level`, 1, 5),
+        category: optionalName(skill.category, `skills[${i}].category`),
+        level: optionalInt(skill.level, `skills[${i}].level`, 1, MAX_SKILL_LEVEL),
         years: optionalInt(skill.years, `skills[${i}].years`, 0, 60),
         ...flag('hidden', skill.hidden),
         // A hidden skill is not on the CV, so it cannot be put forward either.
@@ -124,6 +144,7 @@ export const parseCvContent = (value: unknown): CvContent => {
       const startDate = optionalDate(experience.start_date, `experiences[${i}].start_date`)
       if (!startDate) throw validationError(`experiences[${i}].start_date est obligatoire`)
       return {
+        kind: experienceKind(experience.kind, `experiences[${i}].kind`),
         company: name(experience.company, `experiences[${i}].company`),
         title: name(experience.title, `experiences[${i}].title`),
         startDate,
@@ -149,7 +170,7 @@ export const parseVersionContent = (value: unknown): CvContent => {
   return content
 }
 
-/** Version layout: order and hidden sections taken from the known sections, anonymization flag. */
+/** Version layout: order and hidden sections taken from the known sections, skill categories put forward, anonymization flag. */
 export const parseCvLayout = (value: unknown): CvLayout => {
   const body = object(value, 'layout')
   /** Known section identifiers of a list, without duplicates. */
@@ -163,9 +184,22 @@ export const parseCvLayout = (value: unknown): CvLayout => {
   const order = sections(body.order, 'layout.order')
   // A section missing from the order is appended, so it can never disappear by mistake.
   for (const id of CV_SECTION_IDS) if (!order.includes(id)) order.push(id)
+  const featuredCategories = [
+    ...new Set(
+      list(body.featured_categories ?? [], 'layout.featured_categories').map((category, i) =>
+        name(category, `layout.featured_categories[${i}]`),
+      ),
+    ),
+  ]
+  if (featuredCategories.length > MAX_FEATURED_CATEGORIES) {
+    throw validationError(
+      `layout.featured_categories : au plus ${MAX_FEATURED_CATEGORIES} catégories mises en avant`,
+    )
+  }
   return {
     order,
     hidden: sections(body.hidden, 'layout.hidden'),
+    featuredCategories,
     anonymized: body.anonymized === true,
   }
 }
@@ -177,6 +211,7 @@ export const toCvContentResponse = (content: CvContent) => ({
   job_title: content.jobTitle,
   years_of_experience: content.yearsOfExperience,
   summary: content.summary,
+  ai_expertise: content.aiExpertise,
   skills: content.skills,
   languages: content.languages,
   education: content.education,
@@ -187,6 +222,7 @@ export const toCvContentResponse = (content: CvContent) => ({
     expires_on: c.expiresOn,
   })),
   experiences: content.experiences.map((e) => ({
+    kind: e.kind,
     company: e.company,
     title: e.title,
     start_date: e.startDate,
@@ -208,9 +244,7 @@ export const getVersionUpdate = (
   const update: ReturnType<typeof getVersionUpdate> = {}
   if (body.name !== undefined) update.name = name(body.name, 'name')
   if (body.status !== undefined) {
-    if (!CV_VERSION_STATUSES.includes(body.status as CvVersionStatus))
-      throw validationError('status invalide')
-    update.status = body.status as CvVersionStatus
+    update.status = parseEnum(body.status, 'status', CV_VERSION_STATUSES)
   }
   if (body.content !== undefined) update.content = parseVersionContent(body.content)
   if (body.layout !== undefined) update.layout = parseCvLayout(body.layout)
@@ -251,6 +285,14 @@ export const getShareRequest = (
   }
 }
 
+/** JSON of a version layout, in the API snake_case. */
+export const toCvLayoutResponse = (layout: CvLayout) => ({
+  order: layout.order,
+  hidden: layout.hidden,
+  featured_categories: layout.featuredCategories,
+  anonymized: layout.anonymized,
+})
+
 /** JSON of a version as listed: without its content and layout. */
 export const toVersionSummaryResponse = (version: VersionSummary, masterUpdatedAt?: Date) => ({
   id: version.id,
@@ -268,7 +310,7 @@ export const toVersionSummaryResponse = (version: VersionSummary, masterUpdatedA
 export const toVersionResponse = (version: CvVersion, masterUpdatedAt?: Date) => ({
   ...toVersionSummaryResponse(version, masterUpdatedAt),
   content: toCvContentResponse(version.content),
-  layout: version.layout,
+  layout: toCvLayoutResponse(version.layout),
 })
 
 /** JSON of a consultant as listed for the commercial team. */

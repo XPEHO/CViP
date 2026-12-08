@@ -62,12 +62,15 @@ test.describe('versions d’un consultant', () => {
     expect(calls.find((call) => call.method === 'POST')?.body).toEqual({ name: 'AO Banque 2027' })
   })
 
-  test('affiche le rendu du CV maître', async ({ page }) => {
+  test('affiche le rendu du CV maître en grand, en un clic', async ({ page }) => {
     await openAs(page, user('commercial'), ROUTES, '/consultants/c1')
 
     await page.getByRole('button', { name: 'Voir le CV maître' }).click()
 
-    await expect(page.frameLocator('iframe').getByRole('heading')).toHaveText('Aperçu fictif')
+    await expect(page.getByRole('dialog', { name: 'CV maître' })).toBeVisible()
+    await expect(page.frameLocator('iframe[title="CV maître"]').getByRole('heading')).toHaveText(
+      'Aperçu fictif',
+    )
   })
 
   test('un manager consulte les versions sans pouvoir en créer', async ({ page }) => {

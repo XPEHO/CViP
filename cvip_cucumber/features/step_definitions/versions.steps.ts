@@ -7,8 +7,9 @@ import type { CvipWorld } from '../support/world.ts'
 /** Content of the version returned by the last response. */
 interface VersionContent {
   job_title: string
+  ai_expertise: string
   skills: { name: string; featured?: boolean }[]
-  experiences: { company: string }[]
+  experiences: { company: string; kind: string }[]
 }
 
 /** Content of the version in the last response. */
@@ -51,5 +52,28 @@ Then(
       contentOf(this).experiences.map((experience) => experience.company),
       valuesOf(this, table),
     )
+  },
+)
+
+Then('l’expertise IA de la version vaut {string}', function (this: CvipWorld, text: string) {
+  assert.equal(contentOf(this).ai_expertise, this.fill(text))
+})
+
+Then(
+  'les types des expériences de la version sont, dans l’ordre :',
+  function (this: CvipWorld, table: DataTable) {
+    assert.deepEqual(
+      contentOf(this).experiences.map((experience) => experience.kind),
+      valuesOf(this, table),
+    )
+  },
+)
+
+Then(
+  'les catégories mises en avant de la version sont :',
+  function (this: CvipWorld, table: DataTable) {
+    const body = this.response.body as { layout?: { featured_categories: string[] } } | null
+    assert.ok(body?.layout, 'Une version avec sa mise en page est attendue')
+    assert.deepEqual(body.layout.featured_categories, valuesOf(this, table))
   },
 )

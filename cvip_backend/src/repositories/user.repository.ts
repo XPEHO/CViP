@@ -19,8 +19,14 @@ export interface ConsultantNames {
   lastName: string
 }
 
+/** Contact of an account, shown as the business engineer on the CVs it sends; `null` clears a field. */
+export interface AccountContact {
+  name?: string | null
+  phone?: string | null
+}
+
 /** Values of a new account; without an expiry date, the password is final (not temporary). */
-export interface NewUser {
+export interface NewUser extends AccountContact {
   email: string
   roles: UserRole[]
   passwordHash: string
@@ -37,7 +43,7 @@ export interface PasswordChange {
 }
 
 /** Changes of an account, applied together. */
-export interface AccountChange {
+export interface AccountChange extends AccountContact {
   roles?: UserRole[]
   /** Consultant record to create with the roles, if the account has none yet. */
   consultant?: ConsultantNames
@@ -65,7 +71,7 @@ export interface UserRepository {
   /** Ends every session of the account (logout). */
   endSessions: (id: string) => Promise<void>
   /**
-   * Applies roles and state in one transaction (all or nothing); disabling ends the sessions.
+   * Applies roles, state and contact fields in one transaction (all or nothing); disabling ends the sessions.
    * Returns `null` if the account does not exist.
    */
   updateAccount: (id: string, change: AccountChange) => Promise<User | null>
@@ -119,6 +125,8 @@ export const createUserRepository = (dataSource: DataSource): UserRepository => 
           const saved = await manager.save(
             manager.create(User, {
               email: values.email,
+              name: values.name ?? null,
+              phone: values.phone ?? null,
               roles: values.roles,
               passwordHash: values.passwordHash,
               consultantId,
@@ -173,6 +181,8 @@ export const createUserRepository = (dataSource: DataSource): UserRepository => 
         if (change.roles && change.consultant && !user.consultantId) {
           values.consultantId = await createConsultant(manager, change.consultant, user.email)
         }
+        if (change.name !== undefined) values.name = change.name
+        if (change.phone !== undefined) values.phone = change.phone
         if (change.active !== undefined) {
           values.active = change.active
           if (!change.active) Object.assign(values, nextSessionVersion)

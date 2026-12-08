@@ -4,6 +4,7 @@ import { skillUsage, suggestedSkills, usageText } from './skill-usage'
 
 /** Experience with only what the calculation reads. */
 const experience = (start: string, end: string | null, skills: string[]): CvExperience => ({
+  kind: 'mission',
   company: 'Client fictif',
   title: 'Développeur',
   start_date: start,

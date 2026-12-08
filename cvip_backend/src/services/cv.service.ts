@@ -1,5 +1,5 @@
 /** Master CV, commercial versions and client shares: business rules and access rights per role. */
-import type { CvContent, CvDocument, CvLayout } from 'cvip_cv_render/document'
+import type { CvContact, CvContent, CvDocument, CvLayout } from 'cvip_cv_render/document'
 import type { CvVersion, CvVersionStatus } from '../entities/CvVersion.ts'
 import type { ShareRecipient } from '../entities/Share.ts'
 import type { ConsultantSummary, CvRepository } from '../repositories/cv.repository.ts'
@@ -27,9 +27,9 @@ export interface CvRendering {
   defaultLayout: CvLayout
   page: (
     document: CvDocument,
-    options: { notice?: string; downloadUrl?: string },
+    options: { contact?: CvContact; notice?: string; downloadUrl?: string },
   ) => Promise<string>
-  pdf: (document: CvDocument) => Promise<Uint8Array>
+  pdf: (document: CvDocument, options: { contact?: CvContact }) => Promise<Uint8Array>
   passwordPage: (wrongPassword: boolean) => Promise<string>
 }
 
@@ -174,6 +174,14 @@ export const createCvService = (
     const ids = await Promise.all(names.map(resolveSkill))
     return new Map(names.map((name, i) => [name, ids[i] ?? '']))
   }
+  /** Business engineer shown on a CV, as rendering options: the given account, when it still exists. */
+  const contactOf = async (userId: string | null): Promise<{ contact?: CvContact }> => {
+    const contact = userId ? await versions.findContact(userId) : null
+    return contact ? { contact } : {}
+  }
+  /** Business engineer of a shared CV: the commercial who shared it, otherwise the author of the version. */
+  const sharedContact = (access: RecipientAccess) =>
+    contactOf(access.link.createdBy ?? access.version.createdBy)
   /** Whether a personal link can still be used. */
   const usable = (access: RecipientAccess) =>
     !access.link.revokedAt && !access.recipient.revokedAt && access.link.expiresAt > now()
@@ -243,8 +251,19 @@ export const createCvService = (
 
     updateVersion: async (user, id, values) => {
       assertCan(user, 'writeVersions')
-      await loadVersion(user, id)
-      const updated = await versions.update(id, values)
+      const stored = await loadVersion(user, id)
+      // A skill category comes from the referential through the stored version, never from the client.
+      const categories = new Map(
+        stored.content.skills.map((skill) => [skill.name.toLowerCase(), skill.category]),
+      )
+      const content = values.content && {
+        ...values.content,
+        skills: values.content.skills.map((skill) => ({
+          ...skill,
+          category: categories.get(skill.name.toLowerCase()) ?? null,
+        })),
+      }
+      const updated = await versions.update(id, content ? { ...values, content } : values)
       if (!updated) throw new VersionNotFoundError()
       return updated
     },
@@ -263,15 +282,17 @@ export const createCvService = (
     },
 
     renderVersion: async (user, id) => {
-      const { content, layout } = await loadVersion(user, id)
-      return rendering.page({ content, layout }, {})
+      const version = await loadVersion(user, id)
+      const { content, layout } = version
+      return rendering.page({ content, layout }, await contactOf(version.createdBy))
     },
 
     versionPdf: async (user, id) => {
       const version = await loadVersion(user, id)
+      const { content, layout } = version
       return {
         version,
-        pdf: await rendering.pdf({ content: version.content, layout: version.layout }),
+        pdf: await rendering.pdf({ content, layout }, await contactOf(version.createdBy)),
       }
     },
 
@@ -351,11 +372,15 @@ export const createCvService = (
     passwordPage: (wrongPassword) => rendering.passwordPage(wrongPassword),
 
     renderShared: async (access, { downloadUrl, userAgent }) => {
-      await versions.recordView(access.recipient.id, false, userAgent)
+      const [, contact] = await Promise.all([
+        versions.recordView(access.recipient.id, false, userAgent),
+        sharedContact(access),
+      ])
       const { content, layout } = access.version
       return rendering.page(
         { content, layout },
         {
+          ...contact,
           notice: `${CONFIDENTIALITY_NOTICE} Destinataire : ${access.recipient.name}.`,
           ...(access.link.allowDownload ? { downloadUrl } : {}),
         },
@@ -364,9 +389,12 @@ export const createCvService = (
 
     sharedPdf: async (access, userAgent) => {
       if (!access.link.allowDownload) throw new ForbiddenError()
-      await versions.recordView(access.recipient.id, true, userAgent)
+      const [, contact] = await Promise.all([
+        versions.recordView(access.recipient.id, true, userAgent),
+        sharedContact(access),
+      ])
       const { content, layout } = access.version
-      return rendering.pdf({ content, layout })
+      return rendering.pdf({ content, layout }, contact)
     },
   }
 }

@@ -1,9 +1,9 @@
 <script setup lang="ts">
-/** Commercial version editor: title and summary rewritten, sections and entries shown or hidden, order, anonymization, preview and sharing. */
+/** Commercial version editor: title, summary and AI expertise rewritten, sections and entries shown or hidden, order, skill categories put forward, anonymization, preview and sharing. */
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import {
-  SECTION_LABELS,
+  EXPERIENCE_KIND_LABELS,
   STATUS_LABELS,
   createShare,
   duplicateVersion,
@@ -16,7 +16,6 @@ import {
   versionPdf,
 } from '@/api/cv/cv.api'
 import type {
-  CvSectionId,
   CvSkill,
   CvVersion,
   IssuedLink,
@@ -25,11 +24,13 @@ import type {
   VersionStatus,
 } from '@/api/cv/cv.api'
 import CvPreview from '@/components/CvPreview.vue'
+import CvPreviewButton from '@/components/CvPreviewButton.vue'
+import SectionOrder from '@/components/SectionOrder.vue'
 import SharePanel from '@/components/SharePanel.vue'
 import { useActionStatus } from '@/composables/useActionStatus'
 import { RouteName } from '@/router/route-name'
-import { moveItem } from '@/services/list'
-import { MAX_FEATURED_SKILLS } from '@/services/skills'
+import { moveItem, toggleItem } from '@/services/list'
+import { MAX_FEATURED_CATEGORIES, MAX_FEATURED_SKILLS } from '@/services/skills'
 import { useSessionStore } from '@/stores/session'
 
 const props = defineProps<{ id: string }>()
@@ -59,23 +60,6 @@ async function load(): Promise<void> {
   })
 }
 
-/** Whether a section is shown. */
-function isShown(id: CvSectionId): boolean {
-  return !version.value?.layout.hidden.includes(id)
-}
-
-/** Shows or hides a section. */
-function toggleSection(id: CvSectionId): void {
-  if (!version.value) return
-  const { layout } = version.value
-  layout.hidden = isShown(id) ? [...layout.hidden, id] : layout.hidden.filter((s) => s !== id)
-}
-
-/** Moves a section in the order. */
-function moveSection(index: number, delta: number): void {
-  if (version.value) version.value.layout.order = moveItem(version.value.layout.order, index, delta)
-}
-
 /** Whether the limit of skills put forward is reached. */
 const featuredFull = computed(
   () =>
@@ -83,11 +67,40 @@ const featuredFull = computed(
     MAX_FEATURED_SKILLS,
 )
 
-/** Shows or hides a skill; a hidden skill is no longer put forward. */
+/** Shows or hides a skill; a hidden skill is no longer put forward, nor its category once it has no skill shown. */
 function toggleSkill(skill: CvSkill): void {
   skill.hidden = !skill.hidden
-  if (skill.hidden) skill.featured = false
+  if (!skill.hidden || !version.value) return
+  skill.featured = false
+  const { layout } = version.value
+  layout.featured_categories = layout.featured_categories.filter((category) =>
+    categories.value.includes(category),
+  )
 }
+
+/** Categories of the skills shown, in the order of the CV: the tiles the commercial may choose from. */
+const categories = computed(() => [
+  ...new Set(
+    (version.value?.content.skills ?? [])
+      .filter((skill) => !skill.hidden && skill.category)
+      .map((skill) => skill.category as string),
+  ),
+])
+
+/** Puts a skill category forward as a tile, or takes it back. */
+function toggleCategory(category: string): void {
+  if (!version.value) return
+  const { layout } = version.value
+  layout.featured_categories = toggleItem(layout.featured_categories, category)
+}
+
+/** Whether the limit of categories put forward is reached; a category no longer shown does not count. */
+const categoriesFull = computed(
+  () =>
+    (version.value?.layout.featured_categories.filter((category) =>
+      categories.value.includes(category),
+    ).length ?? 0) >= MAX_FEATURED_CATEGORIES,
+)
 
 /** Moves an experience up (-1) or down (+1) in the version. */
 function moveExperience(index: number, delta: number): void {
@@ -95,6 +108,9 @@ function moveExperience(index: number, delta: number): void {
   const { content } = version.value
   content.experiences = moveItem(content.experiences, index, delta)
 }
+
+/** Rendering of the saved version, already loaded for the preview beside the editor. */
+const savedPreview = (): Promise<string | null> => Promise.resolve(preview.value)
 
 /** Saves the version, then refreshes the preview. */
 async function save(): Promise<void> {
@@ -165,6 +181,11 @@ onMounted(load)
       </div>
       <div class="actions">
         <button v-if="canEdit" class="btn" type="button" @click="duplicate">Dupliquer</button>
+        <CvPreviewButton
+          label="Prévisualiser en HTML"
+          title="Aperçu de la version en grand"
+          :load="savedPreview"
+        />
         <button class="btn" type="button" @click="downloadPdf">Exporter en PDF</button>
         <button
           v-if="canEdit"
@@ -207,6 +228,10 @@ onMounted(load)
           <label for="summary">Synthèse</label>
           <textarea id="summary" v-model="version.content.summary" rows="6" />
         </div>
+        <div class="field">
+          <label for="ai-expertise">Expertise IA</label>
+          <textarea id="ai-expertise" v-model="version.content.ai_expertise" rows="4" />
+        </div>
         <p class="group-label">Expériences affichées</p>
         <div
           v-for="(experience, i) in version.content.experiences"
@@ -219,7 +244,12 @@ onMounted(load)
             :checked="!experience.hidden"
             @change="experience.hidden = !experience.hidden"
           />
-          <label :for="`exp-${i}`">{{ experience.title }} — {{ experience.company }}</label>
+          <label :for="`exp-${i}`"
+            >{{ experience.title }} — {{ experience.company }}
+            <span v-if="experience.kind === 'previous'" class="experience__kind"
+              >({{ EXPERIENCE_KIND_LABELS.previous }})</span
+            >
+          </label>
           <span v-if="experience.hidden" class="badge">Masquée</span>
           <button
             type="button"
@@ -272,41 +302,31 @@ onMounted(load)
           <input id="anonymized" v-model="version.layout.anonymized" type="checkbox" />
           <label for="anonymized">Anonymiser (initiales, sans photo)</label>
         </div>
-        <p class="group-label">Rubriques (ordre d'affichage)</p>
-        <ol class="sections">
-          <li
-            v-for="(section, i) in version.layout.order"
-            :key="section"
-            class="check check--boxed"
-          >
+        <p id="categories-label" class="group-label">Catégories mises en avant</p>
+        <p v-if="categories.length" id="categories-hint" class="hint">
+          Choisissez les catégories de compétences ({{ MAX_FEATURED_CATEGORIES }} au plus) qui
+          répondent à l'appel d'offres : elles apparaissent en tuiles sous le profil, après
+          l'expérience globale.
+        </p>
+        <p v-else id="categories-empty" class="hint">
+          Aucune compétence affichée n'a de catégorie. Les catégories viennent du référentiel de
+          compétences, tenu par les RH ; elles sont copiées dans la version à sa création.
+        </p>
+        <ul v-if="categories.length" class="categories" aria-labelledby="categories-label">
+          <li v-for="(category, i) in categories" :key="category" class="check">
             <input
-              :id="`section-${section}`"
+              :id="`category-${i}`"
               type="checkbox"
-              :checked="isShown(section)"
-              @change="toggleSection(section)"
+              :checked="version.layout.featured_categories.includes(category)"
+              :disabled="categoriesFull && !version.layout.featured_categories.includes(category)"
+              aria-describedby="categories-hint"
+              @change="toggleCategory(category)"
             />
-            <label :for="`section-${section}`">{{ SECTION_LABELS[section] }}</label>
-            <span class="badge" :class="{ 'badge--success': isShown(section) }">
-              {{ isShown(section) ? 'Affichée' : 'Masquée' }}
-            </span>
-            <button
-              type="button"
-              class="btn btn--small"
-              :aria-label="`Monter ${SECTION_LABELS[section]}`"
-              @click="moveSection(i, -1)"
-            >
-              ↑
-            </button>
-            <button
-              type="button"
-              class="btn btn--small"
-              :aria-label="`Descendre ${SECTION_LABELS[section]}`"
-              @click="moveSection(i, 1)"
-            >
-              ↓
-            </button>
+            <label :for="`category-${i}`">{{ category }}</label>
           </li>
-        </ol>
+        </ul>
+        <p class="group-label">Rubriques (ordre d'affichage)</p>
+        <SectionOrder v-model:order="version.layout.order" v-model:hidden="version.layout.hidden" />
       </fieldset>
     </form>
 
@@ -372,8 +392,8 @@ onMounted(load)
   }
 }
 
-.sections {
-  margin: 0;
+.categories {
+  margin: 0 0 1rem;
   padding: 0;
   list-style: none;
 }
@@ -381,6 +401,11 @@ onMounted(load)
 // Label stretched so the move buttons line up from one experience to the next.
 .experience label {
   flex: 1;
+}
+
+.experience__kind {
+  color: var(--color-muted);
+  font-size: 0.875rem;
 }
 
 .featured-hint {

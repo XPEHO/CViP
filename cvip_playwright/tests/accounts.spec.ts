@@ -192,6 +192,42 @@ test.describe('comptes et rôles', () => {
     })
   })
 
+  test('renseigne le nom et le téléphone d’un commercial, affichés dans la liste', async ({
+    page,
+  }) => {
+    let commercial = account({ id: 'a2', email: 'commercial1@example.org', roles: ['commercial'] })
+    const calls = await openAs(
+      page,
+      user('admin'),
+      {
+        'GET /users': () => ({ json: [commercial] }),
+        'PATCH /users/:id': ({ body }) => {
+          commercial = { ...commercial, ...(body as object) }
+          return { json: commercial }
+        },
+      },
+      '/comptes',
+    )
+
+    await page
+      .getByRole('button', { name: 'Modifier les coordonnées de commercial1@example.org' })
+      .click()
+    const form = page.getByRole('form', { name: /Coordonnées de commercial1@example.org/ })
+    await expect(form.getByRole('heading', { level: 2 })).toBeFocused()
+    await form.getByLabel('Nom affiché').fill('Dominique Exemple')
+    await form.getByLabel('Téléphone').fill('03 20 00 00 00')
+    await form.getByRole('button', { name: 'Enregistrer les coordonnées' }).click()
+
+    await expect(page.getByText('Coordonnées mises à jour.')).toBeVisible()
+    expect(calls.find((call) => call.method === 'PATCH')?.body).toEqual({
+      name: 'Dominique Exemple',
+      phone: '03 20 00 00 00',
+    })
+    await expect(page.getByRole('row', { name: /commercial1@example.org/ })).toContainText(
+      'Dominique Exemple · 03 20 00 00 00',
+    )
+  })
+
   test('l’éditeur de rôles reçoit le focus à l’ouverture et le rend à la fermeture', async ({
     page,
   }) => {

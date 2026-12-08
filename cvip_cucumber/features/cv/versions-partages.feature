@@ -58,6 +58,93 @@ Fonctionnalité: Versions commerciales et partage au client
     Et la réponse contient le texte "Tech lead Vue"
     Et la réponse contient le texte "Spécialiste PostgreSQL"
 
+  Scénario: Une version porte l'expertise IA, le type des expériences et les catégories en tuiles
+    # The category of a skill comes from the referential, through the master CV the version copies.
+    Soit je garde cette session sous le nom "commercial"
+    Et je suis connecté en tant qu’administrateur
+    Et l'élément "vue" est créé sur "/skills" avec le corps :
+      """
+      { "name": "{tag} Vue.js", "category": "Front-end" }
+      """
+    Et l'élément "docker" est créé sur "/skills" avec le corps :
+      """
+      { "name": "{tag} Docker", "category": "DevOps" }
+      """
+    Et j’envoie une requête PUT sur "/consultants/{item:cible.consultant_id}/cv" avec le corps :
+      """
+      { "content": { "summary": "", "skills": [{ "name": "{tag} Vue.js", "level": 5, "years": 6 }, { "name": "{tag} Docker", "level": 4, "years": 4 }], "experiences": [], "sectors": [], "interests": "" } }
+      """
+    Et je reprends la session "commercial"
+    Et l'élément "version-ia" est créé sur "/consultants/{item:cible.consultant_id}/versions" avec le corps :
+      """
+      { "name": "{tag} AO IA" }
+      """
+    Quand j’envoie une requête PATCH sur "/versions/{id:version-ia}" avec le corps :
+      """
+      {
+        "content": {
+          "first_name": "Camille", "last_name": "{tag}", "job_title": "Tech lead", "years_of_experience": 8,
+          "summary": "", "ai_expertise": "Revue de code **assistée** par IA.",
+          "skills": [
+            { "name": "{tag} Vue.js", "level": 5, "years": 6 },
+            { "name": "{tag} Docker", "level": 4, "years": 4 }
+          ],
+          "languages": [], "education": [], "certifications": [],
+          "experiences": [
+            { "kind": "mission", "company": "Client fictif", "title": "Tech lead", "start_date": "2024-01-01", "end_date": null, "description": "", "skills": [] },
+            { "kind": "previous", "company": "Ancienne entreprise", "title": "Développeur", "start_date": "2016-01-01", "end_date": "2019-12-31", "description": "", "skills": [] }
+          ],
+          "sectors": [], "interests": ""
+        },
+        "layout": {
+          "order": ["summary", "skills", "aiExpertise", "experience"],
+          "hidden": [], "featured_categories": ["DevOps", "Front-end"], "anonymized": false
+        }
+      }
+      """
+    Alors je reçois le statut 200
+    Et l’expertise IA de la version vaut "Revue de code **assistée** par IA."
+    Et les types des expériences de la version sont, dans l’ordre :
+      | mission  |
+      | previous |
+    Et les catégories mises en avant de la version sont :
+      | DevOps    |
+      | Front-end |
+    Quand je lis "/versions/{id:version-ia}/preview"
+    Alors la réponse contient le texte "Expertise IA &amp; développement augmenté"
+    Et la réponse contient le texte "Revue de code <strong>assistée</strong> par IA."
+    Et la réponse contient le texte "Expériences antérieures"
+    Et la réponse contient le texte "<strong>8 ans</strong><span>Expérience globale</span>"
+    Et la réponse contient le texte "<strong>DevOps</strong><span>{tag} Docker</span>"
+
+  Scénario: Une version met en avant 3 catégories de compétences au plus
+    Quand j’envoie une requête PATCH sur "/versions/{id:version}" avec le corps :
+      """
+      { "layout": { "featured_categories": ["Front-end", "Back-end", "DevOps", "Data"] } }
+      """
+    Alors je reçois l’erreur "VALIDATION_ERROR" avec le statut 400
+
+  Scénario: Le CV partagé présente le commercial qui l'envoie comme ingénieur d'affaires
+    Quand je lis "/auth/me"
+    Et je mémorise la réponse sous le nom "vendeur"
+    Et je garde cette session sous le nom "commercial"
+    Et je suis connecté en tant qu’administrateur
+    Et j’envoie une requête PATCH sur "/users/{item:vendeur.id}" avec le corps :
+      """
+      { "name": "Dominique {tag}", "phone": "03 20 00 00 00" }
+      """
+    Alors je reçois le statut 200
+    Quand je reprends la session "commercial"
+    Et l'élément "partage" est créé sur "/versions/{id:version}/shares" avec le corps :
+      """
+      { "recipients": [{ "name": "Ana Client", "email": "ana-{tag}@client.example" }] }
+      """
+    Et le destinataire 1 de "partage" saisit son mot de passe
+    Et le destinataire 1 de "partage" ouvre son lien
+    Alors la page répond avec le statut 200
+    Et la page contient "Ingénieur d’affaires : <strong>Dominique {tag}</strong>"
+    Et la page contient "03 20 00 00 00"
+
   Scénario: Une version met en avant 5 compétences au plus
     Quand j’envoie une requête PATCH sur "/versions/{id:version}" avec le corps :
       """

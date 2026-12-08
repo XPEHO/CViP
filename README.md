@@ -8,7 +8,7 @@ Monorepo (npm workspaces) :
 | ------------------ | ------------------------------------------------------------ |
 | `cvip_backend/`    | Node.js + Express 5, TypeScript, TypeORM, node-pg-migrate    |
 | `cvip_frontend/`   | Vue 3 + Vite, TypeScript, Vue Router, Pinia, ESLint          |
-| `cvip_cv_render/`  | Rendu HTML et PDF des CV (moteur de reactive-resume, MIT)    |
+| `cvip_cv_render/`  | Rendu HTML et PDF des CV, au gabarit de la charte XPEHO      |
 | `cvip_cucumber/`   | Tests E2E de l'API (Cucumber, scénarios en français)         |
 | `cvip_playwright/` | Tests E2E de l'interface (Playwright) et accessibilité (axe) |
 

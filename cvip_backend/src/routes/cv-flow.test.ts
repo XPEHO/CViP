@@ -338,6 +338,7 @@ describe('CV maître, version et partage', () => {
         job_title: 'Développeuse full-stack',
         years_of_experience: 7,
         summary: 'Développeuse **Vue** et Node.',
+        ai_expertise: 'Revue de code assistée par IA.',
         skills: [
           { name: 'Vue.js', level: 5, years: 6 },
           { name: 'PostgreSQL', level: 3, years: 4 },
@@ -355,6 +356,7 @@ describe('CV maître, version et partage', () => {
             skills: ['Vue.js', 'PostgreSQL'],
           },
           {
+            kind: 'previous',
             company: 'Autre client',
             title: 'Développeuse',
             start_date: '2020-01-01',
@@ -373,6 +375,13 @@ describe('CV maître, version et partage', () => {
     // The referential gives its canonical name back.
     assert.deepEqual(saved.body.content.sectors, ['Banque'])
     assert.equal(saved.body.content.first_name, 'Camille')
+    assert.equal(saved.body.content.ai_expertise, 'Revue de code assistée par IA.')
+    assert.deepEqual(
+      saved.body.content.experiences.map((e: { kind: string }) => e.kind),
+      ['mission', 'previous'],
+    )
+    // The category of a skill comes from the referential, never from the CV.
+    await database.pool.query(`UPDATE skill SET category = 'Front-end' WHERE name = 'Vue.js'`)
 
     // Another consultant's CV and the versions stay out of reach of the consultant.
     assert.equal((await consultant.get('/consultants')).body.code, 'FORBIDDEN')
@@ -388,15 +397,27 @@ describe('CV maître, version et partage', () => {
     assert.deepEqual(found.body[0].skills, ['Vue.js', 'PostgreSQL'])
     const version = await sales.post(`/consultants/${consultantId}/versions`, { name: 'AO Banque' })
     assert.equal(version.status, 201)
+    assert.equal(version.body.content.skills[0].category, 'Front-end')
     const updated = await sales.patch(`/versions/${version.body.id}`, {
-      layout: { order: ['experience', 'summary'], hidden: ['languages'], anonymized: true },
+      layout: {
+        order: ['experience', 'summary'],
+        hidden: ['languages'],
+        featured_categories: ['Front-end'],
+        anonymized: true,
+      },
       status: 'ready',
     })
     assert.equal(updated.status, 200, JSON.stringify(updated.body))
     assert.equal(updated.body.layout.order[0], 'experience')
+    assert.deepEqual(updated.body.layout.featured_categories, ['Front-end'])
     const preview = await sales.get(`/versions/${version.body.id}/preview`)
     assert.match(preview.body, /C\. E\./)
     assert.doesNotMatch(preview.body, /Camille Exemple/)
+    // Tiles: global experience, then the category chosen for the call for tenders.
+    assert.match(preview.body, /<strong>7 ans<\/strong>\s*<span>Expérience globale/)
+    assert.match(preview.body, /<strong>Front-end<\/strong>\s*<span>Vue\.js/)
+    assert.match(preview.body, /Expertise IA/)
+    assert.match(preview.body, /Expériences antérieures/)
 
     // The commercial rewrites the title and summary, puts a skill forward and reorders the experiences.
     const { content } = updated.body
@@ -420,10 +441,21 @@ describe('CV maître, version et partage', () => {
     )
     const rewritten = (await sales.get(`/versions/${version.body.id}/preview`)).body as string
     assert.match(rewritten, /Tech lead Vue/)
-    // The engine renders bold as a styled span: the Markdown markers must be gone, not shown.
-    assert.match(rewritten, /Synthèse <span class="[^"]+">réécrite<\/span>/)
+    // The Markdown markers must be gone, not shown.
+    assert.match(rewritten, /Synthèse <strong>réécrite<\/strong>/)
     assert.match(rewritten, /Spécialiste PostgreSQL/)
-    assert.ok(rewritten.indexOf('Autre client') < rewritten.indexOf('Client fictif'))
+    // Whatever their order, missions come first and previous positions in their own section.
+    const positions = [
+      'Parcours professionnel',
+      'Client fictif',
+      'Expériences antérieures',
+      'Autre client',
+    ].map((text) => rewritten.indexOf(text))
+    assert.deepEqual(
+      positions,
+      [...positions].sort((a, b) => a - b),
+    )
+    assert.ok(positions.every((position) => position >= 0))
     for (const invalid of ['<b>HTML</b>', 'x'.repeat(10_001)]) {
       const refused = await sales.patch(`/versions/${version.body.id}`, {
         content: { ...content, summary: invalid },
@@ -444,6 +476,16 @@ describe('CV maître, version et partage', () => {
     const list = await consultant.get(`/consultants/${consultantId}/versions`)
     assert.equal(list.body[0].outdated, true)
     assert.equal(list.body[0].content, undefined)
+
+    // HR fills in the commercial's name and phone, shown on the CVs the commercial sends.
+    const accounts = (await admin.get('/users')).body as { id: string; email: string }[]
+    const commercialId = accounts.find((a) => a.email === 'commercial@example.com')?.id
+    const contact = await admin.patch(`/users/${commercialId}`, {
+      name: 'Dominique Commerce',
+      phone: '03 20 00 00 00',
+    })
+    assert.equal(contact.status, 200, JSON.stringify(contact.body))
+    assert.equal(contact.body.phone, '03 20 00 00 00')
 
     // Share with one recipient: personal link and password, shown once.
     const share = await sales.post(`/versions/${version.body.id}/shares`, {
@@ -470,6 +512,9 @@ describe('CV maître, version et partage', () => {
     assert.match(html, /Tech lead/)
     assert.match(html, /Alex Client/)
     assert.match(html, /cv\.pdf|\/pdf/)
+    // The commercial who shared the CV is the client's business engineer.
+    assert.match(html, /Ingénieur d’affaires : <strong>Dominique Commerce<\/strong>/)
+    assert.match(html, /commercial@example\.com<\/a> • 03 20 00 00 00/)
     const pdf = await visit(`${recipient.path}/pdf`, { headers: { cookie } })
     assert.equal(pdf.status, 200)
     assert.equal(pdf.headers.get('content-type'), 'application/pdf')
@@ -478,6 +523,13 @@ describe('CV maître, version et partage', () => {
     const shares = await sales.get(`/versions/${version.body.id}/shares`)
     assert.equal(shares.body[0].recipients[0].views, 1)
     assert.equal(shares.body[0].recipients[0].downloads, 1)
+    // A disabled account (a commercial who left) is no longer shown to the client.
+    await admin.patch(`/users/${commercialId}`, { active: false })
+    const orphan = await (await visit(recipient.path, { headers: { cookie } })).text()
+    assert.doesNotMatch(orphan, /Ingénieur d’affaires/)
+    // Disabling ended the commercial's sessions: back to an active account and a new session.
+    await admin.patch(`/users/${commercialId}`, { active: true })
+    sales = await signIn(api, 'commercial@example.com')
     await sales.post(`/share-recipients/${recipient.id}/revoke`)
     assert.equal((await visit(recipient.path, { headers: { cookie } })).status, 404)
   })

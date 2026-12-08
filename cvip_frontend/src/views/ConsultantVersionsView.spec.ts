@@ -124,7 +124,7 @@ describe('ConsultantVersionsView', () => {
     expect(wrapper.find('form').exists()).toBe(false)
   })
 
-  it('affiche le rendu du CV maître', async () => {
+  it('affiche le rendu du CV maître en grand, en un clic', async () => {
     vi.mocked(cvApi.previewMasterCv).mockResolvedValue('<p>maître</p>')
     const { wrapper } = await mountPage()
 
@@ -135,7 +135,8 @@ describe('ConsultantVersionsView', () => {
     await flushPromises()
 
     expect(cvApi.previewMasterCv).toHaveBeenCalledWith('c1')
-    expect(wrapper.get('iframe').attributes('srcdoc')).toBe('<p>maître</p>')
+    expect(wrapper.get('dialog').attributes('open')).toBeDefined()
+    expect(wrapper.get('dialog iframe').attributes('srcdoc')).toBe('<p>maître</p>')
   })
 
   it('affiche l’erreur du serveur et garde un titre neutre', async () => {

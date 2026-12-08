@@ -20,6 +20,7 @@ const CONTENT: CvContent = {
   job_title: 'Développeuse',
   years_of_experience: 5,
   summary: 'Profil fictif.',
+  ai_expertise: '',
   skills: [
     { name: 'Vue', level: 4, years: 3 },
     { name: 'Node', level: 3, years: 2 },
@@ -29,6 +30,7 @@ const CONTENT: CvContent = {
   certifications: [],
   experiences: [
     {
+      kind: 'mission',
       company: 'Client A',
       title: 'Dev',
       start_date: '2020-01-01',
@@ -50,7 +52,12 @@ function version(values: Partial<CvVersion> = {}): CvVersion {
     status: 'draft',
     updated_at: '2027-01-05T10:00:00Z',
     content: structuredClone(CONTENT),
-    layout: { order: ['summary', 'experience', 'skills'], hidden: [], anonymized: false },
+    layout: {
+      order: ['summary', 'experience', 'skills'],
+      hidden: [],
+      featured_categories: [],
+      anonymized: false,
+    },
     ...values,
   }
 }
@@ -153,7 +160,7 @@ describe('VersionView', () => {
     await wrapper.get('#exp-0').setValue(false)
     await wrapper.get('#skill-1').setValue(false)
     await wrapper.get('#section-skills').setValue(false)
-    await wrapper.get('button[aria-label="Monter Expériences"]').trigger('click')
+    await wrapper.get('button[aria-label="Monter Compétences"]').trigger('click')
     await wrapper.get('#version-form').trigger('submit')
     await flushPromises()
 
@@ -164,8 +171,9 @@ describe('VersionView', () => {
     expect(values!.content!.experiences[0]!.hidden).toBe(true)
     expect(values!.content!.skills[1]!.hidden).toBe(true)
     expect(values!.layout).toEqual({
-      order: ['experience', 'summary', 'skills'],
+      order: ['summary', 'skills', 'experience'],
       hidden: ['skills'],
+      featured_categories: [],
       anonymized: true,
     })
     expect(wrapper.get('output').text()).toBe('Version enregistrée.')
@@ -230,9 +238,128 @@ describe('VersionView', () => {
     expect(last.element.disabled).toBe(false)
   })
 
+  it('explique d’où viennent les catégories quand aucune compétence affichée n’en a', async () => {
+    const { wrapper } = await mountPage()
+
+    expect(wrapper.text()).toContain('Catégories mises en avant')
+    expect(wrapper.find('.categories').exists()).toBe(false)
+    expect(wrapper.get('#categories-empty').text()).toContain('référentiel de compétences')
+  })
+
+  it('met en avant 3 catégories de compétences affichées au plus, pour les tuiles', async () => {
+    vi.mocked(cvApi.getVersion).mockImplementation(async () => {
+      const loaded = version()
+      loaded.content.skills = [
+        { name: 'Vue', category: 'Front-end', level: null, years: null },
+        { name: 'Node', category: 'Back-end', level: null, years: null },
+        { name: 'Docker', category: 'DevOps', level: null, years: null },
+        { name: 'Kafka', category: 'Data', level: null, years: null },
+        { name: 'Cobol', category: 'Legacy', level: null, years: null, hidden: true },
+        { name: 'React', category: 'Front-end', level: null, years: null },
+      ]
+      return loaded
+    })
+    vi.mocked(cvApi.updateVersion).mockImplementation(async (_id, values) => ({
+      ...version(),
+      ...values,
+    }))
+    const { wrapper } = await mountPage()
+
+    expect(wrapper.findAll('.categories label').map((label) => label.text())).toEqual([
+      'Front-end',
+      'Back-end',
+      'DevOps',
+      'Data',
+    ])
+    for (const i of [0, 2, 3]) await wrapper.get(`#category-${i}`).setValue(true)
+    expect(wrapper.get<HTMLInputElement>('#category-1').element.disabled).toBe(true)
+    await wrapper.get('#category-0').setValue(false)
+    expect(wrapper.get<HTMLInputElement>('#category-1').element.disabled).toBe(false)
+    await wrapper.get('#version-form').trigger('submit')
+    await flushPromises()
+
+    const values = vi.mocked(cvApi.updateVersion).mock.calls[0]![1]!
+    expect(values.layout!.featured_categories).toEqual(['DevOps', 'Data'])
+  })
+
+  it('retire une catégorie mise en avant dont toutes les compétences sont masquées', async () => {
+    vi.mocked(cvApi.getVersion).mockImplementation(async () => {
+      const loaded = version()
+      loaded.content.skills = [
+        { name: 'Vue', category: 'Front-end', level: null, years: null },
+        { name: 'Node', category: 'Back-end', level: null, years: null },
+        { name: 'Docker', category: 'DevOps', level: null, years: null },
+        { name: 'Kafka', category: 'Data', level: null, years: null },
+      ]
+      loaded.layout.featured_categories = ['Front-end', 'DevOps', 'Data']
+      return loaded
+    })
+    vi.mocked(cvApi.updateVersion).mockImplementation(async (_id, values) => ({
+      ...version(),
+      ...values,
+    }))
+    const { wrapper } = await mountPage()
+    expect(wrapper.get<HTMLInputElement>('#category-1').element.disabled).toBe(true)
+
+    await wrapper.get('#skill-3').setValue(false)
+
+    expect(wrapper.get<HTMLInputElement>('#category-1').element.disabled).toBe(false)
+    await wrapper.get('#version-form').trigger('submit')
+    await flushPromises()
+    const values = vi.mocked(cvApi.updateVersion).mock.calls[0]![1]!
+    expect(values.layout!.featured_categories).toEqual(['Front-end', 'DevOps'])
+  })
+
+  it('garde le profil en tête et déplace les formations, certifications et langues ensemble', async () => {
+    vi.mocked(cvApi.getVersion).mockImplementation(async () =>
+      version({
+        layout: {
+          order: ['summary', 'experience', 'education', 'skills', 'languages', 'certifications'],
+          hidden: [],
+          featured_categories: [],
+          anonymized: false,
+        },
+      }),
+    )
+    vi.mocked(cvApi.updateVersion).mockImplementation(async (_id, values) => ({
+      ...version(),
+      ...values,
+    }))
+    const { wrapper } = await mountPage()
+
+    expect(wrapper.find('button[aria-label="Monter Profil"]').exists()).toBe(false)
+    expect(
+      wrapper.findAll('.sections > li').map((row) => row.find('.sections__name').text()),
+    ).toEqual(['Profil', 'Expériences', 'Formations, certifications & langues', 'Compétences'])
+    await wrapper.get('#section-languages').setValue(false)
+    await wrapper
+      .get('button[aria-label="Monter Formations, certifications & langues"]')
+      .trigger('click')
+    await wrapper.get('#version-form').trigger('submit')
+    await flushPromises()
+
+    const values = vi.mocked(cvApi.updateVersion).mock.calls[0]![1]!
+    expect(values.layout!.order).toEqual([
+      'summary',
+      'education',
+      'certifications',
+      'languages',
+      'experience',
+      'skills',
+    ])
+    expect(values.layout!.hidden).toEqual(['languages'])
+  })
+
   it('réaffiche une rubrique masquée', async () => {
     vi.mocked(cvApi.getVersion).mockImplementation(async () =>
-      version({ layout: { order: ['summary'], hidden: ['summary'], anonymized: false } }),
+      version({
+        layout: {
+          order: ['summary'],
+          hidden: ['summary'],
+          featured_categories: [],
+          anonymized: false,
+        },
+      }),
     )
     const { wrapper } = await mountPage()
     expect(wrapper.get('.sections').text()).toContain('Masquée')
@@ -248,8 +375,8 @@ describe('VersionView', () => {
     const { wrapper } = await mountPage(false)
 
     expect(wrapper.findAll('fieldset[disabled]')).toHaveLength(3)
-    const labels = wrapper.findAll('.actions button').map((b) => b.text())
-    expect(labels).toEqual(['Exporter en PDF'])
+    const labels = wrapper.findAll('.actions > button').map((b) => b.text())
+    expect(labels).toEqual(['Prévisualiser en HTML', 'Exporter en PDF'])
     expect(wrapper.find('button[aria-label^="Révoquer"]').exists()).toBe(false)
   })
 

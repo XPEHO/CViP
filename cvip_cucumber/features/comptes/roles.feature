@@ -73,3 +73,22 @@ Fonctionnalité: Rôles des comptes
       { "active": false }
       """
     Alors je reçois le statut 200
+
+  Scénario: Un administrateur renseigne le nom et le téléphone d'un commercial
+    Soit je suis connecté en tant qu’administrateur
+    Quand l'élément "compte" est créé sur "/users" avec le corps :
+      """
+      { "email": "{tag}-ventes@example.org", "roles": ["commercial"], "name": "Dominique {tag}" }
+      """
+    Quand j’envoie une requête PATCH sur "/users/{id:compte}" avec le corps :
+      """
+      { "phone": "+33 3 20 00 00 00" }
+      """
+    Alors je reçois le statut 200
+    Et le champ "name" vaut "Dominique {tag}"
+    Et le champ "phone" vaut "+33 3 20 00 00 00"
+    Quand j’envoie une requête PATCH sur "/users/{id:compte}" avec le corps :
+      """
+      { "phone": "joignable le matin" }
+      """
+    Alors je reçois l’erreur "VALIDATION_ERROR" avec le statut 400

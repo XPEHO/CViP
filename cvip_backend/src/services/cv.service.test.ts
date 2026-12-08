@@ -14,7 +14,12 @@ import type { CvRendering } from './cv.service.ts'
 
 const NOW = new Date('2026-06-01T10:00:00Z')
 const DAY_MS = 24 * 60 * 60 * 1000
-const LAYOUT: CvLayout = { order: ['summary'], hidden: [], anonymized: false }
+const LAYOUT: CvLayout = {
+  order: ['summary'],
+  hidden: [],
+  featuredCategories: [],
+  anonymized: false,
+}
 
 /** Master CV content with the given skills and sectors. */
 const content = (skills: string[] = [], sectors: string[] = []) =>
@@ -41,6 +46,7 @@ const version = {
   name: 'AO',
   content: content(),
   layout: LAYOUT,
+  createdBy: 'author',
 } as CvVersion
 
 /** Access through a personal link, valid by default. */
@@ -66,17 +72,24 @@ const access = (
 
 /**
  * Service over fakes; `sectors` are the known sector names, `locked` refuses every password attempt and
- * `stored` is the access found for the token `valid`.
+ * `stored` is the access found for the token `valid`; `version` is the version every lookup finds.
  */
 const setup = (
-  options: { sectors?: string[]; locked?: boolean; stored?: RecipientAccess } = {},
+  options: {
+    sectors?: string[]
+    locked?: boolean
+    stored?: RecipientAccess
+    version?: CvVersion
+  } = {},
 ) => {
   const calls = {
     saved: [] as unknown[],
     created: [] as unknown[],
     shares: [] as unknown[],
     views: [] as unknown[],
+    updated: [] as unknown[],
     pages: [] as unknown[],
+    pdfs: [] as unknown[],
   }
   const cvs = {
     listConsultants: async () => [],
@@ -90,7 +103,11 @@ const setup = (
       new Map((options.sectors ?? []).map((name) => [name.toLowerCase(), `id-${name}`])),
   } as unknown as CvRepository
   const versions = {
-    findById: async () => version,
+    findById: async () => options.version ?? version,
+    update: async (_id: string, values: unknown) => {
+      calls.updated.push(values)
+      return options.version ?? version
+    },
     create: async (values: unknown) => {
       calls.created.push(values)
       return version
@@ -106,6 +123,10 @@ const setup = (
     recordView: async (recipientId: string, downloaded: boolean) => {
       calls.views.push({ recipientId, downloaded })
     },
+    findContact: async (userId: string) =>
+      userId === 'gone'
+        ? null
+        : { name: `Nom ${userId}`, email: `${userId}@example.com`, phone: null },
   } as unknown as VersionRepository
   const rendering: CvRendering = {
     defaultLayout: LAYOUT,
@@ -113,7 +134,10 @@ const setup = (
       calls.pages.push(options)
       return '<html>'
     },
-    pdf: async () => new Uint8Array([1]),
+    pdf: async (_document, options) => {
+      calls.pdfs.push(options)
+      return new Uint8Array([1])
+    },
     passwordPage: async () => '<form>',
   }
   let tokens = 0
@@ -268,5 +292,72 @@ describe('partage', () => {
       { recipientId: 'r1', downloaded: false },
       { recipientId: 'r1', downloaded: true },
     ])
+  })
+})
+
+describe('mise à jour d’une version', () => {
+  test('la catégorie d’une compétence reste celle de la version, jamais celle envoyée', async () => {
+    const stored = {
+      ...version,
+      content: {
+        ...content(),
+        skills: [
+          { name: 'Vue.js', category: 'Front-end', level: null, years: null },
+          { name: 'Kafka', category: null, level: null, years: null },
+        ],
+      },
+    } as CvVersion
+    const { service, calls } = setup({ version: stored })
+    const sent = {
+      ...stored.content,
+      skills: [
+        { name: 'vue.js', category: 'Inventée', level: 5, years: null },
+        { name: 'Kafka', category: 'Data', level: null, years: null },
+        { name: 'Nouvelle', category: 'Autre', level: null, years: null },
+      ],
+    }
+    await service.updateVersion(userWith(['commercial']), 'v1', { content: sent })
+    const [values] = calls.updated as { content: CvContent }[]
+    assert.deepEqual(
+      values!.content.skills.map((skill) => [skill.name, skill.category, skill.level]),
+      [
+        ['vue.js', 'Front-end', 5],
+        ['Kafka', null, null],
+        ['Nouvelle', null, null],
+      ],
+    )
+  })
+})
+
+describe('ingénieur d’affaires', () => {
+  test('le CV partagé montre le commercial qui l’a partagé, sinon l’auteur de la version', async () => {
+    const { service, calls } = setup()
+    const user = userWith(['commercial'])
+    await service.renderShared(access({ createdBy: 'sharer', allowDownload: true }), {
+      downloadUrl: 'x/pdf',
+      userAgent: null,
+    })
+    await service.sharedPdf(access({ createdBy: null, allowDownload: true }), null)
+    await service.renderVersion(user, 'v1')
+    await service.versionPdf(user, 'v1')
+    const contacts = [...calls.pages, ...calls.pdfs].map(
+      (options) => (options as { contact?: { email: string } }).contact?.email,
+    )
+    assert.deepEqual(contacts, [
+      'sharer@example.com',
+      'author@example.com',
+      'author@example.com',
+      'author@example.com',
+    ])
+  })
+
+  test('sans compte connu, ni CV maître, aucun encart', async () => {
+    const { service, calls } = setup()
+    await service.renderShared(access({ createdBy: 'gone' }), { downloadUrl: 'x', userAgent: null })
+    await service.renderMasterCv(userWith(['consultant'], 'c1'), 'c1')
+    assert.deepEqual(
+      calls.pages.map((options) => (options as { contact?: unknown }).contact),
+      [undefined, undefined],
+    )
   })
 })

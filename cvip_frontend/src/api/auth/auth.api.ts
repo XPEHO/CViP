@@ -42,6 +42,9 @@ export interface Session {
 export interface Account {
   id: string
   email: string
+  /** Name and phone shown as the business engineer on the CVs this account sends. */
+  name: string | null
+  phone: string | null
   roles: UserRole[]
   consultant_id: string | null
   active: boolean
@@ -64,6 +67,8 @@ export interface NewAccount {
   roles: UserRole[]
   first_name?: string
   last_name?: string
+  name?: string | null
+  phone?: string | null
 }
 
 /** Opens a session with an e-mail and a password. */
@@ -105,3 +110,9 @@ export const updateAccountRoles = (
   names: { first_name?: string; last_name?: string } = {},
 ): Promise<Account> =>
   request(`/users/${id}`, { method: 'PATCH', body: JSON.stringify({ roles, ...names }) })
+
+/** Changes the name and phone of an account; an empty value clears it. */
+export const updateAccountContact = (
+  id: string,
+  contact: { name: string | null; phone: string | null },
+): Promise<Account> => request(`/users/${id}`, { method: 'PATCH', body: JSON.stringify(contact) })

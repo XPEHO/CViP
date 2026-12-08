@@ -1,6 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { CV_SECTION_IDS, MAX_FEATURED_SKILLS } from 'cvip_cv_render/document'
+import {
+  CV_SECTION_IDS,
+  MAX_FEATURED_CATEGORIES,
+  MAX_FEATURED_SKILLS,
+} from 'cvip_cv_render/document'
 import { fakeReq } from '../test-utils/http.ts'
 import { ApiError } from '../utils/api-error.ts'
 import {
@@ -11,6 +15,7 @@ import {
   parseVersionContent,
   parseCvLayout,
   toCvContentResponse,
+  toCvLayoutResponse,
 } from './cv.mapper.ts'
 
 const isValidation = (err: unknown) => err instanceof ApiError && err.code === 'VALIDATION_ERROR'
@@ -40,10 +45,12 @@ test('parseCvContent lit le snake_case, coupe les blancs, ignore la photo et ome
   assert.equal(content.summary, 'Développeuse **Vue**')
   assert.equal(content.photoUrl, null)
   assert.deepEqual(content.skills, [
-    { name: 'Vue.js', level: 5, years: 6 },
-    { name: 'Node.js', level: 4, years: 3, featured: true },
+    { name: 'Vue.js', category: null, level: 5, years: 6 },
+    { name: 'Node.js', category: null, level: 4, years: 3, featured: true },
   ])
   assert.equal(content.experiences[0]?.startDate, '2024-01-01')
+  assert.equal(content.experiences[0]?.kind, 'mission')
+  assert.equal(content.aiExpertise, '')
   assert.equal(content.experiences[0]?.hidden, true)
   assert.deepEqual(content.sectors, [])
 })
@@ -58,6 +65,8 @@ test('parseCvContent refuse le HTML, une date ou un niveau invalides et une exp�
     { languages: [{ code: 'en', level: 'C3' }] },
     { sectors: Array.from({ length: 101 }, (_, i) => `Secteur ${i}`) },
     { certifications: [{ title: 'C', obtained_on: '2024-03-01', expires_on: '2024-02-29' }] },
+    { experiences: [{ company: 'A', title: 'B', start_date: '2024-01-01', kind: 'stage' }] },
+    { ai_expertise: 'Usage de <b>Copilot</b>' },
   ]) {
     assert.throws(() => parseCvContent(body(invalid)), isValidation, JSON.stringify(invalid))
   }
@@ -67,7 +76,9 @@ test('parseCvContent ne garde pas en avant une compétence masquée', () => {
   const content = parseCvContent(
     body({ skills: [{ name: 'Vue.js', level: 5, years: 6, hidden: true, featured: true }] }),
   )
-  assert.deepEqual(content.skills, [{ name: 'Vue.js', level: 5, years: 6, hidden: true }])
+  assert.deepEqual(content.skills, [
+    { name: 'Vue.js', category: null, level: 5, years: 6, hidden: true },
+  ])
 })
 
 test(`parseVersionContent refuse plus de ${MAX_FEATURED_SKILLS} compétences en avant`, () => {
@@ -100,11 +111,30 @@ test('toCvContentResponse renvoie le contenu lu par parseCvContent', () => {
   const certifications = [
     { title: 'Certif', organization: null, obtained_on: '2024-03-01', expires_on: null },
   ]
-  const response = toCvContentResponse(parseCvContent(body({ certifications })))
+  const response = toCvContentResponse(
+    parseCvContent(
+      body({
+        certifications,
+        ai_expertise: 'Revue de code assistée',
+        skills: [{ name: 'Node.js', category: 'Back-end', level: 4, years: 3, featured: true }],
+        experiences: [
+          { kind: 'previous', company: 'A', title: 'B', start_date: '2024-01-01', hidden: true },
+        ],
+      }),
+    ),
+  )
   assert.deepEqual(response.certifications, certifications)
+  assert.equal(response.ai_expertise, 'Revue de code assistée')
+  assert.equal(response.experiences[0]?.kind, 'previous')
   assert.equal(response.experiences[0]?.start_date, '2024-01-01')
   assert.equal(response.experiences[0]?.hidden, true)
-  assert.deepEqual(response.skills[1], { name: 'Node.js', level: 4, years: 3, featured: true })
+  assert.deepEqual(response.skills[0], {
+    name: 'Node.js',
+    category: 'Back-end',
+    level: 4,
+    years: 3,
+    featured: true,
+  })
 })
 
 test('parseCvLayout complète l’ordre avec les rubriques oubliées et dédoublonne', () => {
@@ -119,6 +149,17 @@ test('parseCvLayout complète l’ordre avec les rubriques oubliées et dédoubl
   assert.equal(layout.anonymized, true)
   assert.equal(parseCvLayout({ anonymized: 'true' }).anonymized, false)
   assert.throws(() => parseCvLayout({ order: ['photo'] }), isValidation)
+})
+
+test(`parseCvLayout garde au plus ${MAX_FEATURED_CATEGORIES} catégories mises en avant, sans doublon`, () => {
+  const layout = parseCvLayout({ featured_categories: ['DevOps', ' DevOps ', 'Cloud'] })
+  assert.deepEqual(layout.featuredCategories, ['DevOps', 'Cloud'])
+  assert.deepEqual(parseCvLayout({}).featuredCategories, [])
+  assert.deepEqual(toCvLayoutResponse(layout).featured_categories, ['DevOps', 'Cloud'])
+  assert.throws(
+    () => parseCvLayout({ featured_categories: ['A', 'B', 'C', 'D'] }),
+    (err: unknown) => isValidation(err) && /au plus 3 catégories/.test(String(err)),
+  )
 })
 
 test('getVersionUpdate refuse un champ inconnu et un statut invalide', () => {

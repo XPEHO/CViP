@@ -54,7 +54,7 @@ watch(() => props.open, sync, { flush: 'post' })
   color: inherit;
 
   &::backdrop {
-    background: rgb(0 0 0 / 40%);
+    background: var(--color-backdrop);
   }
 
   h2 {

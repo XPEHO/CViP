@@ -60,6 +60,12 @@ describe('auth.api', () => {
       '/users/u1',
       { method: 'PATCH', body: JSON.stringify({ roles: ['hr'] }) },
     ],
+    [
+      'updateAccountContact',
+      () => api.updateAccountContact('u1', { name: 'Dominique Exemple', phone: null }),
+      '/users/u1',
+      { method: 'PATCH', body: JSON.stringify({ name: 'Dominique Exemple', phone: null }) },
+    ],
   ]
 
   it.each(calls)('%s appelle la bonne route', async (_name, call, path, init) => {
