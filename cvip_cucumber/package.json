@@ -20,7 +20,7 @@
     "@types/node": "^26.6.11",
     "cucumber-html-reporter": "^7.2.1",
     "eslint": "^10.16.0",
-    "eslint-plugin-jsdoc": "^65.6.3",
+    "eslint-plugin-jsdoc": "^65.7.2",
     "globals": "^17.15.0",
     "npm-run-all2": "^9.0.3",
     "typescript": "~6.0.3",
