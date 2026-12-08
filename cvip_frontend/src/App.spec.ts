@@ -2,12 +2,13 @@ import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
+import type { Capability } from './api/auth/auth.api'
 import App from './App.vue'
 import { RouteName } from './router/route-name'
 import { useSessionStore } from './stores/session'
 
-/** Mounts the application on a minimal router, with the session store of the given state. */
-async function mountApp(signIn: boolean) {
+/** Mounts the application on a minimal router, with the session store of the given state and rights. */
+async function mountApp(signIn: boolean, capabilities: Capability[] = []) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -43,6 +44,12 @@ async function mountApp(signIn: boolean) {
         meta: { access: 'manageAccounts' },
       },
       {
+        path: '/referentiels',
+        name: RouteName.Referentials,
+        component: { template: '<p>référentiels</p>' },
+        meta: { access: 'writeReferentials' },
+      },
+      {
         path: '/mot-de-passe',
         name: RouteName.ChangePassword,
         component: { template: '<p>mdp</p>' },
@@ -61,7 +68,7 @@ async function mountApp(signIn: boolean) {
       roles: ['consultant'],
       consultant_id: 'c1',
       must_change_password: false,
-      capabilities: [],
+      capabilities,
     }
   }
   return mount(App, { global: { plugins: [router, pinia] } })
@@ -89,8 +96,19 @@ describe('App', () => {
     // The navigation follows the rights: a consultant sees neither the list nor the accounts.
     expect(nav).not.toContain('Consultants')
     expect(nav).not.toContain('Comptes')
+    expect(nav).not.toContain('Référentiels')
     expect(header.text()).toContain('camille@example.org')
     expect(header.text()).toContain('Consultant')
     expect(wrapper.get('main#contenu').text()).toBe('vue')
+  })
+
+  it('montre l’entrée Référentiels à qui peut modifier les référentiels', async () => {
+    const wrapper = await mountApp(true, ['writeReferentials'])
+
+    const link = wrapper
+      .get('nav')
+      .findAll('a')
+      .find((a) => a.text() === 'Référentiels')
+    expect(link?.attributes('href')).toBe('/referentiels')
   })
 })
