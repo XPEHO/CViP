@@ -14,6 +14,7 @@ vi.mock('@/api/auth/auth.api', async (importOriginal) => ({
   resetPassword: vi.fn<() => Promise<unknown>>(),
   setAccountActive: vi.fn<() => Promise<unknown>>(),
   updateAccountRoles: vi.fn<() => Promise<unknown>>(),
+  updateAccountContact: vi.fn<() => Promise<unknown>>(),
 }))
 vi.mock('@/api/core/http-client', () => ({
   setSessionExpiredHandler: vi.fn<(handler: (() => void) | null) => void>(),
@@ -24,6 +25,8 @@ function account(values: Partial<Account> = {}): Account {
   return {
     id: 'a1',
     email: 'camille@example.org',
+    name: null,
+    phone: null,
     roles: ['consultant'],
     consultant_id: 'c1',
     active: true,
@@ -149,6 +152,68 @@ describe('AccountsView', () => {
     await flushPromises()
 
     expect(authApi.createAccount).toHaveBeenCalledWith({ email: 'rh@example.org', roles: ['hr'] })
+  })
+
+  it('l’administrateur donne un nom et un téléphone au compte d’un commercial', async () => {
+    vi.mocked(authApi.createAccount).mockResolvedValue({
+      ...account(),
+      temporary_password: 'Provisoire-fictif-1',
+    })
+    const wrapper = await mountPage(ADMIN_RIGHTS, [])
+    const form = wrapper.get('form[aria-labelledby="create-title"]')
+    await form.findAll('input[type="checkbox"]')[0]!.setValue(false)
+    await form.findAll('input[type="checkbox"]')[1]!.setValue(true)
+    await wrapper.get('#email').setValue('dominique@example.org')
+    await wrapper.get('#name').setValue(' Dominique Commerce ')
+    await wrapper.get('#phone').setValue('03 20 00 00 00')
+    await form.trigger('submit')
+    await flushPromises()
+
+    expect(authApi.createAccount).toHaveBeenCalledWith({
+      email: 'dominique@example.org',
+      roles: ['commercial'],
+      name: 'Dominique Commerce',
+      phone: '03 20 00 00 00',
+    })
+  })
+
+  it('les RH ne saisissent pas de coordonnées à la création d’un consultant', async () => {
+    const wrapper = await mountPage(HR_RIGHTS, [])
+    expect(wrapper.find('#name').exists()).toBe(false)
+    expect(wrapper.find('#phone').exists()).toBe(false)
+  })
+
+  it('modifie les coordonnées d’un compte, vides = effacées, et les affiche dans la liste', async () => {
+    vi.mocked(authApi.updateAccountContact).mockResolvedValue(account())
+    const commercial = account({
+      roles: ['commercial'],
+      consultant_id: null,
+      name: 'Dominique Commerce',
+      phone: '03 20 00 00 00',
+    })
+    const wrapper = await mountPage(ADMIN_RIGHTS, [commercial])
+    expect(wrapper.get('.contact').text()).toBe('Dominique Commerce · 03 20 00 00 00')
+    const opener = button(wrapper, 'Modifier les coordonnées de camille@example.org')
+
+    await opener.trigger('click')
+    await flushPromises()
+    const editor = wrapper.get('form[aria-labelledby="edit-contact-title"]')
+    expect(document.activeElement).toBe(editor.get('#edit-contact-title').element)
+    expect((editor.get('#contact-name').element as HTMLInputElement).value).toBe(
+      'Dominique Commerce',
+    )
+    await editor.get('#contact-name').setValue('Dominique Exemple')
+    await editor.get('#contact-phone').setValue('  ')
+    await editor.trigger('submit')
+    await flushPromises()
+
+    expect(authApi.updateAccountContact).toHaveBeenCalledWith('a1', {
+      name: 'Dominique Exemple',
+      phone: null,
+    })
+    expect(wrapper.get('output').text()).toBe('Coordonnées mises à jour.')
+    expect(wrapper.find('form[aria-labelledby="edit-contact-title"]').exists()).toBe(false)
+    expect(document.activeElement).toBe(opener.element)
   })
 
   it('exige au moins un rôle à la création', async () => {

@@ -7,6 +7,8 @@ import {
   PrimaryColumn,
   PrimaryGeneratedColumn,
 } from 'typeorm'
+import { EXPERIENCE_KINDS } from 'cvip_cv_render/document'
+import type { ExperienceKind } from 'cvip_cv_render/document'
 import { Skill } from './Skill.ts'
 
 /** Master CV of a consultant (table `master_cv`); its sections reference it by `cv_id`. */
@@ -29,6 +31,9 @@ export class MasterCv {
 
   @Column({ name: 'interests_fr', type: 'text', nullable: true })
   interestsFr!: string | null
+
+  @Column({ name: 'ai_expertise_fr', type: 'text', nullable: true })
+  aiExpertiseFr!: string | null
 
   @Column({ name: 'photo_key', type: 'text', nullable: true })
   photoKey!: string | null
@@ -150,6 +155,9 @@ export class CvExperienceRow {
 
   @Column({ name: 'cv_id', type: 'uuid' })
   cvId!: string
+
+  @Column({ type: 'enum', enum: EXPERIENCE_KINDS, enumName: 'experience_kind' })
+  kind!: ExperienceKind
 
   @Column({ type: 'text' })
   company!: string

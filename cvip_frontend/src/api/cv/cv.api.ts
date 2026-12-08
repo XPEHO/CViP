@@ -12,6 +12,7 @@ export type CvSectionId =
   | 'summary'
   | 'experience'
   | 'skills'
+  | 'aiExpertise'
   | 'languages'
   | 'education'
   | 'certifications'
@@ -23,6 +24,7 @@ export const SECTION_LABELS: Record<CvSectionId, string> = {
   summary: 'Profil',
   experience: 'Expériences',
   skills: 'Compétences',
+  aiExpertise: 'Expertise IA',
   languages: 'Langues',
   education: 'Formation',
   certifications: 'Certifications',
@@ -30,9 +32,10 @@ export const SECTION_LABELS: Record<CvSectionId, string> = {
   interests: "Centres d'intérêt",
 }
 
-/** Skill of a CV (level 1 to 5). */
+/** Skill of a CV (level 1 to 5); its category comes from the skills referential. */
 export interface CvSkill {
   name: string
+  category?: string | null
   level: number | null
   years: number | null
   hidden?: boolean
@@ -40,8 +43,18 @@ export interface CvSkill {
   featured?: boolean
 }
 
+/** Kind of an experience: a mission for XPEHO, or a position held before. */
+export type ExperienceKind = 'mission' | 'previous'
+
+/** Labels of the experience kinds. */
+export const EXPERIENCE_KIND_LABELS: Record<ExperienceKind, string> = {
+  mission: 'Mission XPEHO',
+  previous: 'Expérience antérieure',
+}
+
 /** Professional experience (dates `YYYY-MM-DD`). */
 export interface CvExperience {
+  kind: ExperienceKind
   company: string
   title: string
   start_date: string
@@ -58,6 +71,8 @@ export interface CvContent {
   job_title: string
   years_of_experience: number | null
   summary: string
+  /** Professional use of AI, in limited Markdown. */
+  ai_expertise: string
   skills: CvSkill[]
   languages: { code: string; level: CefrLevel }[]
   education: { degree: string; school: string | null; year: number | null }[]
@@ -76,6 +91,8 @@ export interface CvContent {
 export interface CvLayout {
   order: CvSectionId[]
   hidden: CvSectionId[]
+  /** Skill categories shown as tiles, at most `MAX_FEATURED_CATEGORIES`. */
+  featured_categories: string[]
   anonymized: boolean
 }
 

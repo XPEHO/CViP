@@ -3,10 +3,18 @@ import type { Request } from 'express'
 import type { User } from '../entities/User.ts'
 import { USER_ROLES } from '../entities/roles.ts'
 import type { UserRole } from '../entities/roles.ts'
+import type { AccountContact } from '../repositories/user.repository.ts'
 import type { AccountRequest, AccountUpdate, AuthUser } from '../services/auth.service.ts'
 import type { Capability } from '../services/permissions.ts'
 import { validationError } from '../utils/api-error.ts'
-import { normalizeName, parseBody, parseEmail, parseObject } from '../utils/validation.ts'
+import {
+  normalizeName,
+  parseBody,
+  parseEmail,
+  parseObject,
+  parseText,
+  PHONE_RE,
+} from '../utils/validation.ts'
 
 /** Body of the request as a record; rejects anything else. */
 const bodyOf = (req: Request): Record<string, unknown> => parseObject(req.body ?? {}, 'body')
@@ -27,6 +35,23 @@ const parseRoles = (value: unknown): UserRole[] => {
   return roles
 }
 
+/** Phone number as typed (digits, spaces, `+`, dots, dashes, brackets), `null` when empty. */
+const parsePhone = (value: unknown): string | null => {
+  if (value === null || value === '') return null
+  if (typeof value !== 'string' || !PHONE_RE.test(value.trim())) {
+    throw validationError('phone doit être un numéro de téléphone')
+  }
+  return normalizeName(value)
+}
+
+/** Contact fields of an account (`name`, `phone`), only those present in the body; `null` clears one. */
+const parseContact = (body: Record<string, unknown>): AccountContact => {
+  const contact: AccountContact = {}
+  if (body.name !== undefined) contact.name = parseText(body.name, 'name')
+  if (body.phone !== undefined) contact.phone = parsePhone(body.phone)
+  return contact
+}
+
 /** Login body: `email` and `password`. */
 export const getLogin = (req: Request): { email: string; password: string } => {
   const body = bodyOf(req)
@@ -39,7 +64,7 @@ export const getPasswordChange = (req: Request): { current: string; next: string
   return { current: rawString(body, 'current_password'), next: rawString(body, 'new_password') }
 }
 
-/** Account creation body; a consultant account needs `first_name` and `last_name`. */
+/** Account creation body; a consultant account needs `first_name` and `last_name`; `name` and `phone` are optional. */
 export const getAccountRequest = (req: Request): AccountRequest => {
   const body = bodyOf(req)
   const roles = parseRoles(body.roles)
@@ -47,7 +72,7 @@ export const getAccountRequest = (req: Request): AccountRequest => {
     { first_name: body.first_name, last_name: body.last_name },
     { first_name: { type: 'name' }, last_name: { type: 'name' } },
   ) as { first_name?: string; last_name?: string }
-  const request: AccountRequest = { email: parseEmail(body.email), roles }
+  const request: AccountRequest = { email: parseEmail(body.email), roles, ...parseContact(body) }
   if (roles.includes('consultant')) {
     if (!firstName || !lastName) throw validationError('first_name et last_name sont obligatoires')
     request.consultant = { firstName: normalizeName(firstName), lastName: normalizeName(lastName) }
@@ -55,7 +80,7 @@ export const getAccountRequest = (req: Request): AccountRequest => {
   return request
 }
 
-/** Body of an account update: `active` and/or `roles` (with `first_name` and `last_name` to add the consultant role). */
+/** Body of an account update: `active`, `roles` (with `first_name` and `last_name` to add the consultant role), `name`, `phone`. */
 export const getAccountUpdate = (req: Request): AccountUpdate => {
   const body = bodyOf(req)
   const {
@@ -66,13 +91,13 @@ export const getAccountUpdate = (req: Request): AccountUpdate => {
     { active: body.active, first_name: body.first_name, last_name: body.last_name },
     { active: { type: 'boolean' }, first_name: { type: 'name' }, last_name: { type: 'name' } },
   ) as { active?: boolean; first_name?: string; last_name?: string }
-  const update: AccountUpdate = {}
+  const update: AccountUpdate = parseContact(body)
   if (active !== undefined) update.active = active
   if (body.roles !== undefined) update.roles = parseRoles(body.roles)
   if (firstName && lastName)
     update.consultant = { firstName: normalizeName(firstName), lastName: normalizeName(lastName) }
-  if (update.active === undefined && update.roles === undefined)
-    throw validationError('active ou roles est obligatoire')
+  if (Object.keys(update).length === 0)
+    throw validationError('active, roles, name ou phone est obligatoire')
   return update
 }
 
@@ -90,6 +115,8 @@ export const toAuthUserResponse = (user: AuthUser, capabilities: Capability[]) =
 export const toAccountResponse = (user: User, manageable: boolean) => ({
   id: user.id,
   email: user.email,
+  name: user.name,
+  phone: user.phone,
   roles: user.roles,
   consultant_id: user.consultantId,
   active: user.active,

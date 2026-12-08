@@ -24,6 +24,7 @@ const CONTENT: CvContent = {
   job_title: 'Développeuse',
   years_of_experience: 5,
   summary: 'Profil fictif.',
+  ai_expertise: '',
   skills: [],
   languages: [],
   education: [],
@@ -183,12 +184,11 @@ describe('MyCvView', () => {
     expect((wrapper.get('#job-title').element as HTMLInputElement).value).toBe('Développeuse')
   })
 
-  it('enregistre le CV puis affiche son rendu', async () => {
+  it('enregistre le CV', async () => {
     vi.mocked(cvApi.saveMasterCv).mockImplementation(async (_id, content) => ({
       content,
       updated_at: '2027-01-06T10:00:00Z',
     }))
-    vi.mocked(cvApi.previewMasterCv).mockResolvedValue('<p>rendu</p>')
     const wrapper = await mountPage()
     await flushPromises()
 
@@ -201,10 +201,9 @@ describe('MyCvView', () => {
       expect.objectContaining({ job_title: 'Architecte' }),
     )
     expect(wrapper.get('output').text()).toBe('CV enregistré.')
-    expect(wrapper.get('iframe').attributes('srcdoc')).toBe('<p>rendu</p>')
   })
 
-  it('prévisualise le CV enregistré', async () => {
+  it('prévisualise le CV enregistré en grand, en un clic', async () => {
     vi.mocked(cvApi.previewMasterCv).mockResolvedValue('<p>rendu</p>')
     const wrapper = await mountPage()
     await flushPromises()
@@ -216,7 +215,8 @@ describe('MyCvView', () => {
     await flushPromises()
 
     expect(cvApi.previewMasterCv).toHaveBeenCalledWith('c1')
-    expect(wrapper.find('iframe').exists()).toBe(true)
+    expect(wrapper.get('dialog.cv-dialog').attributes('open')).toBeDefined()
+    expect(wrapper.get('dialog.cv-dialog iframe').attributes('srcdoc')).toBe('<p>rendu</p>')
   })
 
   it('affiche l’erreur de chargement et ne propose pas d’enregistrer', async () => {
@@ -251,7 +251,7 @@ describe('MyCvView', () => {
 
     const navigation = leave()
     await flushPromises()
-    const dialog = wrapper.get('dialog')
+    const dialog = wrapper.get('dialog.confirm')
     expect(dialog.attributes('open')).toBeDefined()
     expect(dialog.text()).toContain('Quitter sans enregistrer ?')
     await dialog
@@ -261,7 +261,7 @@ describe('MyCvView', () => {
     await navigation
 
     expect(router.currentRoute.value.name).toBe(RouteName.MyCv)
-    expect(wrapper.get('dialog').attributes('open')).toBeUndefined()
+    expect(wrapper.get('dialog.confirm').attributes('open')).toBeUndefined()
     expect((wrapper.get('#job-title').element as HTMLInputElement).value).toBe('Architecte')
   })
 
@@ -273,7 +273,7 @@ describe('MyCvView', () => {
     const navigation = leave()
     await flushPromises()
     await wrapper
-      .get('dialog')
+      .get('dialog.confirm')
       .findAll('button')
       .find((b) => b.text() === 'Quitter sans enregistrer')!
       .trigger('click')

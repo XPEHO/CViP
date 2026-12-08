@@ -1,11 +1,17 @@
 /** OpenAPI specification of the API, generated from the description of the routes and the access table. */
-import { CV_SECTION_IDS } from 'cvip_cv_render/document'
+import {
+  CV_SECTION_IDS,
+  EXPERIENCE_KINDS,
+  MAX_FEATURED_CATEGORIES,
+  MAX_SKILL_LEVEL,
+} from 'cvip_cv_render/document'
 import { CV_VERSION_STATUSES } from '../entities/CvVersion.ts'
 import { USER_ROLES } from '../entities/roles.ts'
 import { MAX_SHARE_RECIPIENTS } from '../mappers/cv.mapper.ts'
 import { CAPABILITIES, PERMISSIONS } from '../services/permissions.ts'
 import type { Capability } from '../services/permissions.ts'
 import type { ReferentialDomain } from '../utils/api-error.ts'
+import { PHONE_RE } from '../utils/validation.ts'
 
 /** OpenAPI specification fragment (any JSON object). */
 type Json = Record<string, unknown>
@@ -210,6 +216,15 @@ const extraPaths: Json = {
 const uuid: Json = { type: 'string', format: 'uuid' }
 /** Nullable variant of a schema. */
 const nullable = (schema: Json): Json => ({ ...schema, nullable: true })
+
+/** Contact fields of an account, shown as the business engineer on the CVs it sends. */
+const accountContact: Record<string, Json> = {
+  name: {
+    ...nullable({ type: 'string' }),
+    description: 'Nom affiché dans l’encart « Ingénieur d’affaires » des CV envoyés par ce compte',
+  },
+  phone: nullable({ type: 'string', pattern: PHONE_RE.source }),
+}
 /** Schema of an ISO 8601 date and time. */
 const date: Json = { type: 'string', format: 'date-time' }
 /** Properties shared by mergeable referentials. */
@@ -357,6 +372,7 @@ const schemas: Json = {
     properties: {
       id: uuid,
       email: { type: 'string' },
+      ...accountContact,
       roles: array(ref('Role')),
       consultant_id: nullable(uuid),
       active: { type: 'boolean' },
@@ -388,15 +404,18 @@ const schemas: Json = {
       roles: { ...array(ref('Role')), minItems: 1, uniqueItems: true },
       first_name: { type: 'string', description: 'Obligatoire avec le rôle consultant' },
       last_name: { type: 'string', description: 'Obligatoire avec le rôle consultant' },
+      ...accountContact,
     },
   },
   AccountUpdate: {
     type: 'object',
+    description: 'Au moins un champ ; null efface le nom ou le téléphone.',
     properties: {
       active: { type: 'boolean' },
       roles: { ...array(ref('Role')), minItems: 1, uniqueItems: true },
       first_name: { type: 'string', description: 'Pour ajouter le rôle consultant' },
       last_name: { type: 'string', description: 'Pour ajouter le rôle consultant' },
+      ...accountContact,
     },
   },
   Consultant: {
@@ -418,7 +437,11 @@ const schemas: Json = {
     required: ['name'],
     properties: {
       name: { type: 'string', description: 'Nom du référentiel ; un nom inconnu y est ajouté' },
-      level: nullable({ type: 'integer', minimum: 1, maximum: 5 }),
+      category: {
+        ...nullable({ type: 'string' }),
+        description: 'Catégorie du référentiel, ignorée à l’enregistrement du CV maître',
+      },
+      level: nullable({ type: 'integer', minimum: 1, maximum: MAX_SKILL_LEVEL }),
       years: nullable({ type: 'integer', minimum: 0, maximum: 60 }),
       hidden: { type: 'boolean', description: 'Version seulement : compétence absente du CV' },
       featured: {
@@ -437,11 +460,21 @@ const schemas: Json = {
       job_title: { type: 'string' },
       years_of_experience: nullable({ type: 'integer', minimum: 0, maximum: 60 }),
       summary: { type: 'string' },
+      ai_expertise: { type: 'string', description: 'Expertise IA : usage professionnel de l’IA' },
       skills: array(ref('CvSkill')),
       languages: array({ type: 'object' }),
       education: array({ type: 'object' }),
       certifications: array({ type: 'object' }),
-      experiences: array({ type: 'object' }),
+      experiences: array({
+        type: 'object',
+        properties: {
+          kind: {
+            type: 'string',
+            enum: [...EXPERIENCE_KINDS],
+            description: 'Mission XPEHO ou expérience antérieure ; mission par défaut',
+          },
+        },
+      }),
       sectors: array({ type: 'string' }),
       interests: { type: 'string' },
     },
@@ -457,6 +490,12 @@ const schemas: Json = {
     properties: {
       order: array({ type: 'string', enum: [...CV_SECTION_IDS] }),
       hidden: array({ type: 'string', enum: [...CV_SECTION_IDS] }),
+      featured_categories: {
+        ...array({ type: 'string' }),
+        maxItems: MAX_FEATURED_CATEGORIES,
+        description:
+          'Catégories de compétences en tuiles sous le profil, choisies pour l’appel d’offres',
+      },
       anonymized: { type: 'boolean' },
     },
   },

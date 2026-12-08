@@ -47,15 +47,17 @@ export function cvContent() {
     job_title: 'Product Owner',
     years_of_experience: 12,
     summary: 'Résumé fictif du profil.',
+    ai_expertise: 'Rédaction de user stories assistée par IA.',
     skills: [
-      { name: 'Scrum', level: 4, years: 5 },
-      { name: 'Kafka', level: 3, years: 2 },
+      { name: 'Scrum', category: 'Agilité', level: 4, years: 5 },
+      { name: 'Kafka', category: 'Data', level: 3, years: 2 },
     ],
     languages: [{ code: 'fr', level: 'C2' as const }],
     education: [{ degree: 'Master fictif', school: 'Université fictive', year: 2014 }],
     certifications: [],
     experiences: [
       {
+        kind: 'mission' as const,
         company: 'Client A',
         title: 'Product Owner',
         start_date: '2024-03-01',
@@ -78,8 +80,17 @@ export function version(overrides: Record<string, unknown> = {}) {
     status: 'sent',
     content: cvContent(),
     layout: {
-      order: ['summary', 'skills', 'experience', 'education', 'languages', 'sectors'],
+      order: [
+        'summary',
+        'skills',
+        'aiExpertise',
+        'experience',
+        'education',
+        'languages',
+        'sectors',
+      ],
       hidden: [],
+      featured_categories: [],
       anonymized: false,
     },
     outdated: false,
@@ -93,6 +104,8 @@ export function account(overrides: Record<string, unknown> = {}) {
   return {
     id: 'a1',
     email: 'collaborateur@example.org',
+    name: null,
+    phone: null,
     roles: ['consultant'],
     consultant_id: null,
     active: true,

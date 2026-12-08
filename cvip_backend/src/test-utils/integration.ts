@@ -44,6 +44,18 @@ export interface TestServer {
   close: () => Promise<void>
 }
 
+/** Runs the migrations up, or `count` of them down or up (tests of a data migration). */
+export const migrate = async (databaseUrl: string, direction: 'up' | 'down', count?: number) => {
+  await runner({
+    databaseUrl,
+    dir: MIGRATIONS_DIR,
+    migrationsTable: 'pgmigrations',
+    direction,
+    ...(count === undefined ? {} : { count }),
+    log: () => {},
+  })
+}
+
 /**
  * Starts an ephemeral Postgres, runs the migrations and sets `DATABASE_URL`.
  * Call it before any dynamic import of the application: the configuration reads `DATABASE_URL` at import time.
@@ -51,13 +63,7 @@ export interface TestServer {
 export const startTestDatabase = async (): Promise<TestDatabase> => {
   const container = await new PostgreSqlContainer('postgres:18-alpine').start()
   const url = container.getConnectionUri()
-  await runner({
-    databaseUrl: url,
-    dir: MIGRATIONS_DIR,
-    migrationsTable: 'pgmigrations',
-    direction: 'up',
-    log: () => {},
-  })
+  await migrate(url, 'up')
   process.env.DATABASE_URL = url
   const pool = new pg.Pool({ connectionString: url })
 

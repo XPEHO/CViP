@@ -74,7 +74,7 @@ export const createServices = (dataSource: DataSource): AppServices => {
     rendering: {
       defaultLayout: DEFAULT_LAYOUT,
       page: async (document, options) => (await loadRenderer()).renderCvPage(document, options),
-      pdf: async (document) => (await loadRenderer()).renderCvPdf(document),
+      pdf: async (document, options) => (await loadRenderer()).renderCvPdf(document, options),
       passwordPage: async (wrong) => (await loadRenderer()).renderCvPasswordPage(wrong),
     },
     crypto: {

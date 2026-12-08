@@ -44,4 +44,6 @@ npm run lint:fix -w cvip_frontend      # idem avec --fix
 
 - Les tests passent par `cross-env NODE_OPTIONS=--no-experimental-webstorage` : sur Node 26, le `localStorage` natif masque celui de jsdom. Ne pas lancer `vitest` directement.
 - `/api-docs` (Swagger du backend) : l'ouvrir directement sur `http://localhost:3000/api-docs`.
+- **Fenêtres modales** : `<dialog>` natif ouvert par `showModal()` (Échap, fond inerte). Le focus est rendu explicitement au bouton d'origine à la fermeture : WebKit ne donne pas le focus à un bouton cliqué. jsdom n'a pas de modale : `test-setup.ts` bascule seulement l'attribut `open`, sans événement `close`.
+- **Aperçu d'un CV** : `CvPreview` est le cadre intégré à la page (éditeur de version) ; `CvPreviewButton` charge le rendu enregistré et l'ouvre en plein écran en un clic (« Prévisualiser en HTML », « Voir le CV maître »). Les deux isolent le HTML du serveur dans un `iframe` `sandbox` sans script.
 - Le rendu des CV partagés (pages publiques) devra être isolé de l'interface interne et respecter RGAA / WCAG 2.1 AA (cahier des charges, §5).

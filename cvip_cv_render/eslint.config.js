@@ -5,11 +5,10 @@ import jsdoc from 'eslint-plugin-jsdoc'
 import tseslint from 'typescript-eslint'
 
 export default defineConfig([
-  // The vendored reactive-resume code follows its own upstream rules: it is not linted here.
-  globalIgnores(['dist/**', 'vendor/**']),
+  globalIgnores(['dist/**', 'coverage/**']),
 
   {
-    files: ['**/*.{js,mjs,ts}'],
+    files: ['**/*.{js,mjs,ts,tsx}'],
     languageOptions: {
       globals: { ...globals.node },
       parserOptions: { tsconfigRootDir: import.meta.dirname },
@@ -20,7 +19,7 @@ export default defineConfig([
   tseslint.configs.recommended,
 
   {
-    files: ['src/**/*.ts'],
+    files: ['src/**/*.{ts,tsx}'],
     plugins: { jsdoc },
     rules: {
       'jsdoc/require-jsdoc': [

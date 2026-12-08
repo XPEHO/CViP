@@ -12,6 +12,7 @@ function cv(): CvContent {
     job_title: 'Développeuse',
     years_of_experience: 5,
     summary: 'Profil fictif.',
+    ai_expertise: '',
     skills: [
       { name: 'Vue', level: 4, years: 3 },
       { name: 'Node', level: null, years: null },
@@ -21,6 +22,7 @@ function cv(): CvContent {
     certifications: [],
     experiences: [
       {
+        kind: 'mission',
         company: 'Client A',
         title: 'Dev',
         start_date: '2020-01-01',
@@ -29,6 +31,7 @@ function cv(): CvContent {
         skills: ['Vue'],
       },
       {
+        kind: 'mission',
         company: 'Client B',
         title: 'Lead',
         start_date: '2018-01-01',
@@ -105,6 +108,21 @@ describe('CvContentForm', () => {
     expect(wrapper.find('#skill-0').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('Ajouter une compétence')
     expect(wrapper.get('.cv-form__side > #resume-competences').text()).toBe('Résumé')
+  })
+
+  it('saisit l’expertise IA et le type d’une expérience ; une nouvelle expérience est une mission', async () => {
+    const { wrapper, model } = mountForm()
+
+    await wrapper.get('#ai-expertise').setValue('Revue de code assistée.')
+    await wrapper.get('#kind-1').setValue('previous')
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === 'Ajouter une expérience')!
+      .trigger('click')
+
+    expect(model.ai_expertise).toBe('Revue de code assistée.')
+    expect(model.experiences.map((e) => e.kind)).toEqual(['mission', 'previous', 'mission'])
+    expect(wrapper.get('label[for="kind-1"]').text()).toBe('Type')
   })
 
   it('réordonne les expériences', async () => {

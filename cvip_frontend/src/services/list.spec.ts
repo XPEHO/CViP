@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { moveItem, splitList } from './list'
+import { moveItem, splitList, toggleItem } from './list'
 
 describe('moveItem', () => {
   it('déplace un élément vers le haut ou le bas', () => {
@@ -10,6 +10,13 @@ describe('moveItem', () => {
   it('ne change rien aux extrémités', () => {
     expect(moveItem(['a', 'b'], 0, -1)).toEqual(['a', 'b'])
     expect(moveItem(['a', 'b'], 1, 1)).toEqual(['a', 'b'])
+  })
+})
+
+describe('toggleItem', () => {
+  it('ajoute un élément absent en fin de liste et retire un élément présent', () => {
+    expect(toggleItem(['a', 'b'], 'c')).toEqual(['a', 'b', 'c'])
+    expect(toggleItem(['a', 'b', 'c'], 'b')).toEqual(['a', 'c'])
   })
 })
 

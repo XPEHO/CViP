@@ -24,6 +24,7 @@ function cv(): CvContent {
     job_title: '',
     years_of_experience: null,
     summary: '',
+    ai_expertise: '',
     skills: [
       { name: 'Vue.js', level: 5, years: 6 },
       { name: 'Scrum', level: null, years: 1 },
@@ -41,6 +42,7 @@ function cv(): CvContent {
 function withExperiences(): CvContent {
   /** Past experience with only what the calculation reads. */
   const experience = (start_date: string, end_date: string, skills: string[]) => ({
+    kind: 'mission' as const,
     company: 'Client fictif',
     title: 'Développeur',
     start_date,
