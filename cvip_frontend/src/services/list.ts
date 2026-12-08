@@ -20,6 +20,11 @@ export function removeAt<T>(list: readonly T[], index: number): T[] {
   return list.filter((_, i) => i !== index)
 }
 
+/** Copy of `list` with `item` removed if present, appended otherwise. */
+export function toggleItem<T>(list: readonly T[], item: T): T[] {
+  return list.includes(item) ? list.filter((current) => current !== item) : [...list, item]
+}
+
 /** Words of a comma-separated entry, trimmed and without empty values. */
 export function splitList(value: string): string[] {
   return value

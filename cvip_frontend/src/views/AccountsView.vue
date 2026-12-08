@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** Account management for HR and administrators: creation with a temporary password, reset, deactivation and roles. */
+/** Account management for HR and administrators: creation with a temporary password, reset, deactivation, roles, and the name and phone shown on the CVs a commercial sends. */
 import { computed, nextTick, onMounted, ref } from 'vue'
 import {
   ROLE_LABELS,
@@ -7,6 +7,7 @@ import {
   listAccounts,
   resetPassword,
   setAccountActive,
+  updateAccountContact,
   updateAccountRoles,
 } from '@/api/auth/auth.api'
 import type { Account, AccountWithPassword, NewAccount, UserRole } from '@/api/auth/auth.api'
@@ -29,8 +30,27 @@ const editing = ref<{
   opener: HTMLElement | null
 } | null>(null)
 
+/** Account whose name and phone are being edited, and the button that opened the editor. */
+const contactEditing = ref<{
+  account: Account
+  name: string
+  phone: string
+  opener: HTMLElement | null
+} | null>(null)
+const contactTitle = ref<HTMLElement | null>(null)
+
+/** Empty creation form, keeping the roles last chosen. */
+const emptyForm = (roles: UserRole[]): NewAccount => ({
+  email: '',
+  roles,
+  first_name: '',
+  last_name: '',
+  name: '',
+  phone: '',
+})
+
 const accounts = ref<Account[]>([])
-const form = ref<NewAccount>({ email: '', roles: ['consultant'], first_name: '', last_name: '' })
+const form = ref<NewAccount>(emptyForm(['consultant']))
 const issued = ref<AccountWithPassword | null>(null)
 const issuedBlock = ref<HTMLElement | null>(null)
 const editTitle = ref<HTMLElement | null>(null)
@@ -55,13 +75,17 @@ async function create(): Promise<void> {
     return
   }
   await attempt(async () => {
-    const { first_name: firstName, last_name: lastName, email } = form.value
+    const { first_name: firstName, last_name: lastName, email, name, phone } = form.value
+    const contact = {
+      ...(assignsRoles.value && name?.trim() ? { name: name.trim() } : {}),
+      ...(assignsRoles.value && phone?.trim() ? { phone: phone.trim() } : {}),
+    }
     const credentials = await createAccount(
       roles.includes('consultant')
-        ? { email, roles, first_name: firstName, last_name: lastName }
-        : { email, roles },
+        ? { email, roles, first_name: firstName, last_name: lastName, ...contact }
+        : { email, roles, ...contact },
     )
-    form.value = { email: '', roles, first_name: '', last_name: '' }
+    form.value = emptyForm(roles)
     await load()
     await show(credentials)
   })
@@ -105,6 +129,39 @@ async function saveRoles(): Promise<void> {
     await load()
   }, 'Rôles mis à jour.')
   if (saved) closeEditor()
+}
+
+/** Opens the name and phone editor on an account and moves the focus to it. */
+async function editContact(account: Account, event: Event): Promise<void> {
+  contactEditing.value = {
+    account,
+    name: account.name ?? '',
+    phone: account.phone ?? '',
+    opener: event.currentTarget instanceof HTMLElement ? event.currentTarget : null,
+  }
+  await nextTick()
+  contactTitle.value?.focus()
+}
+
+/** Closes the name and phone editor and gives the focus back to the button that opened it. */
+function closeContactEditor(): void {
+  const opener = contactEditing.value?.opener
+  contactEditing.value = null
+  opener?.focus()
+}
+
+/** Saves the name and phone of the edited account. */
+async function saveContact(): Promise<void> {
+  const current = contactEditing.value
+  if (!current) return
+  const saved = await attempt(async () => {
+    await updateAccountContact(current.account.id, {
+      name: current.name.trim() || null,
+      phone: current.phone.trim() || null,
+    })
+    await load()
+  }, 'Coordonnées mises à jour.')
+  if (saved) closeContactEditor()
 }
 
 /** Gives a new temporary password to an account. */
@@ -170,7 +227,12 @@ onMounted(() => attempt(load))
         </tr>
       </template>
       <tr v-for="account in accounts" :key="account.id">
-        <td class="email">{{ account.email }}</td>
+        <td class="email">
+          {{ account.email }}
+          <span v-if="account.name || account.phone" class="contact">
+            {{ [account.name, account.phone].filter(Boolean).join(' · ') }}
+          </span>
+        </td>
         <td>{{ account.roles.map((role) => ROLE_LABELS[role]).join(', ') }}</td>
         <td>
           <span class="badge" :class="{ 'badge--success': account.active }">
@@ -202,6 +264,15 @@ onMounted(() => attempt(load))
             @click="edit(account, $event)"
           >
             Modifier les rôles
+          </button>
+          <button
+            v-if="account.manageable && assignsRoles"
+            type="button"
+            class="btn btn--small"
+            :aria-label="`Modifier les coordonnées de ${account.email}`"
+            @click="editContact(account, $event)"
+          >
+            Coordonnées
           </button>
           <button
             v-if="account.manageable && account.id !== session.user?.id"
@@ -253,6 +324,42 @@ onMounted(() => attempt(load))
       <button class="btn" type="button" @click="closeEditor">Annuler</button>
     </form>
 
+    <form
+      v-if="contactEditing"
+      class="card create"
+      aria-labelledby="edit-contact-title"
+      @submit.prevent="saveContact"
+    >
+      <h2 id="edit-contact-title" ref="contactTitle" tabindex="-1">
+        Coordonnées de {{ contactEditing.account.email }}
+      </h2>
+      <p id="contact-hint" class="hint">
+        Affichées dans l'encart « Ingénieur d'affaires » des CV que ce compte partage.
+      </p>
+      <div class="field">
+        <label for="contact-name">Nom affiché</label>
+        <input
+          id="contact-name"
+          v-model="contactEditing.name"
+          type="text"
+          autocomplete="off"
+          aria-describedby="contact-hint"
+        />
+      </div>
+      <div class="field">
+        <label for="contact-phone">Téléphone</label>
+        <input
+          id="contact-phone"
+          v-model="contactEditing.phone"
+          type="tel"
+          autocomplete="off"
+          aria-describedby="contact-hint"
+        />
+      </div>
+      <button class="btn btn--primary" type="submit">Enregistrer les coordonnées</button>
+      <button class="btn" type="button" @click="closeContactEditor">Annuler</button>
+    </form>
+
     <form class="card create" aria-labelledby="create-title" @submit.prevent="create">
       <h2 id="create-title">{{ assignsRoles ? 'Nouveau compte' : 'Nouveau consultant' }}</h2>
       <div class="field">
@@ -275,6 +382,31 @@ onMounted(() => attempt(load))
           <label for="last-name">Nom</label>
           <input id="last-name" v-model="form.last_name" type="text" required />
         </div>
+      </template>
+      <template v-if="assignsRoles">
+        <div class="field">
+          <label for="name">Nom affiché (facultatif)</label>
+          <input
+            id="name"
+            v-model="form.name"
+            type="text"
+            autocomplete="off"
+            aria-describedby="create-contact-hint"
+          />
+        </div>
+        <div class="field">
+          <label for="phone">Téléphone (facultatif)</label>
+          <input
+            id="phone"
+            v-model="form.phone"
+            type="tel"
+            autocomplete="off"
+            aria-describedby="create-contact-hint"
+          />
+        </div>
+        <p id="create-contact-hint" class="hint">
+          Pour un commercial : affichés dans l'encart « Ingénieur d'affaires » des CV qu'il partage.
+        </p>
       </template>
       <button class="btn btn--primary" type="submit">Créer le compte</button>
     </form>
@@ -315,6 +447,13 @@ onMounted(() => attempt(load))
 .email {
   font-weight: 700;
   overflow-wrap: anywhere;
+
+  .contact {
+    display: block;
+    color: var(--color-muted);
+    font-size: 0.875rem;
+    font-weight: 400;
+  }
 }
 
 .row-actions {

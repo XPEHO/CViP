@@ -70,7 +70,11 @@ test.describe('éditeur de version', () => {
     const preview = page.locator('iframe[title="Aperçu de la version"]')
     await expect(preview).toBeVisible()
 
-    await page.getByRole('button', { name: "Descendre Secteurs d'activité" }).focus()
+    // The last control of the editor comes right before the preview in the tab order.
+    await page
+      .getByRole('button', { name: /^Descendre / })
+      .last()
+      .focus()
     await page.keyboard.press('Tab')
 
     await expect(preview).toBeFocused()
@@ -100,10 +104,10 @@ test.describe('éditeur de version', () => {
       },
       '/versions/v1',
     )
-    const section = page.getByRole('listitem').filter({ hasText: 'Langues' })
+    const section = page.getByRole('listitem').filter({ hasText: "Secteurs d'activité" })
     await expect(section.getByText('Affichée')).toBeVisible()
 
-    await section.getByRole('checkbox', { name: 'Langues' }).uncheck()
+    await section.getByRole('checkbox', { name: "Secteurs d'activité" }).uncheck()
     await expect(section.getByText('Masquée')).toBeVisible()
     await page.getByLabel('Nom de la version').fill('AO fictif renommé')
     await page.getByRole('button', { name: 'Enregistrer' }).click()
@@ -114,17 +118,83 @@ test.describe('éditeur de version', () => {
       layout: { hidden: string[] }
     }
     expect(sent.name).toBe('AO fictif renommé')
-    expect(sent.layout.hidden).toContain('languages')
+    expect(sent.layout.hidden).toContain('sectors')
   })
 
-  test('déplace une rubrique vers le haut', async ({ page }) => {
+  test('explique d’où viennent les catégories quand aucune compétence n’en a', async ({ page }) => {
+    const master = cvContent()
+    const content = {
+      ...master,
+      skills: master.skills.map((skill) => ({ ...skill, category: null })),
+    }
+    await openAs(
+      page,
+      user('commercial'),
+      { ...ROUTES, 'GET /versions/v1': { json: version({ content }) } },
+      '/versions/v1',
+    )
+
+    await expect(page.getByText('Catégories mises en avant')).toBeVisible()
+    await expect(page.getByText(/viennent du référentiel de compétences/)).toBeVisible()
+    await expect(page.getByRole('list', { name: 'Catégories mises en avant' })).toHaveCount(0)
+  })
+
+  test('choisit les catégories de compétences en tuiles et adapte l’expertise IA', async ({
+    page,
+  }) => {
+    const calls = await openAs(
+      page,
+      user('commercial'),
+      {
+        ...ROUTES,
+        'PATCH /versions/v1': ({ body }) => ({ json: version(body as Record<string, unknown>) }),
+      },
+      '/versions/v1',
+    )
+    const categories = page.getByRole('list', { name: 'Catégories mises en avant' })
+    await expect(categories.getByRole('checkbox')).toHaveCount(2)
+
+    await categories.getByRole('checkbox', { name: 'Data' }).check()
+    await page
+      .getByRole('textbox', { name: 'Expertise IA' })
+      .fill('Génération de tests assistée par IA.')
+    await page.getByRole('button', { name: 'Enregistrer' }).click()
+
+    await expect(page.getByRole('status')).toHaveText('Version enregistrée.')
+    const sent = calls.find((call) => call.method === 'PATCH')?.body as {
+      content: { ai_expertise: string }
+      layout: { featured_categories: string[] }
+    }
+    expect(sent.layout.featured_categories).toEqual(['Data'])
+    expect(sent.content.ai_expertise).toBe('Génération de tests assistée par IA.')
+  })
+
+  test('déplace une rubrique vers le haut, le profil restant en tête', async ({ page }) => {
     await openAs(page, user('commercial'), ROUTES, '/versions/v1')
     const sections = page.getByRole('list').filter({ hasText: 'Profil' }).getByRole('listitem')
+    await expect(sections.nth(1)).toContainText('Compétences')
+    await expect(page.getByRole('button', { name: 'Monter Profil' })).toHaveCount(0)
+
+    await page.getByRole('button', { name: 'Monter Expertise IA' }).click()
+
     await expect(sections.first()).toContainText('Profil')
+    await expect(sections.nth(1)).toContainText('Expertise IA')
+  })
 
-    await page.getByRole('button', { name: 'Monter Compétences' }).click()
+  test('prévisualise la version en grand et la referme avec Échap', async ({ page }) => {
+    await openAs(page, user('commercial'), ROUTES, '/versions/v1')
+    const large = page.locator('iframe[title="Aperçu de la version en grand"]')
 
-    await expect(sections.first()).toContainText('Compétences')
+    await page.getByRole('button', { name: 'Prévisualiser en HTML' }).click()
+    await expect(page.getByRole('dialog', { name: 'Aperçu de la version en grand' })).toBeVisible()
+    await expect(large).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(large).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Prévisualiser en HTML' })).toBeFocused()
+
+    // Left open, so that the accessibility check of the fixture covers the dialog too.
+    await page.getByRole('button', { name: 'Prévisualiser en HTML' }).click()
+    await expect(page.getByRole('button', { name: 'Fermer l’aperçu' })).toBeVisible()
   })
 
   test('adapte le titre, la synthèse, les compétences en avant et l’ordre des expériences', async ({

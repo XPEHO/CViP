@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** Consultant page for the commercial team: master CV preview, commercial versions and creation of a version. */
+/** Consultant page for the commercial team: full-screen master CV preview, commercial versions and creation of a version. */
 import { onMounted, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import {
@@ -10,7 +10,7 @@ import {
   previewMasterCv,
 } from '@/api/cv/cv.api'
 import type { CvContent, VersionSummary } from '@/api/cv/cv.api'
-import CvPreview from '@/components/CvPreview.vue'
+import CvPreviewButton from '@/components/CvPreviewButton.vue'
 import { useActionStatus } from '@/composables/useActionStatus'
 import { RouteName } from '@/router/route-name'
 import { useSessionStore } from '@/stores/session'
@@ -23,7 +23,6 @@ const { status, attempt } = useActionStatus()
 
 const master = ref<CvContent | null>(null)
 const versions = ref<VersionSummary[]>([])
-const preview = ref<string | null>(null)
 const name = ref('')
 
 /** Loads the master CV and the versions, together. */
@@ -43,11 +42,13 @@ async function create(): Promise<void> {
   })
 }
 
-/** Shows the rendering of the master CV. */
-async function showMaster(): Promise<void> {
+/** Rendering of the master CV, or `null` when it could not be loaded (the status says why). */
+async function loadMaster(): Promise<string | null> {
+  let html: string | null = null
   await attempt(async () => {
-    preview.value = await previewMasterCv(props.id)
+    html = await previewMasterCv(props.id)
   })
+  return html
 }
 
 onMounted(load)
@@ -63,7 +64,7 @@ onMounted(load)
         <h1>{{ master ? `${master.first_name} ${master.last_name}` : 'Versions de CV' }}</h1>
         <p v-if="master?.job_title" class="page-header__subtitle">{{ master.job_title }}</p>
       </div>
-      <button class="btn" type="button" @click="showMaster">Voir le CV maître</button>
+      <CvPreviewButton label="Voir le CV maître" title="CV maître" :load="loadMaster" />
     </header>
     <output v-if="status" :class="`message message--${status.kind}`">{{ status.text }}</output>
 
@@ -103,8 +104,6 @@ onMounted(load)
       />
       <button class="btn btn--primary" type="submit">Créer à partir du CV maître</button>
     </form>
-
-    <CvPreview :html="preview" title="CV maître" />
   </section>
 </template>
 

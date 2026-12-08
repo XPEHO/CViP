@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** "My CV" page of the consultant: master CV form, save, preview of the rendering and to whom the CV was shared. */
+/** "My CV" page of the consultant: master CV form, save, full-screen preview of the saved rendering and to whom the CV was shared. */
 import { onMounted, ref } from 'vue'
 import {
   getMasterCv,
@@ -12,7 +12,7 @@ import type { CvContent, Share, VersionSummary } from '@/api/cv/cv.api'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import ConsultantShares from '@/components/ConsultantShares.vue'
 import CvContentForm from '@/components/CvContentForm.vue'
-import CvPreview from '@/components/CvPreview.vue'
+import CvPreviewButton from '@/components/CvPreviewButton.vue'
 import SkillSummary from '@/components/SkillSummary.vue'
 import TrainingSummary from '@/components/TrainingSummary.vue'
 import { useActionStatus } from '@/composables/useActionStatus'
@@ -29,7 +29,6 @@ const { labels } = useSkillLevels()
 
 const content = ref<CvContent | null>(null)
 const updatedAt = ref<string | null>(null)
-const preview = ref<string | null>(null)
 /** The CV as last loaded or saved, to tell whether the form holds unsaved changes. */
 let savedJson = ''
 const guard = useUnsavedChanges(
@@ -66,7 +65,7 @@ async function load(): Promise<void> {
   if (content.value) await attempt(loadShares)
 }
 
-/** Saves the master CV, then refreshes its preview. */
+/** Saves the master CV. */
 async function save(): Promise<void> {
   if (!content.value) return
   const cv = content.value
@@ -74,15 +73,16 @@ async function save(): Promise<void> {
     const saved = await saveMasterCv(consultantId, cv)
     setSaved(saved.content)
     updatedAt.value = saved.updated_at
-    preview.value = await previewMasterCv(consultantId)
   }, 'CV enregistré.')
 }
 
-/** Shows the rendering of the saved CV. */
-async function showPreview(): Promise<void> {
+/** Rendering of the saved CV, or `null` when it could not be loaded (the status says why). */
+async function loadPreview(): Promise<string | null> {
+  let html: string | null = null
   await attempt(async () => {
-    preview.value = await previewMasterCv(consultantId)
+    html = await previewMasterCv(consultantId)
   })
+  return html
 }
 
 onMounted(load)
@@ -102,7 +102,11 @@ onMounted(load)
         <span v-if="updatedAt" class="badge badge--warning">
           Dernière mise à jour : {{ new Date(updatedAt).toLocaleString('fr-FR') }}
         </span>
-        <button class="btn" type="button" @click="showPreview">Prévisualiser en HTML</button>
+        <CvPreviewButton
+          label="Prévisualiser en HTML"
+          title="Aperçu de mon CV"
+          :load="loadPreview"
+        />
         <button
           class="btn btn--primary"
           type="submit"
@@ -124,7 +128,6 @@ onMounted(load)
         </template>
       </CvContentForm>
     </form>
-    <CvPreview :html="preview" title="Aperçu de mon CV" />
     <ConsultantShares v-if="shared" :versions="shared" />
     <ConfirmDialog
       :open="guard.asking.value"

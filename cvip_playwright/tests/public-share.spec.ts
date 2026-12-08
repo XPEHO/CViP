@@ -86,9 +86,16 @@ test.describe('page publique d’un lien personnel : mot de passe et CV', () => 
     await page.getByLabel('Mot de passe').fill(link.password)
     await page.getByRole('button', { name: 'Afficher le CV' }).click()
 
-    await expect(page.locator('body')).toContainText(link.consultant)
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(link.consultant)
     await expect(page.getByRole('link', { name: /Télécharger le PDF/ })).toBeVisible()
     await expect(page.getByLabel('Mot de passe')).toHaveCount(0)
+    // XPEHO template: official logo, business engineer of the share, confidentiality notice outside the CV.
+    await expect(page.getByRole('img', { name: 'XPEHO' })).toBeVisible()
+    await expect(page.getByRole('main')).toContainText('Ingénieur d’affaires')
+    await expect(page.getByRole('complementary', { name: 'Confidentialité' })).toContainText(
+      'Destinataire : Alex Client.',
+    )
+    await expect(page.getByRole('main').getByRole('complementary')).toHaveCount(0)
   })
 
   test('à l’impression, le CV tient sur une feuille A4 blanche, sans les boutons', async ({
@@ -101,13 +108,16 @@ test.describe('page publique d’un lien personnel : mot de passe et CV', () => 
     await page.getByRole('button', { name: 'Afficher le CV' }).click()
     await expect(page.locator('body')).toContainText(link.consultant)
 
+    const sheet = page.locator('.cv-sheet')
+    // On screen, an A4 sheet: 210 mm ≈ 793.7 CSS px.
+    await expect(sheet).toHaveCSS('max-width', /^793\.\d+px$/)
+
     await page.emulateMedia({ media: 'print' })
     await expect(page.getByRole('link', { name: /Télécharger le PDF/ })).toBeHidden()
     await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(255, 255, 255)')
-    const sheet = page.locator('.rr-page')
+    // On paper, the sheet is the page itself (A4 margins set by @page): no shadow nor width of its own.
     await expect(sheet).toHaveCSS('box-shadow', 'none')
-    // A4 width: 210 mm = 595.28 pt ≈ 793.7 CSS px.
-    await expect(sheet).toHaveCSS('max-width', /^793\.\d+px$/)
+    await expect(sheet).toHaveCSS('max-width', 'none')
 
     // The automatic accessibility check reads the screen rendering.
     await page.emulateMedia({ media: 'screen' })

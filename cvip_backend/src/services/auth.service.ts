@@ -1,7 +1,11 @@
 /** Authentication of the internal users and management of their accounts by HR and administrators. */
 import type { User } from '../entities/User.ts'
 import type { UserRole } from '../entities/roles.ts'
-import type { ConsultantNames, UserRepository } from '../repositories/user.repository.ts'
+import type {
+  AccountContact,
+  ConsultantNames,
+  UserRepository,
+} from '../repositories/user.repository.ts'
 import { attemptPolicy } from './attempts.ts'
 import {
   AdministratorExistsError,
@@ -47,14 +51,14 @@ export interface TemporaryCredentials {
 }
 
 /** Values of an account created by HR or an administrator. */
-export interface AccountRequest {
+export interface AccountRequest extends AccountContact {
   email: string
   roles: UserRole[]
   consultant?: ConsultantNames
 }
 
 /** Changes applied to an existing account; at least one field is set. */
-export interface AccountUpdate {
+export interface AccountUpdate extends AccountContact {
   active?: boolean
   roles?: UserRole[]
   /** Required when the update adds the consultant role to an account without a consultant record. */

@@ -13,10 +13,10 @@ COPY cvip_cucumber/package.json cvip_cucumber/
 COPY cvip_playwright/package.json cvip_playwright/
 RUN npm ci -w cvip_backend -w cvip_cv_render
 
-# CV renderer (vendored reactive-resume code), bundled before the backend that imports it
+# CV renderer, bundled before the backend that imports it
 COPY cvip_cv_render/build.mjs cvip_cv_render/tsconfig.json cvip_cv_render/
 COPY cvip_cv_render/src cvip_cv_render/src
-COPY cvip_cv_render/vendor cvip_cv_render/vendor
+COPY cvip_cv_render/assets cvip_cv_render/assets
 COPY cvip_cv_render/fonts cvip_cv_render/fonts
 RUN npm run build -w cvip_cv_render
 

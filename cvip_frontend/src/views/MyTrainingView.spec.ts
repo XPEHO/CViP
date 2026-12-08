@@ -22,6 +22,7 @@ function cv(): CvContent {
     job_title: '',
     years_of_experience: null,
     summary: '',
+    ai_expertise: '',
     skills: [],
     languages: [],
     education: [{ degree: 'Master fictif', school: 'Université fictive', year: 2014 }],

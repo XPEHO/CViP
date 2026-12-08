@@ -1,9 +1,11 @@
 /** Access to the commercial versions, the shares, their recipients and their views. */
 import { CV_DOCUMENT_FORMAT } from 'cvip_cv_render/document'
+import type { CvContact } from 'cvip_cv_render/document'
 import type { DataSource } from 'typeorm'
 import { IsNull } from 'typeorm'
 import { CvVersion } from '../entities/CvVersion.ts'
 import { ShareAttempt } from '../entities/PasswordAttempt.ts'
+import { User } from '../entities/User.ts'
 import { ShareLink, ShareRecipient, ShareView } from '../entities/Share.ts'
 import { clearAttempts, reserveAttempt } from './attempts.ts'
 import type { AttemptPolicy } from './attempts.ts'
@@ -70,6 +72,8 @@ export interface VersionRepository {
   ) => Promise<boolean>
   recordPasswordSuccess: (recipientId: string, clientAddress: string) => Promise<void>
   recordView: (recipientId: string, downloaded: boolean, userAgent: string | null) => Promise<void>
+  /** Business engineer details of an account (name, e-mail, phone), or `null` if it no longer exists or is disabled. */
+  findContact: (userId: string) => Promise<CvContact | null>
 }
 
 /** The version, refused when it is stored in a format this code does not read (never rendered half-understood). */
@@ -194,6 +198,13 @@ export const createVersionRepository = (dataSource: DataSource): VersionReposito
 
     recordView: async (recipientId, downloaded, userAgent) => {
       await dataSource.getRepository(ShareView).insert({ recipientId, downloaded, userAgent })
+    },
+    findContact: async (userId) => {
+      const user = await dataSource.getRepository(User).findOne({
+        where: { id: userId, active: true },
+        select: { email: true, name: true, phone: true },
+      })
+      return user && { name: user.name, email: user.email, phone: user.phone }
     },
   }
 }

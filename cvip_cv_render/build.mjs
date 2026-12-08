@@ -1,6 +1,6 @@
 /**
- * Builds the renderer: the ESM bundle of the renderer (vendored reactive-resume code and fonts included), the light
- * bundle of the CV document format, and the declarations of the public API.
+ * Builds the renderer: the ESM bundle of the renderer (fonts and logo included), the light bundle of the CV document
+ * format, and the declarations of the public API.
  */
 import { execFileSync } from 'node:child_process'
 import { rmSync } from 'node:fs'
@@ -19,15 +19,14 @@ await build({
   target: 'node26',
   jsx: 'automatic',
   sourcemap: true,
-  // npm packages stay external (some load their WebAssembly from their own folder); the `@reactive-resume/*`
-  // imports resolve to the vendored sources through the tsconfig `paths`.
+  // npm packages stay external: Forme loads its WebAssembly from its own folder.
   packages: 'external',
-  // The fonts are bundled (as base64): rendering a CV never downloads one.
-  loader: { '.json': 'json', '.ttf': 'base64' },
+  // The fonts and the logo are bundled (as base64): rendering a CV never downloads anything.
+  loader: { '.ttf': 'base64', '.png': 'base64' },
   logLevel: 'warning',
 })
 
-// Only the public API gets declarations: its types are CViP's own, so consumers never see reactive-resume types.
+// Declarations of the public API, for the backend's type checks.
 const tsc = createRequire(import.meta.url).resolve('typescript/bin/tsc')
 execFileSync(
   process.execPath,

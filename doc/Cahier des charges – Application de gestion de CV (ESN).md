@@ -40,12 +40,13 @@ L'application s'articule autour de cinq modules ; le principe central est un **C
 1. Rubriques du CV :
    1. Identité et titre (prénom, nom ou initiales, intitulé de poste, années d'expérience, photo optionnelle).
    2. Résumé / accroche.
-   3. Compétences techniques et fonctionnelles, avec niveau (ex. 1 à 5) et années de pratique.
-   4. Langues avec niveau (CECRL A1–C2).
-   5. Formation initiale (diplôme, établissement, année).
-   6. Formations continues et certifications (organisme, date d'obtention, date d'expiration).
-   7. Expériences : missions ESN (alimentées depuis le module Missions) et expériences antérieures saisies librement.
-   8. Secteurs d'activité, centres d'intérêt (option).
+   3. Compétences techniques et fonctionnelles, avec niveau (ex. 1 à 5) et années de pratique ; leur catégorie vient du référentiel et regroupe les compétences sur le CV.
+   4. Expertise IA : usage professionnel de l'IA par le consultant (outils, pratiques, gains obtenus en mission), rubrique propre du CV.
+   5. Langues avec niveau (CECRL A1–C2).
+   6. Formation initiale (diplôme, établissement, année).
+   7. Formations continues et certifications (organisme, date d'obtention, date d'expiration).
+   8. Expériences : missions ESN (alimentées depuis le module Missions) et expériences antérieures saisies librement ; chaque expérience porte son type (mission ESN ou expérience antérieure), présenté dans deux rubriques distinctes du CV.
+   9. Secteurs d'activité, centres d'intérêt (option).
 2. Saisie assistée : référentiel de compétences avec autocomplétion pour éviter les doublons (« React » / « ReactJS »).
 3. Import d'un CV existant (Word / PDF) pour l'amorçage, avec extraction automatique à relire (option, lot 2).
 4. Indicateur de complétude et date de dernière mise à jour ; un CV non mis à jour depuis X mois est signalé comme à mettre à jour dans l'application (pas de relance par e-mail).
@@ -55,7 +56,7 @@ L'application s'articule autour de cinq modules ; le principe central est un **C
 ### 3.2 Versions commerciales du CV
 
 1. Un commercial crée une version à partir du CV maître d'un consultant, éventuellement rattachée à une opportunité ou un client.
-2. Dans une version, il peut : masquer ou réordonner des rubriques et des expériences, réécrire le résumé et le titre, mettre en avant des compétences, anonymiser (initiales à la place du nom, pas de photo).
+2. Dans une version, il peut : masquer ou réordonner des rubriques et des expériences, réécrire le résumé, l'expertise IA et le titre, mettre en avant des compétences, choisir jusqu'à 3 catégories de compétences adaptées à l'appel d'offres (présentées en tuiles chiffrées sous le profil, après l'expérience globale déduite des années d'expérience), anonymiser (initiales à la place du nom, pas de photo).
 3. Choix de la langue (FR / EN) et du modèle de mise en page.
 4. Une version est un instantané : si le CV maître change ensuite, la version n'est pas modifiée automatiquement ; un indicateur signale l'écart et propose de resynchroniser.
 5. Statuts d'une version : brouillon, prête, envoyée, archivée.
@@ -72,6 +73,7 @@ L'application s'articule autour de cinq modules ; le principe central est un **C
 7. Traçabilité : chaque consultation est rattachée au destinataire du lien personnel utilisé (date, téléchargement, appareil). Le commercial suit dans l'application, sur chaque partage, les consultations et les demandes d'accès en attente ; aucune notification ne lui est envoyée par e-mail.
 8. Possibilité de partager plusieurs CV dans un même lien (dossier de candidature pour un appel d'offres) — à confirmer.
 9. Mention de confidentialité sur le rendu partagé.
+10. Encart « Ingénieur d'affaires » sur le CV envoyé à un client : nom, e-mail et téléphone du commercial qui l'a partagé (à défaut, de l'auteur de la version), saisis sur son compte ; jamais sur le CV maître.
 
 ### 3.4 Clients, projets et missions
 

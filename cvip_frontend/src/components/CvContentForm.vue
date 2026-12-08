@@ -1,6 +1,6 @@
 <script setup lang="ts">
-/** Master CV form: title, summary, experiences, languages and sectors (skills, degrees and certifications have their own screens). */
-import { CEFR_LEVELS as CEFR } from '@/api/cv/cv.api'
+/** Master CV form: title, summary, AI expertise, experiences, languages and sectors (skills, degrees and certifications have their own screens). */
+import { CEFR_LEVELS as CEFR, EXPERIENCE_KIND_LABELS } from '@/api/cv/cv.api'
 import type { CvContent } from '@/api/cv/cv.api'
 import { moveItem, splitList } from '@/services/list'
 import { numberOrNull, textOrNull } from '@/utils/form-value'
@@ -51,8 +51,32 @@ function move(index: number, delta: number): void {
     </fieldset>
 
     <fieldset class="card">
+      <legend>Expertise IA</legend>
+      <div class="field">
+        <label for="ai-expertise">Usage professionnel de l'IA</label>
+        <textarea
+          id="ai-expertise"
+          v-model="content.ai_expertise"
+          aria-describedby="ai-expertise-hint markdown-hint"
+        />
+        <span id="ai-expertise-hint" class="hint"
+          >Outils, pratiques et gains obtenus en mission (développement augmenté, revue,
+          tests…).</span
+        >
+      </div>
+    </fieldset>
+
+    <fieldset class="card">
       <legend>Expériences</legend>
       <div v-for="(experience, i) in content.experiences" :key="i" class="experience">
+        <div class="field field--kind">
+          <label :for="`kind-${i}`">Type</label>
+          <select :id="`kind-${i}`" v-model="experience.kind">
+            <option v-for="(label, kind) in EXPERIENCE_KIND_LABELS" :key="kind" :value="kind">
+              {{ label }}
+            </option>
+          </select>
+        </div>
         <div class="row">
           <div class="field">
             <label :for="`company-${i}`">Entreprise ou client</label>
@@ -116,6 +140,7 @@ function move(index: number, delta: number): void {
         class="btn"
         @click="
           content.experiences.push({
+            kind: 'mission',
             company: '',
             title: '',
             start_date: '',
@@ -213,6 +238,10 @@ function move(index: number, delta: number): void {
 
 .field--narrow {
   flex: 0 1 10rem;
+}
+
+.field--kind {
+  max-width: 16rem;
 }
 
 .row {

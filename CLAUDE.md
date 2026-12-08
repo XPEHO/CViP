@@ -18,7 +18,7 @@ Monorepo npm workspaces :
 | ------------------ | ---------------------------------------------------------------- |
 | `cvip_backend/`    | Node 26, Express 5, TypeORM, node-pg-migrate (ESM)               |
 | `cvip_frontend/`   | Vue 3, Vite, Vue Router, Pinia, Vitest                           |
-| `cvip_cv_render/`  | Rendu HTML/PDF des CV (moteur reactive-resume repris, MIT)       |
+| `cvip_cv_render/`  | Rendu HTML/PDF des CV au gabarit XPEHO (Forme pour le PDF)       |
 | `cvip_cucumber/`   | Tests E2E de l'API (Cucumber, Gherkin en français)               |
 | `cvip_playwright/` | Tests E2E de l'interface (Playwright) + accessibilité (axe-core) |
 | `doc/`             | Cahier des charges                                               |
@@ -69,7 +69,7 @@ Les tests backend démarrent leur propre Postgres (Testcontainers) : **Docker do
 
 ## Commentaires (TSDoc)
 
-Le code se reprend sans ouvrir d'autres fichiers ; le commentaire est court, utile, en **anglais**. Valable pour les cinq workspaces (`cvip_backend/`, `cvip_frontend/` et leurs `.vue`, `cvip_cv_render/` hors `vendor/`, `cvip_cucumber/`, `cvip_playwright/`) et les scripts.
+Le code se reprend sans ouvrir d'autres fichiers ; le commentaire est court, utile, en **anglais**. Valable pour les cinq workspaces (`cvip_backend/`, `cvip_frontend/` et leurs `.vue`, `cvip_cv_render/`, `cvip_cucumber/`, `cvip_playwright/`) et les scripts.
 
 - **En-tête de fichier** : une ligne `/** … */` en tête (dans le `<script>` d'un `.vue`, ou commentaire HTML avant `<template>`) qui dit ce que le fichier contient ou fait.
 - **Un élément, une ligne** : chaque fonction (exportée ou non), composable, store, type, énumération et constante exportés, et chaque composant a une ligne `/** … */` qui dit **ce que c'est ou ce que ça renvoie**, pas comment. Pas de `@param` ni `@returns` sauf si le nom et le type ne suffisent pas.

@@ -19,6 +19,13 @@ export class User {
   @Column({ type: 'text' })
   email!: string
 
+  /** Full name, shown as the business engineer on the CVs this user sends. */
+  @Column({ type: 'text', nullable: true })
+  name!: string | null
+
+  @Column({ type: 'text', nullable: true })
+  phone!: string | null
+
   @Column({ name: 'password_hash', type: 'text', select: false })
   passwordHash!: string
 

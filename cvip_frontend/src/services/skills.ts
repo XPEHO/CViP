@@ -15,6 +15,9 @@ export const MAX_SKILL_LEVEL = 5
 /** Most skills a version puts forward, as the server allows: they are named in the line under the title. */
 export const MAX_FEATURED_SKILLS = 5
 
+/** Most skill categories a version puts forward as tiles under the summary, as the server allows. */
+export const MAX_FEATURED_CATEGORIES = 3
+
 /** Draft of a new skill. */
 export const emptySkillDraft = (): SkillDraft => ({ name: '', level: null, years: null })
 

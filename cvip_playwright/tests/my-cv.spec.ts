@@ -18,6 +18,7 @@ test.describe('Mon CV', () => {
     await expect(page.getByText('Dernière mise à jour')).toBeVisible()
     for (const title of [
       'Identité & synthèse',
+      'Expertise IA',
       'Expériences',
       'Langues',
       "Secteurs & centres d'intérêt",
@@ -54,6 +55,32 @@ test.describe('Mon CV', () => {
     expect(saved.content.job_title).toBe('Responsable produit')
   })
 
+  test('saisit l’expertise IA et classe une expérience comme antérieure', async ({ page }) => {
+    const calls = await openAs(
+      page,
+      user('consultant'),
+      {
+        ...ROUTES,
+        'PUT /consultants/c1/cv': ({ body }) => ({
+          json: { content: (body as { content: unknown }).content, updated_at: inDays(0) },
+        }),
+      },
+      '/mon-cv',
+    )
+
+    await page.getByLabel("Usage professionnel de l'IA").fill('Revue de code assistée par IA.')
+    await expect(page.getByLabel('Type')).toHaveValue('mission')
+    await page.getByLabel('Type').selectOption({ label: 'Expérience antérieure' })
+    await page.getByRole('button', { name: 'Enregistrer' }).click()
+
+    await expect(page.getByRole('status')).toHaveText('CV enregistré.')
+    const saved = calls.find((call) => call.method === 'PUT')?.body as {
+      content: { ai_expertise: string; experiences: { kind: string }[] }
+    }
+    expect(saved.content.ai_expertise).toBe('Revue de code assistée par IA.')
+    expect(saved.content.experiences[0]?.kind).toBe('previous')
+  })
+
   test('demande confirmation avant de quitter le CV modifié sans l’enregistrer', async ({
     page,
   }) => {
@@ -86,12 +113,21 @@ test.describe('Mon CV', () => {
     await expect(page.getByRole('dialog')).toHaveCount(0)
   })
 
-  test('prévisualise le rendu HTML du CV', async ({ page }) => {
+  test('prévisualise le CV en grand en un clic, et le referme avec Échap', async ({ page }) => {
     await openAs(page, user('consultant'), ROUTES, '/mon-cv')
+    const preview = page.getByRole('button', { name: 'Prévisualiser en HTML' })
+    const frame = page.locator('iframe[title="Aperçu de mon CV"]')
 
-    await page.getByRole('button', { name: 'Prévisualiser en HTML' }).click()
+    await preview.click()
+    await expect(page.getByRole('dialog', { name: 'Aperçu de mon CV' })).toBeVisible()
+    await expect(frame).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(frame).toHaveCount(0)
+    await expect(preview).toBeFocused()
 
-    await expect(page.locator('iframe[title="Aperçu de mon CV"]')).toBeVisible()
+    // Left open, so that the accessibility check of the fixture covers the dialog too.
+    await preview.click()
+    await expect(page.getByRole('button', { name: 'Fermer l’aperçu' })).toBeVisible()
   })
 
   test('indique que le CV n’a encore été partagé avec personne', async ({ page }) => {

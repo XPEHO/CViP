@@ -79,6 +79,9 @@ export type FieldSpec =
 /** Description of the fields accepted by a JSON body, indexed by field name. */
 export type FieldSpecs = Record<string, FieldSpec>
 
+/** Phone number as typed: digits, spaces, `+`, dots, dashes and brackets. */
+export const PHONE_RE = /^\+?[\d\s().-]{6,30}$/
+
 /** Required, normalized single-line name. */
 export const parseName = (value: unknown, key: string): string => {
   if (typeof value !== 'string' || normalizeName(value) === '') {
@@ -88,7 +91,7 @@ export const parseName = (value: unknown, key: string): string => {
 }
 
 /** Normalized free text, or `null` when empty. */
-const parseText = (value: unknown, key: string): string | null => {
+export const parseText = (value: unknown, key: string): string | null => {
   if (value === null) return null
   if (typeof value !== 'string') throw validationError(`${key} doit être une chaîne`)
   return normalizeName(value) || null
@@ -109,11 +112,15 @@ const parseRank = (value: unknown, key: string): number => {
 }
 
 /** Value belonging to the list `values`. */
-const parseEnum = (value: unknown, key: string, values: readonly string[]): string => {
-  if (typeof value !== 'string' || !values.includes(value)) {
+export const parseEnum = <T extends string>(
+  value: unknown,
+  key: string,
+  values: readonly T[],
+): T => {
+  if (typeof value !== 'string' || !(values as readonly string[]).includes(value)) {
     throw validationError(`${key} doit valoir ${values.join(' ou ')}`)
   }
-  return value
+  return value as T
 }
 
 /** Validates a value against the description of its field. */

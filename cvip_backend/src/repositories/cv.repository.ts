@@ -140,10 +140,20 @@ export const createCvRepository = (dataSource: DataSource): CvRepository => ({
           .getRepository(CvSkillRow)
           .createQueryBuilder('cs')
           .innerJoin(Skill, 's', 's.id = cs.skill_id')
-          .select(['s.name AS name', 'cs.level_id AS level_id', 'cs.years AS years'])
+          .select([
+            's.name AS name',
+            's.category AS category',
+            'cs.level_id AS level_id',
+            'cs.years AS years',
+          ])
           .where('cs.cv_id = :cvId', { cvId: cv.id })
           .orderBy('cs.position')
-          .getRawMany<{ name: string; level_id: string | null; years: number | null }>(),
+          .getRawMany<{
+            name: string
+            category: string | null
+            level_id: string | null
+            years: number | null
+          }>(),
         dataSource.getRepository(SkillLevel).find(),
         dataSource.getRepository(CvLanguageRow).find(byCv),
         dataSource
@@ -168,8 +178,10 @@ export const createCvRepository = (dataSource: DataSource): CvRepository => ({
         yearsOfExperience: cv.yearsOfExperience,
         photoUrl: null,
         summary: cv.summaryFr ?? '',
+        aiExpertise: cv.aiExpertiseFr ?? '',
         skills: skills.map((s) => ({
           name: s.name,
+          category: s.category,
           level: s.level_id ? (levelRanks.get(s.level_id) ?? null) : null,
           years: s.years,
         })),
@@ -182,6 +194,7 @@ export const createCvRepository = (dataSource: DataSource): CvRepository => ({
           expiresOn: c.expiresOn,
         })),
         experiences: experiences.map((e) => ({
+          kind: e.kind,
           company: e.company,
           title: e.titleFr,
           startDate: e.startDate,
@@ -214,19 +227,20 @@ export const createCvRepository = (dataSource: DataSource): CvRepository => ({
           jobTitleFr: content.jobTitle || null,
           yearsOfExperience: content.yearsOfExperience,
           summaryFr: content.summary || null,
+          aiExpertiseFr: content.aiExpertise || null,
           interestsFr: content.interests || null,
         },
       )
-      for (const entity of [
-        CvSkillRow,
-        CvLanguageRow,
-        CvSectorRow,
-        CvEducationRow,
-        CvCertificationRow,
-        CvExperienceRow,
-      ]) {
-        await manager.delete(entity, { cvId })
-      }
+      await Promise.all(
+        [
+          CvSkillRow,
+          CvLanguageRow,
+          CvSectorRow,
+          CvEducationRow,
+          CvCertificationRow,
+          CvExperienceRow,
+        ].map((entity) => manager.delete(entity, { cvId })),
+      )
       /** Inserts the rows of a section; TypeORM refuses an empty insert. */
       const insertAll = async <E extends object>(entity: new () => E, rows: object[]) => {
         if (rows.length > 0) await manager.insert(entity, rows as never)
@@ -285,6 +299,7 @@ export const createCvRepository = (dataSource: DataSource): CvRepository => ({
         row: {
           id: randomUUID(),
           cvId,
+          kind: experience.kind,
           company: experience.company,
           titleFr: experience.title,
           startDate: experience.startDate,

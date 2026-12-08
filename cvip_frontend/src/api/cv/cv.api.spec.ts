@@ -101,7 +101,8 @@ describe('cv.api', () => {
 
   it('donne un libellé à chaque statut, section et niveau', () => {
     expect(Object.keys(api.STATUS_LABELS)).toEqual(['draft', 'ready', 'sent', 'archived'])
-    expect(Object.keys(api.SECTION_LABELS)).toHaveLength(8)
+    expect(Object.keys(api.SECTION_LABELS)).toHaveLength(9)
+    expect(Object.keys(api.EXPERIENCE_KIND_LABELS)).toEqual(['mission', 'previous'])
     expect(api.CEFR_LEVELS).toEqual(['A1', 'A2', 'B1', 'B2', 'C1', 'C2'])
   })
 })

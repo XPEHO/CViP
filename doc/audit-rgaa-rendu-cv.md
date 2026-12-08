@@ -1,6 +1,6 @@
 # Audit RGAA du rendu des CV
 
-Décembre 2026. Objet : la page HTML d'un CV (page publique d'un lien personnel et aperçu interne), produite par `cvip_cv_render`. Référentiel : RGAA 4.1 / WCAG 2.1 AA, exigé par le cahier des charges (§5, « Rendu partagé conforme RGAA / WCAG 2.1 AA pour la lecture »).
+Décembre 2026, mis à jour avec le gabarit à la charte XPEHO (CVIP-102). Objet : la page HTML d'un CV (page publique d'un lien personnel et aperçu interne), produite par `cvip_cv_render`. Référentiel : RGAA 4.1 / WCAG 2.1 AA, exigé par le cahier des charges (§5, « Rendu partagé conforme RGAA / WCAG 2.1 AA pour la lecture »).
 
 axe-core contrôle déjà la page publique en fin de test Playwright (`cvip_playwright/tests/public-share.spec.ts`) et ne signale rien. Ce document consigne ce qu'axe ne voit pas : structure, ordre de lecture, contrastes réels, impression.
 
@@ -12,55 +12,70 @@ axe-core contrôle déjà la page publique en fin de test Playwright (`cvip_play
 
 ## 2. Ce qui est conforme
 
-| Critère                                | Constat                                                                                                                  |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| 8.3 / 8.5 / 8.6 Langue et titre        | `<html lang="fr-FR">` ; titre `CV XPEHO`, identique pour tous les CV pour ne pas nommer une personne anonymisée.          |
-| 9.1 Un seul titre de niveau 1          | `h1` = nom (ou initiales), puis un `h2` par rubrique ; aucune rubrique vide n'a de titre.                                 |
-| 12.6 Repère principal                  | Le CV est dans `<main>`.                                                                                                 |
-| 10.11 Reflow à 320 px                  | Aucun défilement horizontal à 320 px ni au zoom 200 %.                                                                   |
-| 10.12 Espacement du texte              | Aucun texte coupé avec l'interligne 1,5 et les espacements de lettres et de mots augmentés.                              |
-| 3.2 Contrastes du CV                   | Titres `#1f4fb5` sur blanc : 7,4:1 ; texte noir sur blanc : 21:1. La feuille reste blanche en thème sombre.             |
-| 1.2 Images décoratives                 | Photo `alt=""` (le nom est à côté), icônes SVG `aria-hidden="true"`.                                                    |
-| 10.7 Focus visible                     | Le seul élément focalisable (« Télécharger le PDF ») a un contour de 2 px, contraste 5,3:1 sur le fond clair.            |
+| Critère                                 | Constat                                                                                                                                         |
+| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| 8.3 / 8.5 / 8.6 Langue et titre         | `<html lang="fr-FR">` ; titre `CV XPEHO`, identique pour tous les CV pour ne pas nommer une personne anonymisée. Le PDF est balisé, en `fr-FR`. |
+| 9.1 Structure des titres                | `h1` = nom (ou initiales), un `h2` par rubrique, un `h3` par entrée (expérience, carte de formation) ; aucune rubrique vide n'a de titre.       |
+| 9.3 Listes                              | Puces du Markdown, compétences, environnement, tuiles, formations : `ul` / `li`.                                                                |
+| 10.3 Ordre de lecture                   | Une seule colonne : l'ordre du DOM est celui de la lecture, à toutes les largeurs.                                                              |
+| 12.6 Repères                            | Bandeau (`header`, lien « Télécharger le PDF »), mention de confidentialité dans son propre repère (`aside` nommé, `role="note"`), CV dans `main` ; chaque rubrique est une `section` nommée par son titre. |
+| 10.4 Agrandissement du texte            | Tailles en `rem` à l'écran (`calc(n*var(--pt))`, `--pt` = `1rem/12`) : le texte suit la taille de police choisie par l'utilisateur.            |
+| 10.6 Liens                              | Liens du contenu soulignés (e-mail de l'ingénieur d'affaires) ; le lien de téléchargement a l'aspect d'un bouton bordé.                         |
+| 10.11 Reflow à 320 px                   | Une colonne, tuiles sur deux colonnes sous 640 px.                                                                                              |
+| 3.1 Information non portée par la couleur | Niveau d'une compétence écrit en texte (« Niveau 4/5 · 6 ans »).                                                                              |
+| 3.2 Contrastes (hors vert de la charte, voir §5) | Texte `#334155` sur blanc 10,4:1 ; titres `#0f172a` 17,9:1 ; texte secondaire `#475569` 7,6:1 ; légendes `#64748b` sur les cartes 4,5:1 ; badges de diplôme `#166534` sur `#f0fdf4` 6,8:1 et de langue `#1e40af` 8,3:1 ; mention en thème sombre `#e2e8f0` sur `#0f172a` 14,5:1. Les verts des filets et barres (`#9ec93b`, `#b5db52`) ne servent qu'au décor. Un test vérifie ces contrastes. |
+| 1.1 / 1.2 Images                        | Logo `alt="XPEHO"` ; photo `alt=""` (le nom est à côté).                                                                                        |
+| 10.7 Focus visible                      | Contour de 2 px sur les liens.                                                                                                                  |
+| (contenu) Échappement                   | Tout texte saisi est échappé, Markdown compris (« C<T> » reste « C<T> »).                                                                       |
 
-## 3. Écarts corrigés
+Chaque point a son test dans `cvip_cv_render/test/render.test.mjs` ; axe contrôle en plus la page publique (`cvip_playwright/tests/public-share.spec.ts`).
 
-| Écart                                                                                         | Critère  | Correction (`cvip_cv_render/src/`)                                                         |
-| --------------------------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------ |
-| Niveau d'une compétence donné par des pastilles seulement, sans texte.                         | 1.x, 3.1 | `to-resume-data.ts` : « Niveau 4/5 · 6 ans » sous la compétence ; les pastilles restent.    |
-| Mention de confidentialité illisible en thème sombre (`#3a3f47` sur `#100f0c`, 1,8:1).         | 3.2      | `index.ts` : couleur `#d6d3cc` en thème sombre (12,8:1).                                   |
-| Compétences de l'environnement d'une expérience non échappées : « C<T> » s'affichait « C ». | (contenu)| `to-resume-data.ts` : échappement avant insertion dans le HTML.                            |
+## 3. Écarts du moteur précédent, corrigés
 
-Chaque correction a son test dans `cvip_cv_render/test/render.test.mjs`.
+Le gabarit du CV (`cvip_cv_render/src/html.ts` et `pdf.tsx`) corrige les écarts relevés sur le moteur précédent :
 
-## 4. Écarts restants
+| #   | Écart relevé                                                                                     | Critère   | Correction                                   |
+| --- | ------------------------------------------------------------------------------------------------ | --------- | -------------------------------------------- |
+| 1   | Aucune liste (`div` avec « • »).                                                                 | 9.3       | `ul` / `li` partout.                         |
+| 2   | Colonne latérale avant la colonne principale dans le DOM, ordre inversé sous 640 px.             | 10.3      | Une seule colonne, ordre de lecture.         |
+| 3   | Intitulés d'entrée sans titre.                                                                   | 9.1       | `h3` par entrée.                             |
+| 4   | Dates en texte simple.                                                                           | —         | `<time datetime>`.                           |
+| 5   | Lien de téléchargement hors repère, rubriques sans nom accessible.                               | 12.6      | Lien dans le `header`, `section` nommées.     |
+| 6   | Liens sans soulignement.                                                                         | 10.6      | Soulignés par défaut.                        |
+| 7   | Tailles en `pt` et `px`.                                                                         | 10.4      | `rem` à l'écran (`pt` à l'impression seulement). |
+| 8   | Mention de confidentialité dans `main`, avant le `h1`.                                           | 9.1, 12.6 | Repère `aside` distinct, avant `main`.       |
 
-Tous viennent du moteur repris (`vendor/reactive-resume/`), voué à disparaître : ils sont reportés dans CVIP-118 (remplacement du moteur), la mise en forme cible dans CVIP-102 (charte XPEHO).
+## 4. Impression (A4)
 
-| #   | Écart                                                                                                                                  | Critère   | Gravité | Piste                                                         |
-| --- | -------------------------------------------------------------------------------------------------------------------------------------- | --------- | ------- | ------------------------------------------------------------- |
-| 1   | Aucune liste : les puces du Markdown et les listes de compétences sont des `div` avec un caractère « • ».                              | 9.3       | Moyenne | `ul`/`li` dans le nouveau gabarit.                            |
-| 2   | Ordre du DOM : colonne latérale (compétences, langues…) avant la colonne principale ; sous 640 px, le CSS inverse l'ordre visuel.      | 10.3      | Moyenne | Un seul ordre, celui de la lecture, dans le DOM.              |
-| 3   | Intitulés d'expérience, de formation et de certification qui ne sont pas des titres (pas de `h3`).                                     | 9.1       | Moyenne | `h3` par entrée.                                              |
-| 4   | Dates en texte simple (pas de `<time>`).                                                                                               | —         | Faible  | `<time datetime>` (bonne pratique, pas un critère bloquant). |
-| 5   | Le lien « Télécharger le PDF » est hors de tout repère ; les rubriques (`section`) n'ont pas de nom accessible.                          | 12.6      | Faible  | Lien dans `main` ou un repère nommé.                          |
-| 6   | Liens du CV sans soulignement (`.rr a{text-decoration:none}`). Aucun lien de contenu aujourd'hui, mais un futur lien serait invisible. | 10.6      | Faible  | Soulignement par défaut.                                      |
-| 7   | Tailles en `pt` et `px` : le texte suit le zoom, pas la taille de police choisie par l'utilisateur.                                    | 10.4      | Faible  | Tailles en `rem` hors PDF.                                    |
-| 8   | La mention de confidentialité est dans `main`, avant le `h1`.                                                                          | 9.1, 12.6 | Faible  | La placer dans un repère distinct (`role="note"` conservé).   |
+Contrôle : test Playwright `à l’impression, le CV tient sur une feuille A4 blanche, sans les boutons` (`public-share.spec.ts`) et test du rendu (`à l’impression : A4, bandeau masqué, couleurs gardées, cartes non coupées`).
 
-## 5. Impression (A4)
+- `@page { size: A4; margin: 45pt 51pt 34.5pt }`, les marges du PDF : format et marges ne dépendent plus du navigateur ;
+- pas de hauteur minimale de feuille : un CV court avec la mention de confidentialité tient sur une page ;
+- `print-color-adjust: exact` : cartes, tuiles et filets gardent leurs couleurs sans l'option « graphiques d'arrière-plan » ;
+- `break-inside: avoid` sur les cartes et les tuiles, `break-after: avoid` sur les titres : une expérience n'est pas coupée entre deux pages ;
+- bandeau masqué, fond blanc, ombre retirée.
 
-Contrôle : test Playwright `à l’impression, le CV tient sur une feuille A4 blanche, sans les boutons` (`public-share.spec.ts`) et mesures dans Chromium.
+Le PDF, produit par Forme et non par le navigateur, porte en plus le pied de page « Page n / N ».
 
-Conforme : fond blanc, ombre de la feuille retirée, boutons masqués, largeur de la feuille A4 (210 mm).
+## 5. Écart connu : le vert des textes de la charte
 
-Écarts, reportés dans CVIP-118 (aucun correctif dans `vendor/`) :
+Le vert des textes du « Dossier de compétences » XPEHO (`#82ad24`) est repris à l'identique, à la demande, pour l'intitulé de poste, le nom des clients, les tuiles et les titres de cartes. Son contraste sur blanc est de 2,6:1, sous les 4,5:1 du critère 3.2 (et sous les 3:1 du grand texte). Ces textes sont en gras, mais l'écart reste réel pour un lecteur malvoyant. Correction possible sans changer la teinte : `#5e7d1a` (4,75:1, `brandText` de `cvip_cv_render/src/theme.ts`), à décider avec la charte.
 
-- aucune règle `@page` : format et marges dépendent du navigateur ;
-- la feuille a une hauteur minimale A4 : un CV court s'imprime sur 1 page sans la mention de confidentialité et sur **2 pages avec elle** (cas de la page publique) ;
-- `print-color-adjust` vaut `economy` : sans l'option « graphiques d'arrière-plan », les pastilles de niveau disparaissent (le texte « Niveau n/5 » reste) ;
-- aucune règle de saut de page (`break-inside`) : une expérience peut être coupée entre deux pages.
+## 6. Aperçu dans l'application
 
-## 6. Modèle cible
+Le même HTML s'affiche dans l'interface interne : dans l'éditeur de version (cadre intégré, `CvPreview`) et en plein écran (`CvPreviewButton` : « Prévisualiser en HTML » sur « Mon CV » et la version, « Voir le CV maître » sur la fiche d'un consultant).
 
-La mise en forme attendue (en-tête avec accroche et encart de l'ingénieur d'affaires, tuiles, compétences par catégorie, cartes d'expérience, pied de page paginé) est décrite dans CVIP-102. Le nouveau gabarit devra repasser ce contrôle.
+| Critère                         | Constat                                                                                                                                                  |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2.1 / 2.2 Cadres                | Chaque `iframe` a un titre (« Aperçu de la version », « Aperçu de mon CV », « CV maître ») ; `sandbox` sans script, le CV n'agit pas sur l'application. |
+| 10.7 Focus visible              | Un cadre dont le document a le focus ne déclenche pas `:focus` dans Chromium : la page lui ajoute un contour de 3 px quand le focus y entre.             |
+| 7.1 / 12.8 Fenêtre plein écran  | `<dialog>` natif ouvert par `showModal()`, nommé par son titre : le reste de la page est inerte, le focus ne peut pas en sortir.                          |
+| 7.3 / 12.9 Fermeture au clavier | Échap ou le bouton « Fermer l'aperçu » referment la fenêtre ; le focus revient au bouton qui l'a ouverte (rendu explicitement, pour WebKit).            |
+| 3.2 Contrastes                  | Fond voilé `--color-backdrop` derrière la fenêtre ; textes et boutons reprennent les couleurs de l'interface.                                           |
+
+axe contrôle la fenêtre ouverte : les tests Playwright `my-cv.spec.ts`, `version.spec.ts` et `consultant-versions.spec.ts` la laissent ouverte en fin de test, et le contrôle automatique de la fixture la couvre.
+
+## 7. Reste à faire
+
+- Contrôle manuel au lecteur d'écran (NVDA, VoiceOver) et au clavier sur WebKit, avec le contrôle transverse de l'interface.
+- Le PDF n'est pas audité au-delà de son balisage (`/StructTreeRoot`) et de sa langue : un contrôle PAC 2024 reste à faire.
