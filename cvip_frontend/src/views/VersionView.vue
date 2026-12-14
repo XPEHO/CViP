@@ -1,6 +1,6 @@
 <script setup lang="ts">
-/** Commercial version editor: title, summary and AI expertise rewritten, sections and entries shown or hidden, order, skill categories put forward, anonymization, preview and sharing. */
-import { computed, onMounted, ref } from 'vue'
+/** Commercial version editor: title, summary and AI expertise rewritten, sections and entries shown or hidden, order, skill categories put forward, anonymization, resynchronization with the master CV, preview and sharing. */
+import { computed, nextTick, onMounted, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import {
   EXPERIENCE_KIND_LABELS,
@@ -10,6 +10,7 @@ import {
   getVersion,
   listShares,
   previewVersion,
+  resyncVersion,
   revokeRecipient,
   revokeShare,
   updateVersion,
@@ -23,6 +24,7 @@ import type {
   Share,
   VersionStatus,
 } from '@/api/cv/cv.api'
+import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import CvPreview from '@/components/CvPreview.vue'
 import CvPreviewButton from '@/components/CvPreviewButton.vue'
 import SectionOrder from '@/components/SectionOrder.vue'
@@ -43,6 +45,8 @@ const version = ref<CvVersion | null>(null)
 const preview = ref<string | null>(null)
 const shares = ref<Share[]>([])
 const issued = ref<IssuedLink[]>([])
+const resyncAsked = ref(false)
+const resyncTexts = ref(false)
 
 const STATUSES = Object.keys(STATUS_LABELS) as VersionStatus[]
 
@@ -55,6 +59,7 @@ async function load(): Promise<void> {
       listShares(props.id),
     ])
     version.value = loaded
+    savedStatus.value = loaded.status
     preview.value = html
     shares.value = list
   })
@@ -118,8 +123,49 @@ async function save(): Promise<void> {
   const { name, status: versionStatus, content, layout } = version.value
   await attempt(async () => {
     version.value = await updateVersion(props.id, { name, status: versionStatus, content, layout })
+    savedStatus.value = version.value.status
     preview.value = await previewVersion(props.id)
   }, 'Version enregistrée.')
+}
+
+/** Status as saved, not as being edited: a sent or archived version keeps what the client received. */
+const savedStatus = ref<VersionStatus | null>(null)
+/** Whether the version was sent or archived: a duplicate takes the changes instead. */
+const locked = computed(() => savedStatus.value === 'sent' || savedStatus.value === 'archived')
+
+/** Closes the confirmation, the focus back on the button that opened it. */
+async function closeResync(): Promise<void> {
+  resyncAsked.value = false
+  // Once closed: closing gives the focus back to what had it before, the page itself in WebKit, which does
+  // not focus a clicked button.
+  await nextTick()
+  document.getElementById('resync-open')?.focus()
+}
+
+/** Asks to confirm a resynchronization, its texts option unchecked. */
+function askResync(): void {
+  resyncTexts.value = false
+  resyncAsked.value = true
+}
+
+/** Brings the version up to date with the master CV, then names the tiles it lost. */
+async function resync(): Promise<void> {
+  await closeResync()
+  let removed: string[] = []
+  const done = await attempt(async () => {
+    const { removed_featured_categories: lost, ...resynced } = await resyncVersion(props.id, {
+      include_texts: resyncTexts.value,
+    })
+    removed = lost
+    version.value = resynced
+    savedStatus.value = resynced.status
+    preview.value = await previewVersion(props.id)
+  })
+  if (!done) return
+  const tiles = removed.length
+    ? ` ${removed.length > 1 ? 'Catégories retirées' : 'Catégorie retirée'} des tuiles : ${removed.join(', ')}.`
+    : ''
+  status.value = { kind: 'success', text: `Version resynchronisée avec le CV maître.${tiles}` }
 }
 
 /** Downloads the PDF of the version. */
@@ -149,6 +195,7 @@ async function share(values: NewShare): Promise<void> {
     issued.value = (await createShare(props.id, values)).recipients
     shares.value = await listShares(props.id)
     if (version.value) version.value.status = 'sent'
+    savedStatus.value = 'sent'
   })
 }
 
@@ -181,6 +228,16 @@ onMounted(load)
       </div>
       <div class="actions">
         <button v-if="canEdit" class="btn" type="button" @click="duplicate">Dupliquer</button>
+        <button
+          v-if="canEdit && !locked"
+          id="resync-open"
+          class="btn"
+          type="button"
+          :disabled="pending"
+          @click="askResync"
+        >
+          Resynchroniser
+        </button>
         <CvPreviewButton
           label="Prévisualiser en HTML"
           title="Aperçu de la version en grand"
@@ -201,7 +258,39 @@ onMounted(load)
     <output v-if="status" :class="`message message--${status.kind}`">{{ status.text }}</output>
     <p v-if="version.outdated" class="alert">
       <strong>Le CV maître a changé</strong> depuis cette version (elle reste figée).
+      <template v-if="canEdit && locked"
+        >Elle a été envoyée : dupliquez-la pour envoyer une version à jour, le client garde celle
+        qu’il a reçue.</template
+      >
+      <template v-else-if="canEdit"
+        >« Resynchroniser » reprend ses changements en gardant vos choix.</template
+      >
     </p>
+    <ConfirmDialog
+      :open="resyncAsked"
+      title="Resynchroniser avec le CV maître ?"
+      confirm-label="Resynchroniser"
+      cancel-label="Annuler"
+      @confirm="resync"
+      @cancel="closeResync"
+    >
+      <p>
+        La version reprend le CV maître actuel : identité, compétences et leurs catégories,
+        expériences, formations, certifications, langues, secteurs et centres d’intérêt.
+      </p>
+      <p>
+        Elle garde vos choix : titre, synthèse et expertise IA réécrits, rubriques, expériences
+        masquées et leur ordre, compétences mises en avant, catégories encore portées par une
+        compétence affichée, anonymisation.
+      </p>
+      <p class="check resync-option">
+        <input id="resync-texts" v-model="resyncTexts" type="checkbox" />
+        <label for="resync-texts"
+          >Reprendre aussi le titre, la synthèse et l’expertise IA du CV maître</label
+        >
+      </p>
+      <p>Les modifications non enregistrées de cette page seront perdues.</p>
+    </ConfirmDialog>
 
     <form id="version-form" class="editor" @submit.prevent="save">
       <fieldset class="card" :disabled="!canEdit">
@@ -310,7 +399,8 @@ onMounted(load)
         </p>
         <p v-else id="categories-empty" class="hint">
           Aucune compétence affichée n'a de catégorie. Les catégories viennent du référentiel de
-          compétences, tenu par les RH ; elles sont copiées dans la version à sa création.
+          compétences, tenu par les RH ; elles sont copiées dans la version à sa création et à
+          chaque resynchronisation avec le CV maître.
         </p>
         <ul v-if="categories.length" class="categories" aria-labelledby="categories-label">
           <li v-for="(category, i) in categories" :key="category" class="check">
@@ -396,6 +486,12 @@ onMounted(load)
   margin: 0 0 1rem;
   padding: 0;
   list-style: none;
+}
+
+// A long option label stays beside its box instead of wrapping under it.
+.resync-option label {
+  flex: 1 1 0;
+  min-width: 0;
 }
 
 // Label stretched so the move buttons line up from one experience to the next.

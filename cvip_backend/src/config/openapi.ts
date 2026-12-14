@@ -507,7 +507,11 @@ const schemas: Json = {
       name: { type: 'string' },
       status: { type: 'string', enum: [...CV_VERSION_STATUSES] },
       source_updated_at: date,
-      outdated: { type: 'boolean', description: 'Le CV maître a changé depuis l’instantané' },
+      outdated: {
+        type: 'boolean',
+        description:
+          'Le CV maître a changé depuis l’instantané, ou le référentiel a renommé, fusionné ou recatégorisé une de ses compétences',
+      },
       created_at: date,
       updated_at: date,
     },
@@ -519,6 +523,31 @@ const schemas: Json = {
     ],
   },
   VersionCreate: { type: 'object', required: ['name'], properties: { name: { type: 'string' } } },
+  ResyncRequest: {
+    type: 'object',
+    properties: {
+      include_texts: {
+        type: 'boolean',
+        default: false,
+        description: 'Reprend aussi le titre, la synthèse et l’expertise IA du CV maître',
+      },
+    },
+  },
+  ResyncedVersion: {
+    allOf: [
+      ref('Version'),
+      {
+        type: 'object',
+        properties: {
+          removed_featured_categories: {
+            ...array({ type: 'string' }),
+            description:
+              'Catégories retirées des tuiles : plus aucune compétence affichée ne les porte',
+          },
+        },
+      },
+    ],
+  },
   VersionUpdate: {
     type: 'object',
     properties: {
@@ -852,6 +881,22 @@ const domainPaths: Json = {
       responses: {
         201: { description: 'Copie', ...json(ref('Version')) },
         404: missing('VERSION_NOT_FOUND'),
+      },
+    }),
+  },
+  '/versions/{id}/resync': {
+    post: withAccess('writeVersions', {
+      tags: ['Versions'],
+      summary: 'Resynchronise la version avec le CV maître',
+      description:
+        'Reprend le contenu du CV maître (identité, compétences et catégories, expériences, formations, certifications, langues, secteurs, centres d’intérêt) et garde les choix de la version : textes réécrits (sauf `include_texts`), rubriques, masquage et ordre des expériences, compétences mises en avant, catégories encore portées par une compétence affichée, anonymisation. Le CV maître n’est pas modifié. Une version envoyée ou archivée est refusée (`VERSION_LOCKED`) : on la duplique.',
+      parameters: [idParam],
+      requestBody: { required: false, ...json(ref('ResyncRequest')) },
+      responses: {
+        200: { description: 'Version resynchronisée', ...json(ref('ResyncedVersion')) },
+        400: validation,
+        404: missing('VERSION_NOT_FOUND'),
+        409: conflict(['VERSION_LOCKED']),
       },
     }),
   },

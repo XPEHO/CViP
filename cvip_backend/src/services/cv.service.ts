@@ -6,8 +6,8 @@ import type { ConsultantSummary, CvRepository } from '../repositories/cv.reposit
 import type {
   RecipientAccess,
   ShareWithRecipients,
+  VersionListItem,
   VersionRepository,
-  VersionSummary,
 } from '../repositories/version.repository.ts'
 import { attemptPolicy } from './attempts.ts'
 import { ForbiddenError } from './auth.errors.ts'
@@ -18,9 +18,11 @@ import {
   ShareNotFoundError,
   ShareRecipientNotFoundError,
   UnknownSectorError,
+  VersionLockedError,
   VersionNotFoundError,
 } from './cv.errors.ts'
 import { can } from './permissions.ts'
+import { isOutdated, resyncVersion } from './version-resync.ts'
 
 /** Rendering of the CVs (HTML page, PDF and password page) and layout given to a new version. */
 export interface CvRendering {
@@ -80,18 +82,25 @@ export interface CvService {
     content: CvContent,
   ) => Promise<{ content: CvContent; updatedAt: Date }>
   renderMasterCv: (user: AuthUser, consultantId: string) => Promise<string>
+  /** Versions of a consultant, each with whether it is outdated. */
   listVersions: (
     user: AuthUser,
     consultantId: string,
-  ) => Promise<{ versions: VersionSummary[]; masterUpdatedAt: Date }>
+  ) => Promise<(VersionListItem & { outdated: boolean })[]>
   createVersion: (user: AuthUser, consultantId: string, name: string) => Promise<CvVersion>
-  getVersion: (user: AuthUser, id: string) => Promise<{ version: CvVersion; masterUpdatedAt: Date }>
+  getVersion: (user: AuthUser, id: string) => Promise<{ version: CvVersion; outdated: boolean }>
   updateVersion: (
     user: AuthUser,
     id: string,
     values: { name?: string; status?: CvVersionStatus; content?: CvContent; layout?: CvLayout },
   ) => Promise<CvVersion>
   duplicateVersion: (user: AuthUser, id: string) => Promise<CvVersion>
+  /** Brings a version up to date with the master CV, keeping its choices; also names the categories no longer put forward. */
+  resyncVersion: (
+    user: AuthUser,
+    id: string,
+    options: { includeTexts?: boolean },
+  ) => Promise<{ version: CvVersion; outdated: boolean; removedCategories: string[] }>
   renderVersion: (user: AuthUser, id: string) => Promise<string>
   versionPdf: (user: AuthUser, id: string) => Promise<{ pdf: Uint8Array; version: CvVersion }>
   createShare: (
@@ -148,12 +157,6 @@ export const createCvService = (
     const cv = await cvs.load(consultantId)
     if (!cv) throw new ConsultantNotFoundError()
     return cv
-  }
-  /** Date of the last change of a master CV, or `ConsultantNotFoundError`. */
-  const masterUpdatedAt = async (consultantId: string) => {
-    const updatedAt = await cvs.findUpdatedAt(consultantId)
-    if (!updatedAt) throw new ConsultantNotFoundError()
-    return updatedAt
   }
   /** Version readable by the user. */
   const loadVersion = async (user: AuthUser, id: string) => {
@@ -224,11 +227,11 @@ export const createCvService = (
 
     listVersions: async (user, consultantId) => {
       assertCanRead(user, consultantId)
-      const [updatedAt, list] = await Promise.all([
-        masterUpdatedAt(consultantId),
+      const [master, list] = await Promise.all([
+        loadCv(consultantId),
         versions.listByConsultant(consultantId),
       ])
-      return { versions: list, masterUpdatedAt: updatedAt }
+      return list.map((version) => ({ ...version, outdated: isOutdated(master, version) }))
     },
 
     createVersion: async (user, consultantId, name) => {
@@ -246,7 +249,11 @@ export const createCvService = (
 
     getVersion: async (user, id) => {
       const version = await loadVersion(user, id)
-      return { version, masterUpdatedAt: await masterUpdatedAt(version.consultantId) }
+      const master = await loadCv(version.consultantId)
+      return {
+        version,
+        outdated: isOutdated(master, { ...version, skills: version.content.skills }),
+      }
     },
 
     updateVersion: async (user, id, values) => {
@@ -279,6 +286,23 @@ export const createCvService = (
         sourceUpdatedAt: version.sourceUpdatedAt,
         createdBy: user.id,
       })
+    },
+
+    resyncVersion: async (user, id, options) => {
+      assertCan(user, 'writeVersions')
+      const stored = await loadVersion(user, id)
+      // Its links show the version live: once sent, the client keeps what was sent and a duplicate takes the changes.
+      if (stored.status === 'sent' || stored.status === 'archived') throw new VersionLockedError()
+      const master = await loadCv(stored.consultantId)
+      const { content, layout, removedCategories } = resyncVersion(master.content, stored, options)
+      const version = await versions.update(id, {
+        content,
+        layout,
+        sourceUpdatedAt: master.updatedAt,
+      })
+      if (!version) throw new VersionNotFoundError()
+      const outdated = isOutdated(master, { ...version, skills: version.content.skills })
+      return { version, outdated, removedCategories }
     },
 
     renderVersion: async (user, id) => {

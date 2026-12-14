@@ -1,6 +1,6 @@
 /** Access to the commercial versions, the shares, their recipients and their views. */
 import { CV_DOCUMENT_FORMAT } from 'cvip_cv_render/document'
-import type { CvContact } from 'cvip_cv_render/document'
+import type { CvContact, CvSkill } from 'cvip_cv_render/document'
 import type { DataSource } from 'typeorm'
 import { IsNull } from 'typeorm'
 import { CvVersion } from '../entities/CvVersion.ts'
@@ -18,6 +18,11 @@ export type NewVersion = Pick<
 
 /** Version as listed: without its content and layout. */
 export type VersionSummary = Omit<CvVersion, 'content' | 'layout' | 'documentFormat'>
+
+/** Version as listed: its summary and the names and categories of its skills, to tell whether it is outdated. */
+export interface VersionListItem extends VersionSummary {
+  skills: Pick<CvSkill, 'name' | 'category'>[]
+}
 
 /** Recipient to create, with the hashes of its token and password. */
 export interface NewRecipient {
@@ -48,12 +53,12 @@ export interface RecipientAccess {
 
 /** Persistence operations of the versions and shares. */
 export interface VersionRepository {
-  listByConsultant: (consultantId: string) => Promise<VersionSummary[]>
+  listByConsultant: (consultantId: string) => Promise<VersionListItem[]>
   findById: (id: string) => Promise<CvVersion | null>
   create: (values: NewVersion) => Promise<CvVersion>
   update: (
     id: string,
-    values: Partial<Pick<CvVersion, 'name' | 'status' | 'content' | 'layout'>>,
+    values: Partial<Pick<CvVersion, 'name' | 'status' | 'content' | 'layout' | 'sourceUpdatedAt'>>,
   ) => Promise<CvVersion | null>
   /** Creates the share and its recipients, and marks the version as sent, in one transaction. */
   createShare: (
@@ -97,13 +102,14 @@ export const createVersionRepository = (dataSource: DataSource): VersionReposito
   const attempts = dataSource.getRepository(ShareAttempt)
 
   return {
-    listByConsultant: (consultantId) =>
-      versions.find({
+    listByConsultant: async (consultantId) => {
+      const rows = await versions.find({
         select: {
           id: true,
           consultantId: true,
           name: true,
           status: true,
+          content: true,
           sourceUpdatedAt: true,
           createdBy: true,
           createdAt: true,
@@ -111,7 +117,12 @@ export const createVersionRepository = (dataSource: DataSource): VersionReposito
         },
         where: { consultantId },
         order: { updatedAt: 'DESC' },
-      }),
+      })
+      return rows.map(({ content, ...summary }) => ({
+        ...summary,
+        skills: content.skills.map(({ name, category }) => ({ name, category })),
+      }))
+    },
     findById: async (id) => {
       const version = await versions.findOneBy({ id })
       return version && inCurrentFormat(version)

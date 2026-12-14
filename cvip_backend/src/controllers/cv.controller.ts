@@ -2,6 +2,7 @@
 import type { RequestHandler } from 'express'
 import type { CvVersion } from '../entities/CvVersion.ts'
 import {
+  getResyncOptions,
   getShareRequest,
   getVersionName,
   getVersionUpdate,
@@ -30,6 +31,7 @@ export interface CvController {
   handleGetVersion: RequestHandler
   handleUpdateVersion: RequestHandler
   handleDuplicateVersion: RequestHandler
+  handleResyncVersion: RequestHandler
   handlePreviewVersion: RequestHandler
   handleVersionPdf: RequestHandler
   handleCreateShare: RequestHandler
@@ -65,8 +67,8 @@ export const createCvController = (service: CvService): CvController => ({
   },
 
   handleListVersions: async (req, res) => {
-    const { versions, masterUpdatedAt } = await service.listVersions(currentUser(req), getId(req))
-    res.json(versions.map((v) => toVersionSummaryResponse(v, masterUpdatedAt)))
+    const versions = await service.listVersions(currentUser(req), getId(req))
+    res.json(versions.map((v) => toVersionSummaryResponse(v, v.outdated)))
   },
 
   handleCreateVersion: async (req, res) => {
@@ -75,8 +77,8 @@ export const createCvController = (service: CvService): CvController => ({
   },
 
   handleGetVersion: async (req, res) => {
-    const { version, masterUpdatedAt } = await service.getVersion(currentUser(req), getId(req))
-    res.json(toVersionResponse(version, masterUpdatedAt))
+    const { version, outdated } = await service.getVersion(currentUser(req), getId(req))
+    res.json(toVersionResponse(version, outdated))
   },
 
   handleUpdateVersion: async (req, res) => {
@@ -87,6 +89,18 @@ export const createCvController = (service: CvService): CvController => ({
   handleDuplicateVersion: async (req, res) => {
     const version = await service.duplicateVersion(currentUser(req), getId(req))
     res.status(201).json(toVersionResponse(version))
+  },
+
+  handleResyncVersion: async (req, res) => {
+    const { version, outdated, removedCategories } = await service.resyncVersion(
+      currentUser(req),
+      getId(req),
+      getResyncOptions(req),
+    )
+    res.json({
+      ...toVersionResponse(version, outdated),
+      removed_featured_categories: removedCategories,
+    })
   },
 
   handlePreviewVersion: async (req, res) => {

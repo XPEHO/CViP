@@ -146,6 +146,76 @@ describe('VersionView', () => {
     expect(wrapper.get('.alert').text()).toContain('Le CV maître a changé')
   })
 
+  it('resynchronise la version avec le CV maître après confirmation', async () => {
+    vi.mocked(cvApi.getVersion).mockImplementation(async () =>
+      version({ outdated: true, layout: { ...version().layout, featured_categories: ['Data'] } }),
+    )
+    vi.mocked(cvApi.resyncVersion).mockResolvedValue({
+      ...version({ outdated: false }),
+      content: {
+        ...structuredClone(CONTENT),
+        skills: [{ name: 'Vue', category: 'Full-Stack', level: 4, years: 3 }],
+      },
+      removed_featured_categories: ['Data'],
+    })
+    vi.mocked(cvApi.previewVersion)
+      .mockResolvedValueOnce('<p>rendu</p>')
+      .mockResolvedValue('<p>à jour</p>')
+    const { wrapper } = await mountPage()
+    expect(wrapper.get('.alert').text()).toContain('Resynchroniser')
+
+    await wrapper.get('#resync-open').trigger('click')
+    const dialog = wrapper.get('dialog.confirm')
+    expect(dialog.attributes('open')).toBeDefined()
+    expect(dialog.text()).toContain('garde vos choix')
+    await wrapper.get('#resync-texts').setValue(true)
+    await dialog
+      .findAll('button')
+      .find((b) => b.text() === 'Resynchroniser')!
+      .trigger('click')
+    await flushPromises()
+
+    expect(cvApi.resyncVersion).toHaveBeenCalledWith('v1', { include_texts: true })
+    expect(wrapper.find('.alert').exists()).toBe(false)
+    expect(wrapper.findAll('.categories label').map((label) => label.text())).toEqual([
+      'Full-Stack',
+    ])
+    expect(wrapper.get('iframe').attributes('srcdoc')).toBe('<p>à jour</p>')
+    expect(wrapper.get('output').text()).toBe(
+      'Version resynchronisée avec le CV maître. Catégorie retirée des tuiles : Data.',
+    )
+  })
+
+  it('annule la resynchronisation sans rien changer et rend le focus au bouton', async () => {
+    const { wrapper } = await mountPage()
+
+    await wrapper.get('#resync-open').trigger('click')
+    const dialog = wrapper.get('dialog.confirm')
+    await dialog
+      .findAll('button')
+      .find((b) => b.text() === 'Annuler')!
+      .trigger('click')
+    await flushPromises()
+
+    expect(dialog.attributes('open')).toBeUndefined()
+    expect(document.activeElement).toBe(wrapper.get('#resync-open').element)
+    expect(cvApi.resyncVersion).not.toHaveBeenCalled()
+  })
+
+  it('ne resynchronise pas une version envoyée ou archivée et propose de la dupliquer', async () => {
+    for (const status of ['sent', 'archived'] as const) {
+      vi.mocked(cvApi.getVersion).mockImplementation(async () =>
+        version({ status, outdated: true }),
+      )
+
+      const { wrapper } = await mountPage()
+
+      expect(wrapper.find('#resync-open').exists()).toBe(false)
+      expect(wrapper.get('.alert').text()).toContain('dupliquez-la')
+      wrapper.unmount()
+    }
+  })
+
   it('enregistre le nom, le statut, le contenu et la présentation modifiés', async () => {
     vi.mocked(cvApi.updateVersion).mockImplementation(async (_id, values) => ({
       ...version(),
@@ -244,6 +314,7 @@ describe('VersionView', () => {
     expect(wrapper.text()).toContain('Catégories mises en avant')
     expect(wrapper.find('.categories').exists()).toBe(false)
     expect(wrapper.get('#categories-empty').text()).toContain('référentiel de compétences')
+    expect(wrapper.get('#categories-empty').text()).toContain('resynchronisation')
   })
 
   it('met en avant 3 catégories de compétences affichées au plus, pour les tuiles', async () => {
