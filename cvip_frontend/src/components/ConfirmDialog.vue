@@ -66,10 +66,6 @@ watch(() => props.open, sync, { flush: 'post' })
     margin: 0 0 1.25rem;
   }
 
-  :slotted(p) {
-    margin: 0 0 0.75rem;
-  }
-
   &__actions {
     display: flex;
     flex-wrap: wrap;

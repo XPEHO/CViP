@@ -162,9 +162,8 @@ async function resync(): Promise<void> {
     preview.value = await previewVersion(props.id)
   })
   if (!done) return
-  const tiles = removed.length
-    ? ` ${removed.length > 1 ? 'Catégories retirées' : 'Catégorie retirée'} des tuiles : ${removed.join(', ')}.`
-    : ''
+  const label = removed.length > 1 ? 'Catégories retirées' : 'Catégorie retirée'
+  const tiles = removed.length ? ` ${label} des tuiles : ${removed.join(', ')}.` : ''
   status.value = { kind: 'success', text: `Version resynchronisée avec le CV maître.${tiles}` }
 }
 
@@ -274,22 +273,22 @@ onMounted(load)
       @confirm="resync"
       @cancel="closeResync"
     >
-      <p>
+      <p class="resync-text">
         La version reprend le CV maître actuel : identité, compétences et leurs catégories,
         expériences, formations, certifications, langues, secteurs et centres d’intérêt.
       </p>
-      <p>
+      <p class="resync-text">
         Elle garde vos choix : titre, synthèse et expertise IA réécrits, rubriques, expériences
         masquées et leur ordre, compétences mises en avant, catégories encore portées par une
         compétence affichée, anonymisation.
       </p>
-      <p class="check resync-option">
+      <p class="check resync-option resync-text">
         <input id="resync-texts" v-model="resyncTexts" type="checkbox" />
         <label for="resync-texts"
           >Reprendre aussi le titre, la synthèse et l’expertise IA du CV maître</label
         >
       </p>
-      <p>Les modifications non enregistrées de cette page seront perdues.</p>
+      <p class="resync-text">Les modifications non enregistrées de cette page seront perdues.</p>
     </ConfirmDialog>
 
     <form id="version-form" class="editor" @submit.prevent="save">
@@ -486,6 +485,11 @@ onMounted(load)
   margin: 0 0 1rem;
   padding: 0;
   list-style: none;
+}
+
+// Paragraphs of the confirmation: their spacing belongs here, the dialog only frames them.
+.resync-text {
+  margin: 0 0 0.75rem;
 }
 
 // A long option label stays beside its box instead of wrapping under it.
