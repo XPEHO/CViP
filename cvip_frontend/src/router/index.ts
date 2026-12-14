@@ -65,6 +65,36 @@ const router = createRouter({
       component: () => import('../views/AccountsView.vue'),
       meta: { access: 'manageAccounts' },
     },
+    {
+      path: '/referentiels',
+      name: RouteName.Referentials,
+      component: () => import('../views/ReferentialsView.vue'),
+      meta: { access: 'writeReferentials' },
+      redirect: { name: RouteName.SkillsReferential },
+      // The children inherit the access rule of the page.
+      children: [
+        {
+          path: 'competences',
+          name: RouteName.SkillsReferential,
+          component: () => import('../views/SkillsReferentialView.vue'),
+        },
+        {
+          path: 'niveaux',
+          name: RouteName.SkillLevelsReferential,
+          component: () => import('../views/SkillLevelsReferentialView.vue'),
+        },
+        {
+          path: 'certifications',
+          name: RouteName.CertificationsReferential,
+          component: () => import('../views/CertificationsReferentialView.vue'),
+        },
+        {
+          path: 'secteurs',
+          name: RouteName.SectorsReferential,
+          component: () => import('../views/SectorsReferentialView.vue'),
+        },
+      ],
+    },
     // Must stay last: catches any address that matches no other route.
     {
       path: '/:pathMatch(.*)*',

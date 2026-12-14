@@ -44,8 +44,6 @@ export interface ResolvedReferences {
 export interface CvRepository {
   listConsultants: (q?: string) => Promise<ConsultantSummary[]>
   load: (consultantId: string) => Promise<StoredCv | null>
-  /** Date of the last change of the master CV, or `null` if the consultant has none. */
-  findUpdatedAt: (consultantId: string) => Promise<Date | null>
   /** Replaces the whole content of the master CV; returns `false` if the consultant has none. */
   save: (
     consultantId: string,
@@ -207,13 +205,6 @@ export const createCvRepository = (dataSource: DataSource): CvRepository => ({
       },
     }
   },
-
-  findUpdatedAt: async (consultantId) =>
-    (
-      await dataSource
-        .getRepository(MasterCv)
-        .findOne({ where: { consultantId }, select: { id: true, updatedAt: true } })
-    )?.updatedAt ?? null,
 
   save: (consultantId, content, { skillIds, sectorIds }) =>
     dataSource.transaction(async (manager) => {

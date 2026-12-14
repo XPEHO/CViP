@@ -82,7 +82,9 @@ onMounted(load)
           <RouterLink :to="{ name: RouteName.Version, params: { id: version.id } }">{{
             version.name
           }}</RouterLink>
-          <span v-if="version.outdated" class="badge badge--warning">CV maître modifié depuis</span>
+          <span v-if="version.outdated" class="badge badge--warning outdated"
+            >CV maître modifié depuis</span
+          >
         </td>
         <td>
           <span class="badge">{{ STATUS_LABELS[version.status] }}</span>
@@ -108,6 +110,11 @@ onMounted(load)
 </template>
 
 <style scoped lang="scss">
+// Space between the version name and its badge, whatever the template whitespace.
+.outdated {
+  margin-left: 0.5rem;
+}
+
 h2 {
   margin: 1.5rem 0 0.75rem;
   font-size: 1.125rem;

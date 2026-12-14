@@ -32,7 +32,7 @@ watch(() => props.open, sync, { flush: 'post' })
 <template>
   <dialog ref="dialog" class="confirm" :aria-labelledby="titleId" @cancel.prevent="emit('cancel')">
     <h2 :id="titleId">{{ title }}</h2>
-    <p><slot /></p>
+    <div class="confirm__body"><slot /></div>
     <div class="confirm__actions">
       <button ref="cancelButton" type="button" class="btn" @click="emit('cancel')">
         {{ cancelLabel }}
@@ -62,7 +62,7 @@ watch(() => props.open, sync, { flush: 'post' })
     font-size: 1.25rem;
   }
 
-  p {
+  &__body {
     margin: 0 0 1.25rem;
   }
 

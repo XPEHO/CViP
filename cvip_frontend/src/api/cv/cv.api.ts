@@ -209,6 +209,18 @@ export const updateVersion = (
 export const duplicateVersion = (id: string): Promise<CvVersion> =>
   request(`/versions/${id}/duplicate`, { method: 'POST' })
 
+/** Version brought up to date with the master CV, and the categories it no longer puts forward. */
+export interface ResyncedVersion extends CvVersion {
+  removed_featured_categories: string[]
+}
+
+/** Resynchronizes a version with the master CV; `include_texts` also takes back its title, summary and AI expertise. */
+export const resyncVersion = (
+  id: string,
+  options: { include_texts: boolean },
+): Promise<ResyncedVersion> =>
+  request(`/versions/${id}/resync`, { method: 'POST', body: JSON.stringify(options) })
+
 /** HTML rendering of a version. */
 export const previewVersion = (id: string): Promise<string> =>
   requestText(`/versions/${id}/preview`)

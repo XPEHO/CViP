@@ -8,7 +8,7 @@ import type { CvRepository } from '../repositories/cv.repository.ts'
 import type { RecipientAccess, VersionRepository } from '../repositories/version.repository.ts'
 import { ForbiddenError } from './auth.errors.ts'
 import type { AuthUser } from './auth.service.ts'
-import { UnknownSectorError } from './cv.errors.ts'
+import { UnknownSectorError, VersionLockedError } from './cv.errors.ts'
 import { createCvService } from './cv.service.ts'
 import type { CvRendering } from './cv.service.ts'
 
@@ -72,7 +72,8 @@ const access = (
 
 /**
  * Service over fakes; `sectors` are the known sector names, `locked` refuses every password attempt and
- * `stored` is the access found for the token `valid`; `version` is the version every lookup finds.
+ * `stored` is the access found for the token `valid`; `version` is the version every lookup finds and
+ * `master` the master CV content.
  */
 const setup = (
   options: {
@@ -80,6 +81,7 @@ const setup = (
     locked?: boolean
     stored?: RecipientAccess
     version?: CvVersion
+    master?: CvContent
   } = {},
 ) => {
   const calls = {
@@ -93,8 +95,7 @@ const setup = (
   }
   const cvs = {
     listConsultants: async () => [],
-    load: async () => ({ content: content(), updatedAt: NOW }),
-    findUpdatedAt: async () => NOW,
+    load: async () => ({ content: options.master ?? content(), updatedAt: NOW }),
     save: async (_id: string, _content: CvContent, references: unknown) => {
       calls.saved.push(references)
       return true
@@ -104,9 +105,9 @@ const setup = (
   } as unknown as CvRepository
   const versions = {
     findById: async () => options.version ?? version,
-    update: async (_id: string, values: unknown) => {
+    update: async (_id: string, values: Partial<CvVersion>) => {
       calls.updated.push(values)
-      return options.version ?? version
+      return { ...(options.version ?? version), ...values }
     },
     create: async (values: unknown) => {
       calls.created.push(values)
@@ -326,6 +327,89 @@ describe('mise à jour d’une version', () => {
         ['Nouvelle', null, null],
       ],
     )
+  })
+})
+
+describe('resynchronisation d’une version', () => {
+  test('la version reprend le CV maître, garde ses choix et prend la date du CV maître', async () => {
+    const stored = {
+      ...version,
+      content: {
+        ...content(['Vue.js']),
+        summary: 'Réécrite',
+        skills: [{ name: 'Vue.js', category: null, level: null, years: null, featured: true }],
+      },
+      layout: { ...LAYOUT, featuredCategories: ['Data'] },
+      sourceUpdatedAt: new Date('2026-01-01T00:00:00Z'),
+    } as CvVersion
+    const master = {
+      ...content(),
+      summary: 'Maître',
+      skills: [{ name: 'Vue.js', category: 'Full-Stack', level: 4, years: 2 }],
+    } as CvContent
+    const { service, calls } = setup({ version: stored, master })
+
+    const result = await service.resyncVersion(userWith(['commercial']), 'v1', {})
+
+    const [values] = calls.updated as {
+      content: CvContent
+      layout: CvLayout
+      sourceUpdatedAt: Date
+    }[]
+    assert.deepEqual(values!.content.skills, [
+      { name: 'Vue.js', category: 'Full-Stack', level: 4, years: 2, featured: true },
+    ])
+    assert.equal(values!.content.summary, 'Réécrite')
+    assert.deepEqual(values!.layout.featuredCategories, [])
+    assert.equal(values!.sourceUpdatedAt, NOW)
+    assert.equal(result.outdated, false)
+    assert.deepEqual(result.removedCategories, ['Data'])
+  })
+
+  test('seuls les commerciaux et l’administrateur resynchronisent une version', async () => {
+    const { service, calls } = setup()
+    await assert.rejects(
+      service.resyncVersion(userWith(['consultant'], 'c1'), 'v1', {}),
+      ForbiddenError,
+    )
+    await assert.rejects(service.resyncVersion(userWith(['hr']), 'v1', {}), ForbiddenError)
+    assert.deepEqual(calls.updated, [])
+  })
+
+  test('une version envoyée ou archivée ne se resynchronise pas : on la duplique', async () => {
+    for (const status of ['sent', 'archived'] as const) {
+      const { service, calls } = setup({ version: { ...version, status } as CvVersion })
+      await assert.rejects(
+        service.resyncVersion(userWith(['commercial']), 'v1', {}),
+        VersionLockedError,
+        status,
+      )
+      assert.deepEqual(calls.updated, [])
+    }
+  })
+})
+
+describe('écart d’une version avec le CV maître', () => {
+  test('une catégorie changée dans le référentiel depuis la copie met la version en écart', async () => {
+    const copied = { name: 'Node', category: null, level: null, years: null }
+    const stored = {
+      ...version,
+      content: { ...content(), skills: [copied] },
+      sourceUpdatedAt: NOW,
+    } as CvVersion
+    const master = { ...content(), skills: [{ ...copied, category: 'Full-Stack' }] } as CvContent
+
+    const fresh = await setup({ version: stored, master: stored.content }).service.getVersion(
+      userWith(['commercial']),
+      'v1',
+    )
+    const changed = await setup({ version: stored, master }).service.getVersion(
+      userWith(['commercial']),
+      'v1',
+    )
+
+    assert.equal(fresh.outdated, false)
+    assert.equal(changed.outdated, true)
   })
 })
 
