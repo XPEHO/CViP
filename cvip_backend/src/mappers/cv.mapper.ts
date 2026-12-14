@@ -251,6 +251,16 @@ export const getVersionUpdate = (
   return update
 }
 
+/** Options of a resynchronization: whether the master title, summary and AI expertise replace the version's. */
+export const getResyncOptions = (req: Request): { includeTexts: boolean } => {
+  const body = object(req.body ?? {}, 'body')
+  rejectUnknownKeys(body, ['include_texts'])
+  if (body.include_texts !== undefined && typeof body.include_texts !== 'boolean') {
+    throw validationError('include_texts doit être un booléen')
+  }
+  return { includeTexts: body.include_texts === true }
+}
+
 /** Name of a new version. */
 export const getVersionName = (req: Request): string =>
   name(object(req.body ?? {}, 'body').name, 'name')
@@ -294,21 +304,21 @@ export const toCvLayoutResponse = (layout: CvLayout) => ({
 })
 
 /** JSON of a version as listed: without its content and layout. */
-export const toVersionSummaryResponse = (version: VersionSummary, masterUpdatedAt?: Date) => ({
+export const toVersionSummaryResponse = (version: VersionSummary, outdated?: boolean) => ({
   id: version.id,
   consultant_id: version.consultantId,
   name: version.name,
   status: version.status,
   source_updated_at: version.sourceUpdatedAt,
-  // The master CV changed after the snapshot: the version can be resynchronized.
-  outdated: masterUpdatedAt ? masterUpdatedAt > version.sourceUpdatedAt : undefined,
+  // Only given where it was computed: the version no longer matches the master CV and can be resynchronized.
+  outdated,
   created_at: version.createdAt,
   updated_at: version.updatedAt,
 })
 
 /** JSON of a version, with its content and layout. */
-export const toVersionResponse = (version: CvVersion, masterUpdatedAt?: Date) => ({
-  ...toVersionSummaryResponse(version, masterUpdatedAt),
+export const toVersionResponse = (version: CvVersion, outdated?: boolean) => ({
+  ...toVersionSummaryResponse(version, outdated),
   content: toCvContentResponse(version.content),
   layout: toCvLayoutResponse(version.layout),
 })

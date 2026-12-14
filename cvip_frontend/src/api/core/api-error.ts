@@ -33,6 +33,7 @@ export type ApiErrorCode =
   | 'CONSULTANT_NOT_FOUND'
   | 'CV_SECTOR_UNKNOWN'
   | 'VERSION_NOT_FOUND'
+  | 'VERSION_LOCKED'
   | 'SHARE_NOT_FOUND'
   | 'SHARE_RECIPIENT_NOT_FOUND'
   // Code produced by the client itself: the server did not respond.

@@ -18,6 +18,7 @@ import {
   ShareNotFoundError,
   ShareRecipientNotFoundError,
   UnknownSectorError,
+  VersionLockedError,
   VersionNotFoundError,
 } from '../services/cv.errors.ts'
 import { SkillDisabledError } from '../services/referential.errors.ts'
@@ -65,6 +66,11 @@ const CODES: [ErrorClass, ErrorCode, string][] = [
   [UnknownSectorError, 'CV_SECTOR_UNKNOWN', ''],
   [SkillDisabledError, 'SKILL_DISABLED', ''],
   [VersionNotFoundError, 'VERSION_NOT_FOUND', 'Version introuvable.'],
+  [
+    VersionLockedError,
+    'VERSION_LOCKED',
+    'Une version envoyée ou archivée ne se modifie plus : dupliquez-la pour en envoyer une nouvelle.',
+  ],
   [ShareNotFoundError, 'SHARE_NOT_FOUND', 'Partage introuvable.'],
   [ShareRecipientNotFoundError, 'SHARE_RECIPIENT_NOT_FOUND', 'Destinataire introuvable.'],
 ]

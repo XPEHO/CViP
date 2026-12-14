@@ -556,6 +556,141 @@ describe('CV maître, version et partage', () => {
     assert.match(decodeURIComponent(disposition), /Łukasiewicz-Œuvre_énergie\.pdf/)
   })
 
+  test('une version se resynchronise avec le CV maître en gardant les choix du commercial', async () => {
+    const consultantId = await insertConsultant(database, 'resync@example.com')
+    const mission = (company: string, start: string, description = '') => ({
+      company,
+      title: 'Développeuse',
+      start_date: start,
+      end_date: null,
+      description,
+      skills: [],
+    })
+    const saveMaster = async (skills: string[], experiences: unknown[]) => {
+      const res = await admin.put(`/consultants/${consultantId}/cv`, {
+        content: {
+          job_title: 'Développeuse',
+          years_of_experience: 5,
+          summary: 'Synthèse du CV maître.',
+          ai_expertise: '',
+          skills: skills.map((name) => ({ name, level: 3, years: 2 })),
+          languages: [],
+          education: [],
+          certifications: [],
+          experiences,
+          sectors: [],
+          interests: '',
+        },
+      })
+      assert.equal(res.status, 200, JSON.stringify(res.body))
+    }
+    await saveMaster(
+      ['Resync-Vue', 'Resync-Node'],
+      [mission('Alpha', '2023-01-01'), { ...mission('Beta', '2020-01-01'), kind: 'previous' }],
+    )
+    await database.pool.query(`UPDATE skill SET category = 'Front-end' WHERE name = 'Resync-Vue'`)
+
+    // The commercial adapts the version.
+    const created = await sales.post(`/consultants/${consultantId}/versions`, { name: 'AO resync' })
+    const versionPath = `/versions/${created.body.id}`
+    const { content } = created.body
+    const adapted = await sales.patch(versionPath, {
+      content: {
+        ...content,
+        summary: 'Synthèse réécrite.',
+        skills: [{ ...content.skills[0], featured: true }, content.skills[1]],
+        experiences: [{ ...content.experiences[1], hidden: true }, content.experiences[0]],
+      },
+      layout: { ...created.body.layout, featured_categories: ['Front-end'], anonymized: true },
+    })
+    assert.equal(adapted.status, 200, JSON.stringify(adapted.body))
+
+    // The referential gives a skill a category, then the master CV changes.
+    await database.pool.query(`UPDATE skill SET category = 'Full-Stack' WHERE name = 'Resync-Node'`)
+    // The master CV itself is unchanged: the referential alone puts the version out of date.
+    assert.equal((await sales.get(versionPath)).body.outdated, true)
+    const listedBefore = await sales.get(`/consultants/${consultantId}/versions`)
+    assert.equal(listedBefore.body[0].outdated, true)
+    await saveMaster(
+      ['Resync-Vue', 'Resync-Node', 'Resync-Go'],
+      [
+        mission('Gamma', '2025-01-01'),
+        mission('Alpha', '2023-01-01', 'Refonte du portail.'),
+        { ...mission('Beta', '2020-01-01'), kind: 'previous' },
+      ],
+    )
+    assert.equal((await sales.get(versionPath)).body.outdated, true)
+
+    // Only those who write versions resynchronize them.
+    await createAccount(database, 'rh-resync@example.com', ['hr'])
+    const hr = await signIn(api, 'rh-resync@example.com')
+    assert.equal((await hr.post(`${versionPath}/resync`, {})).body.code, 'FORBIDDEN')
+
+    const resynced = await sales.post(`${versionPath}/resync`, {})
+    assert.equal(resynced.status, 200, JSON.stringify(resynced.body))
+    assert.equal(resynced.body.outdated, false)
+    assert.deepEqual(resynced.body.removed_featured_categories, [])
+    const { content: merged, layout } = resynced.body
+    assert.equal(merged.summary, 'Synthèse réécrite.')
+    assert.deepEqual(
+      merged.skills.map((s: { name: string; category: string | null; featured?: boolean }) => [
+        s.name,
+        s.category,
+        s.featured === true,
+      ]),
+      [
+        ['Resync-Vue', 'Front-end', true],
+        ['Resync-Node', 'Full-Stack', false],
+        ['Resync-Go', null, false],
+      ],
+    )
+    assert.deepEqual(
+      merged.experiences.map((e: { company: string; hidden?: boolean; description: string }) => [
+        e.company,
+        e.hidden === true,
+        e.description,
+      ]),
+      [
+        ['Gamma', false, ''],
+        ['Beta', true, ''],
+        ['Alpha', false, 'Refonte du portail.'],
+      ],
+    )
+    assert.deepEqual(layout.featured_categories, ['Front-end'])
+    assert.equal(layout.anonymized, true)
+    const listed = await sales.get(`/consultants/${consultantId}/versions`)
+    assert.equal(listed.body[0].outdated, false)
+    // The master CV is left untouched.
+    const master = await admin.get(`/consultants/${consultantId}/cv`)
+    assert.equal(master.body.content.summary, 'Synthèse du CV maître.')
+
+    // A category no longer carried by a skill shown leaves the tiles; the texts may come back too.
+    await sales.patch(versionPath, {
+      content: {
+        ...merged,
+        skills: [{ ...merged.skills[0], hidden: true }, ...merged.skills.slice(1)],
+      },
+    })
+    const withTexts = await sales.post(`${versionPath}/resync`, { include_texts: true })
+    assert.equal(withTexts.status, 200, JSON.stringify(withTexts.body))
+    assert.equal(withTexts.body.content.summary, 'Synthèse du CV maître.')
+    assert.deepEqual(withTexts.body.layout.featured_categories, [])
+    assert.deepEqual(withTexts.body.removed_featured_categories, ['Front-end'])
+
+    for (const body of [{ include_texts: 'oui' }, { autre: true }]) {
+      const refused = await sales.post(`${versionPath}/resync`, body)
+      assert.equal(refused.body.code, 'VALIDATION_ERROR', JSON.stringify(body))
+    }
+    const missing = await sales.post(`/versions/${crypto.randomUUID()}/resync`, {})
+    assert.equal(missing.body.code, 'VERSION_NOT_FOUND')
+
+    // Once sent, the version is what the client received: it is duplicated rather than resynchronized.
+    await sales.patch(versionPath, { status: 'sent' })
+    const locked = await sales.post(`${versionPath}/resync`, {})
+    assert.equal(locked.status, 409)
+    assert.equal(locked.body.code, 'VERSION_LOCKED')
+  })
+
   test('une version enregistre le format de son document et refuse un format qu’elle ne lit pas', async () => {
     const { versionId, links } = await shareNewVersion('format')
     const stored = await database.pool.query<{ document_format: number }>(

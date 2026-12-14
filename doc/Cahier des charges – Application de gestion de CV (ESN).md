@@ -58,8 +58,8 @@ L'application s'articule autour de cinq modules ; le principe central est un **C
 1. Un commercial crée une version à partir du CV maître d'un consultant, éventuellement rattachée à une opportunité ou un client.
 2. Dans une version, il peut : masquer ou réordonner des rubriques et des expériences, réécrire le résumé, l'expertise IA et le titre, mettre en avant des compétences, choisir jusqu'à 3 catégories de compétences adaptées à l'appel d'offres (présentées en tuiles chiffrées sous le profil, après l'expérience globale déduite des années d'expérience), anonymiser (initiales à la place du nom, pas de photo).
 3. Choix de la langue (FR / EN) et du modèle de mise en page.
-4. Une version est un instantané : si le CV maître change ensuite, la version n'est pas modifiée automatiquement ; un indicateur signale l'écart et propose de resynchroniser.
-5. Statuts d'une version : brouillon, prête, envoyée, archivée.
+4. Une version est un instantané : si le CV maître change ensuite, la version n'est pas modifiée automatiquement ; un indicateur signale l'écart (CV maître modifié, ou compétence renommée, fusionnée ou recatégorisée dans le référentiel) et propose de resynchroniser. La resynchronisation reprend le contenu du CV maître et garde les choix du commercial : titre, résumé et expertise IA réécrits (sauf demande contraire), rubriques et expériences masquées ou réordonnées, compétences et catégories mises en avant, anonymisation.
+5. Statuts d'une version : brouillon, prête, envoyée, archivée. Une version envoyée ou archivée ne se modifie plus et ne se resynchronise pas : le client garde ce qu'il a reçu ; pour envoyer une version corrigée, le commercial la duplique (la copie repart en brouillon), puis la partage. Une version envoyée peut encore être renommée, archivée et partagée à d'autres destinataires. Archiver une version révoque ses liens, et une version archivée ne se partage plus.
 6. Duplication d'une version existante.
 
 ### 3.3 Génération HTML et partage client
@@ -203,8 +203,8 @@ Ces questions conditionnent le modèle de données ou le chiffrage ; les cocher 
 
 - [ ] Un commercial peut-il modifier le contenu factuel (dates, compétences) ou seulement sélectionner, réordonner et reformuler ?
 - [ ] Le consultant doit-il voir, voire valider, les versions faites à partir de son CV ?
-- [ ] Une version doit-elle se mettre à jour quand le CV maître change, ou rester figée (instantané) ?
-- [ ] Une version déjà partagée peut-elle encore être modifiée ? Aujourd'hui le client voit aussitôt la version modifiée (contenu, anonymisation) par son lien, et une version archivée reste partageable et consultable. Options : bloquer la modification d'une version qui a un partage actif, imposer une copie (duplication) pour la retravailler, ou figer le contenu au moment du partage ; et dire si archiver une version révoque ses liens.
+- [x] Une version doit-elle se mettre à jour quand le CV maître change, ou rester figée (instantané) ? **Décision : figée ; le commercial la resynchronise à la demande tant qu'elle n'est pas envoyée (§3.2.4).**
+- [x] Une version déjà partagée peut-elle encore être modifiée ? **Décision : non ; une version envoyée ou archivée se duplique pour être corrigée et renvoyée par un nouveau lien. Archiver une version révoque ses liens et empêche de la partager (§3.2.5).**
 - [ ] Faut-il rattacher une version à une opportunité / un appel d'offres ? Existe-t-il un CRM à connecter ?
 
 **Partage client**

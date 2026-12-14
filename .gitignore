@@ -8,3 +8,4 @@ coverage/
 .claude/launch.json
 *.log
 .DS_Store
+doc/private/

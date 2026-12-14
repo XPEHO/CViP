@@ -13,6 +13,9 @@ export class UnknownSectorError extends Error {
 /** No version with this identifier. */
 export class VersionNotFoundError extends Error {}
 
+/** The version was sent or archived: its content stays what the client received, a duplicate takes the changes. */
+export class VersionLockedError extends Error {}
+
 /** No share with this identifier. */
 export class ShareNotFoundError extends Error {}
 
