@@ -1,4 +1,4 @@
-import { expect, test } from './support/fixtures'
+import { expect, expectNoA11yViolations, test } from './support/fixtures'
 import { openAs } from './support/api'
 import { cvContent, inDays, PREVIEW_HTML, user, version } from './support/data'
 
@@ -94,6 +94,116 @@ test.describe('éditeur de version', () => {
     await expect(page.getByText('Le CV maître a changé')).toBeVisible()
   })
 
+  test('resynchronise la version avec le CV maître après confirmation', async ({ page }) => {
+    // Only a version not sent yet is resynchronized; the fictitious version is sent by default.
+    // The referential gave Kafka its category after the version was made.
+    const master = cvContent()
+    const content = {
+      ...master,
+      skills: master.skills.map((skill) =>
+        skill.name === 'Kafka' ? { ...skill, category: null } : skill,
+      ),
+    }
+    const calls = await openAs(
+      page,
+      user('commercial'),
+      {
+        ...ROUTES,
+        'GET /versions/v1': { json: version({ content, outdated: true, status: 'ready' }) },
+        'POST /versions/v1/resync': {
+          json: {
+            ...version({ outdated: false, status: 'ready' }),
+            removed_featured_categories: [],
+          },
+        },
+      },
+      '/versions/v1',
+    )
+    await expect(page.getByText('« Resynchroniser » reprend ses changements')).toBeVisible()
+    const categories = page.getByRole('list', { name: 'Catégories mises en avant' })
+    await expect(categories.getByRole('checkbox')).toHaveCount(1)
+
+    await page.getByRole('button', { name: 'Resynchroniser', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'Resynchroniser avec le CV maître ?' })
+    await expect(dialog).toBeVisible()
+    await expect(dialog).toContainText('Elle garde vos choix')
+    await expect(dialog.getByRole('button', { name: 'Annuler' })).toBeFocused()
+    await expectNoA11yViolations(page)
+    await dialog
+      .getByRole('checkbox', {
+        name: 'Reprendre aussi le titre, la synthèse et l’expertise IA du CV maître',
+      })
+      .check()
+    await dialog.getByRole('button', { name: 'Resynchroniser' }).click()
+
+    await expect(page.getByRole('status')).toHaveText('Version resynchronisée avec le CV maître.')
+    await expect(dialog).toBeHidden()
+    await expect(page.getByText('Le CV maître a changé')).toBeHidden()
+    await expect(categories.getByRole('checkbox', { name: 'Data' })).toBeVisible()
+    expect(calls.find((call) => call.method === 'POST')?.body).toEqual({ include_texts: true })
+  })
+
+  test('une version envoyée ne se resynchronise pas : la duplication est proposée', async ({
+    page,
+  }) => {
+    await openAs(
+      page,
+      user('commercial'),
+      { ...ROUTES, 'GET /versions/v1': { json: version({ outdated: true }) } },
+      '/versions/v1',
+    )
+
+    await expect(page.getByText('Le CV maître a changé')).toBeVisible()
+    await expect(page.getByText(/dupliquez-la pour envoyer une version à jour/)).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Resynchroniser' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Dupliquer' })).toBeVisible()
+  })
+
+  test('nomme les catégories retirées des tuiles par la resynchronisation', async ({ page }) => {
+    await openAs(
+      page,
+      user('commercial'),
+      {
+        ...ROUTES,
+        'GET /versions/v1': { json: version({ status: 'draft' }) },
+        'POST /versions/v1/resync': {
+          json: {
+            ...version({ status: 'draft' }),
+            removed_featured_categories: ['DevOps', 'Cloud'],
+          },
+        },
+      },
+      '/versions/v1',
+    )
+
+    await page.getByRole('button', { name: 'Resynchroniser', exact: true }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Resynchroniser' }).click()
+
+    await expect(page.getByRole('status')).toHaveText(
+      'Version resynchronisée avec le CV maître. Catégories retirées des tuiles : DevOps, Cloud.',
+    )
+  })
+
+  test('annuler la resynchronisation avec Échap ne change rien et rend le focus', async ({
+    page,
+  }) => {
+    const calls = await openAs(
+      page,
+      user('commercial'),
+      { ...ROUTES, 'GET /versions/v1': { json: version({ status: 'draft' }) } },
+      '/versions/v1',
+    )
+    const open = page.getByRole('button', { name: 'Resynchroniser', exact: true })
+
+    await open.click()
+    await expect(page.getByRole('dialog')).toBeVisible()
+    await page.keyboard.press('Escape')
+
+    await expect(page.getByRole('dialog')).toBeHidden()
+    await expect(open).toBeFocused()
+    expect(calls.some((call) => call.method === 'POST')).toBe(false)
+  })
+
   test('masquer une rubrique l’indique et s’enregistre', async ({ page }) => {
     const calls = await openAs(
       page,
@@ -136,6 +246,7 @@ test.describe('éditeur de version', () => {
 
     await expect(page.getByText('Catégories mises en avant')).toBeVisible()
     await expect(page.getByText(/viennent du référentiel de compétences/)).toBeVisible()
+    await expect(page.getByText(/à chaque resynchronisation avec le CV maître/)).toBeVisible()
     await expect(page.getByRole('list', { name: 'Catégories mises en avant' })).toHaveCount(0)
   })
 
@@ -259,6 +370,7 @@ test.describe('éditeur de version', () => {
     await expect(page.getByLabel('Nom de la version')).toBeDisabled()
     await expect(page.getByRole('button', { name: 'Enregistrer' })).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'Dupliquer' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Resynchroniser' })).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'Exporter en PDF' })).toBeVisible()
   })
 })

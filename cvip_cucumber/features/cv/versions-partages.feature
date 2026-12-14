@@ -117,6 +117,89 @@ Fonctionnalité: Versions commerciales et partage au client
     Et la réponse contient le texte "<strong>8 ans</strong><span>Expérience globale</span>"
     Et la réponse contient le texte "<strong>DevOps</strong><span>{tag} Docker</span>"
 
+  Scénario: Une version se resynchronise avec le CV maître en gardant les choix du commercial
+    # A category given in the referential after the version was made reaches its tiles once resynchronized.
+    Soit je garde cette session sous le nom "commercial"
+    Et je suis connecté en tant qu’administrateur
+    Et l'élément "vue" est créé sur "/skills" avec le corps :
+      """
+      { "name": "{tag} Vue.js", "category": "Front-end" }
+      """
+    Et l'élément "node" est créé sur "/skills" avec le corps :
+      """
+      { "name": "{tag} Node.js" }
+      """
+    Et j’envoie une requête PUT sur "/consultants/{item:cible.consultant_id}/cv" avec le corps :
+      """
+      { "content": { "summary": "Synthèse du CV maître.", "skills": [{ "name": "{tag} Vue.js", "level": 5, "years": 6 }, { "name": "{tag} Node.js", "level": 4, "years": 4 }], "experiences": [], "sectors": [], "interests": "" } }
+      """
+    Et je garde cette session sous le nom "administrateur"
+    Et je reprends la session "commercial"
+    Et l'élément "version-resync" est créé sur "/consultants/{item:cible.consultant_id}/versions" avec le corps :
+      """
+      { "name": "{tag} AO resync" }
+      """
+    Et j’envoie une requête PATCH sur "/versions/{id:version-resync}" avec le corps :
+      """
+      {
+        "content": {
+          "first_name": "Camille", "last_name": "{tag}", "job_title": "Tech lead", "years_of_experience": null,
+          "summary": "Synthèse réécrite.",
+          "skills": [
+            { "name": "{tag} Vue.js", "level": 5, "years": 6, "featured": true },
+            { "name": "{tag} Node.js", "level": 4, "years": 4 }
+          ],
+          "languages": [], "education": [], "certifications": [], "experiences": [], "sectors": [], "interests": ""
+        },
+        "layout": { "order": ["summary", "skills"], "hidden": [], "featured_categories": ["Front-end"], "anonymized": true }
+      }
+      """
+    Et je reprends la session "administrateur"
+    Et j’envoie une requête PATCH sur "/skills/{id:node}" avec le corps :
+      """
+      { "category": "Full-Stack" }
+      """
+    Alors je reçois le statut 200
+    Quand je reprends la session "commercial"
+    Et je lis "/versions/{id:version-resync}"
+    Alors la version est en écart avec le CV maître
+    Et j’envoie une requête POST sur "/versions/{id:version-resync}/resync" avec le corps :
+      """
+      {}
+      """
+    Alors je reçois le statut 200
+    Et la version n’est plus en écart avec le CV maître
+    Et la synthèse de la version vaut "Synthèse réécrite."
+    Et les catégories des compétences de la version sont, dans l’ordre :
+      | {tag} Vue.js  | Front-end  |
+      | {tag} Node.js | Full-Stack |
+    Et les compétences mises en avant de la version sont :
+      | {tag} Vue.js |
+    Et les catégories mises en avant de la version sont :
+      | Front-end |
+    Quand j’envoie une requête POST sur "/versions/{id:version-resync}/resync" avec le corps :
+      """
+      { "include_texts": true }
+      """
+    Alors je reçois le statut 200
+    Et la synthèse de la version vaut "Synthèse du CV maître."
+
+  Scénario: Une resynchronisation refuse une option inconnue et une version envoyée, et un manager ne resynchronise pas
+    Quand j’envoie une requête POST sur "/versions/{id:version}/resync" avec le corps :
+      """
+      { "include_texts": "oui" }
+      """
+    Alors je reçois l’erreur "VALIDATION_ERROR" avec le statut 400
+    Quand j’envoie une requête PATCH sur "/versions/{id:version}" avec le corps :
+      """
+      { "status": "sent" }
+      """
+    Et j’envoie une requête POST sur "/versions/{id:version}/resync"
+    Alors je reçois l’erreur "VERSION_LOCKED" avec le statut 409
+    Soit je suis connecté en tant que "manager"
+    Quand j’envoie une requête POST sur "/versions/{id:version}/resync"
+    Alors je reçois l’erreur "FORBIDDEN" avec le statut 403
+
   Scénario: Une version met en avant 3 catégories de compétences au plus
     Quand j’envoie une requête PATCH sur "/versions/{id:version}" avec le corps :
       """

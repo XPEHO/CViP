@@ -1,15 +1,6 @@
 import { expect, expectNoA11yViolations, test } from './support/fixtures'
 import { openAs, type MockRoutes } from './support/api'
-import { cvContent, inDays, user } from './support/data'
-
-/** Fictional scale of the referential. */
-const LEVELS = ['Notions', 'Débutant', 'Intermédiaire', 'Confirmé', 'Expert'].map((label, i) => ({
-  id: `l${i + 1}`,
-  label_fr: label,
-  label_en: null,
-  rank: i + 1,
-  active: true,
-}))
+import { cvContent, inDays, SKILL_LEVELS, user } from './support/data'
 
 /** Referential skill as returned by the suggestions route. */
 const suggestion = (name: string) => ({ id: name, name, kind: 'technical', category: null })
@@ -20,7 +11,7 @@ const ROUTES: MockRoutes = {
   'PUT /consultants/c1/cv': ({ body }) => ({
     json: { content: (body as { content: unknown }).content, updated_at: inDays(0) },
   }),
-  'GET /skill-levels': { json: LEVELS },
+  'GET /skill-levels': { json: SKILL_LEVELS },
   'GET /skills/suggest': ({ query }) => ({
     json: query.get('q') === 'Typ' ? [suggestion('TypeScript'), suggestion('Type ORM')] : [],
   }),

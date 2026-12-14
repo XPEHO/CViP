@@ -1,14 +1,40 @@
-/** Skill referential calls: suggestions while typing a skill. */
+/** Skill referential calls: suggestions while typing a skill, and administration of the referential. */
 import { request } from '../core/http-client'
+import { referentialApi } from './referential.api'
+
+/** Kind of a skill. */
+export type SkillKind = 'technical' | 'functional'
+
+/** Labels of the skill kinds, in the order of the choice lists. */
+export const SKILL_KIND_LABELS: Record<SkillKind, string> = {
+  technical: 'Technique',
+  functional: 'Fonctionnelle',
+}
 
 /** Skill of the referential, as suggested by the API (merged duplicates resolve to their canonical skill). */
 export interface SkillSuggestion {
   id: string
   name: string
-  kind: 'technical' | 'functional'
+  kind: SkillKind
+  category: string | null
+}
+
+/** Skill of the referential; a merged duplicate points to its canonical skill and stays disabled. */
+export interface Skill extends SkillSuggestion {
+  active: boolean
+  merged_into_id: string | null
+}
+
+/** Editable values of a skill; an empty category groups it under « Autres compétences » on the CV. */
+export interface SkillValues {
+  name: string
+  kind: SkillKind
   category: string | null
 }
 
 /** Active skills whose name contains the query, those starting with it first. */
 export const suggestSkills = (q: string, limit = 8): Promise<SkillSuggestion[]> =>
   request(`/skills/suggest?q=${encodeURIComponent(q)}&limit=${limit}`)
+
+/** Administration of the skills referential. */
+export const skillsAdmin = referentialApi<Skill, SkillValues>('/skills', { mergeable: true })

@@ -24,6 +24,7 @@ export const createCvRouters = (service: CvService) => {
     .get('/versions/:id', controller.handleGetVersion)
     .patch('/versions/:id', controller.handleUpdateVersion)
     .post('/versions/:id/duplicate', controller.handleDuplicateVersion)
+    .post('/versions/:id/resync', controller.handleResyncVersion)
     .get('/versions/:id/preview', controller.handlePreviewVersion)
     .get('/versions/:id/pdf', controller.handleVersionPdf)
     .get('/versions/:id/shares', controller.handleListShares)

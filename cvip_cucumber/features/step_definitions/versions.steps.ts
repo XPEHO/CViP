@@ -7,8 +7,9 @@ import type { CvipWorld } from '../support/world.ts'
 /** Content of the version returned by the last response. */
 interface VersionContent {
   job_title: string
+  summary: string
   ai_expertise: string
-  skills: { name: string; featured?: boolean }[]
+  skills: { name: string; category: string | null; featured?: boolean }[]
   experiences: { company: string; kind: string }[]
 }
 
@@ -75,5 +76,27 @@ Then(
     const body = this.response.body as { layout?: { featured_categories: string[] } } | null
     assert.ok(body?.layout, 'Une version avec sa mise en page est attendue')
     assert.deepEqual(body.layout.featured_categories, valuesOf(this, table))
+  },
+)
+
+Then('la synthèse de la version vaut {string}', function (this: CvipWorld, summary: string) {
+  assert.equal(contentOf(this).summary, this.fill(summary))
+})
+
+Then(
+  'les catégories des compétences de la version sont, dans l’ordre :',
+  function (this: CvipWorld, table: DataTable) {
+    assert.deepEqual(
+      contentOf(this).skills.map((skill) => [skill.name, skill.category ?? '']),
+      table.raw().map(([name, category]) => [this.fill(name ?? ''), category ?? '']),
+    )
+  },
+)
+
+Then(
+  /^la version (est|n’est plus) en écart avec le CV maître$/,
+  function (this: CvipWorld, state: string) {
+    const body = this.response.body as { outdated?: boolean } | null
+    assert.equal(body?.outdated, state === 'est')
   },
 )

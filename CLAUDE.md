@@ -51,6 +51,8 @@ Les tests backend démarrent leur propre Postgres (Testcontainers) : **Docker do
 
 **Le développeur gère tout le git** (branches, add, commit, push, PR, merge). Claude ne fait aucune écriture git ; en fin de tâche il propose un message de commit prêt à coller.
 
+**Début d'un ticket** : avant d'attaquer un sujet, Claude passe son ticket Jira (`xpeho.atlassian.net`, projet `CVIP`) à « En cours » par l'API REST (transition `Start`, identifiants `ATLASSIAN_EMAIL` / `ATLASSIAN_API_TOKEN` injectés), puis propose au développeur la branche `type/CVIP-nn` sur laquelle basculer.
+
 - Branches : `type/CVIP-nn` (ex. `chore/CVIP-36`) (types : `feat`, `fix`, `chore`, `docs`, `test`, `refactor`, `style`, `hotfix`, `release`). `main` est toujours déployable.
 - Commits : `type(CVIP-nn): sujet`, ou `type(deps|repo|docs|ci|docker): sujet` pour ce qui n'a pas de ticket ; le numéro de PR est ajouté par le squash merge. Une PR par ticket.
 - Les commits Dependabot (`chore(deps)`, `chore(docker)`, `chore(ci)`) n'ont pas de ticket.
