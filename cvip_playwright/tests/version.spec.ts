@@ -32,7 +32,7 @@ const SHARES = [
 ]
 
 const ROUTES = {
-  'GET /versions/v1': { json: version() },
+  'GET /versions/v1': { json: version({ status: 'ready' }) },
   'GET /versions/v1/preview': { html: PREVIEW_HTML },
   'GET /versions/v1/shares': { json: SHARES },
 }
@@ -49,7 +49,7 @@ test.describe('éditeur de version', () => {
       await expect(page.getByRole('group', { name: title })).toBeVisible()
     }
     await expect(page.getByLabel('Nom de la version')).toHaveValue('AO fictif — Client exemple')
-    await expect(page.getByLabel('Statut')).toHaveValue('sent')
+    await expect(page.getByLabel('Statut')).toHaveValue('ready')
     await expect(page.locator('iframe[title="Aperçu de la version"]')).toBeVisible()
   })
 
@@ -149,7 +149,7 @@ test.describe('éditeur de version', () => {
     await openAs(
       page,
       user('commercial'),
-      { ...ROUTES, 'GET /versions/v1': { json: version({ outdated: true }) } },
+      { ...ROUTES, 'GET /versions/v1': { json: version({ outdated: true, status: 'sent' }) } },
       '/versions/v1',
     )
 
@@ -240,7 +240,7 @@ test.describe('éditeur de version', () => {
     await openAs(
       page,
       user('commercial'),
-      { ...ROUTES, 'GET /versions/v1': { json: version({ content }) } },
+      { ...ROUTES, 'GET /versions/v1': { json: version({ content, status: 'ready' }) } },
       '/versions/v1',
     )
 
@@ -322,7 +322,7 @@ test.describe('éditeur de version', () => {
       user('commercial'),
       {
         ...ROUTES,
-        'GET /versions/v1': { json: version({ content }) },
+        'GET /versions/v1': { json: version({ content, status: 'ready' }) },
         'PATCH /versions/v1': ({ body }) => ({ json: version(body as Record<string, unknown>) }),
       },
       '/versions/v1',
@@ -452,5 +452,134 @@ test.describe('partage client', () => {
 
     await expect(page.getByRole('status')).toHaveText('Accès révoqué.')
     expect(calls.some((call) => call.path === '/share-recipients/r1/revoke')).toBe(true)
+  })
+})
+
+test.describe('version envoyée ou archivée', () => {
+  /** Routes of the editor for a version in the given status. */
+  const routesFor = (status: 'sent' | 'archived') => ({
+    ...ROUTES,
+    'GET /versions/v1': { json: version({ status }) },
+  })
+
+  test('une version envoyée est en lecture seule, sauf son nom et son statut', async ({ page }) => {
+    await openAs(page, user('commercial'), routesFor('sent'), '/versions/v1')
+
+    await expect(page.getByText('Version envoyée', { exact: false }).first()).toBeVisible()
+    await expect(page.getByLabel('Titre affiché')).toBeDisabled()
+    await expect(page.getByLabel('Synthèse', { exact: true })).toBeDisabled()
+    await expect(page.getByLabel('Anonymiser (initiales, sans photo)')).toBeDisabled()
+    await expect(page.getByLabel('Nom de la version')).toBeEnabled()
+    const status = page.getByLabel('Statut')
+    await expect(status).toBeEnabled()
+    await expect(status.getByRole('option')).toHaveText(['Envoyée', 'Archivée'])
+    await expect(page.getByRole('button', { name: 'Dupliquer' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Resynchroniser' })).toHaveCount(0)
+    // Sharing to other recipients stays possible.
+    await expect(page.getByRole('button', { name: 'Générer les liens' })).toBeVisible()
+    await expectNoA11yViolations(page)
+  })
+
+  test('une version envoyée enregistre son nom sans renvoyer son contenu', async ({ page }) => {
+    const calls = await openAs(
+      page,
+      user('commercial'),
+      {
+        ...routesFor('sent'),
+        'PATCH /versions/v1': { json: version({ status: 'sent', name: 'AO renommé' }) },
+      },
+      '/versions/v1',
+    )
+
+    await page.getByLabel('Nom de la version').fill('AO renommé')
+    await page.getByRole('button', { name: 'Enregistrer' }).click()
+
+    await expect(page.getByRole('status')).toHaveText('Version enregistrée.')
+    expect(calls.find((call) => call.method === 'PATCH')?.body).toEqual({
+      name: 'AO renommé',
+      status: 'sent',
+    })
+  })
+
+  test('archiver demande une confirmation qui prévient que les liens seront coupés', async ({
+    page,
+  }) => {
+    const calls = await openAs(
+      page,
+      user('commercial'),
+      {
+        ...routesFor('sent'),
+        'PATCH /versions/v1': { json: version({ status: 'archived' }) },
+      },
+      '/versions/v1',
+    )
+    await page.getByLabel('Statut').selectOption('archived')
+    await page.getByRole('button', { name: 'Enregistrer' }).click()
+
+    const dialog = page.getByRole('dialog', { name: 'Archiver cette version ?' })
+    await expect(dialog).toBeVisible()
+    await expect(dialog).toContainText('1 lien actif sera coupé')
+    await expect(dialog).toContainText('Ce CV n’est plus disponible')
+    await expect(dialog.getByRole('button', { name: 'Annuler' })).toBeFocused()
+    expect(calls.some((call) => call.method === 'PATCH')).toBe(false)
+    await expectNoA11yViolations(page)
+
+    await dialog.getByRole('button', { name: 'Archiver' }).click()
+
+    await expect(page.getByRole('status')).toHaveText('Version archivée : ses liens sont coupés.')
+    expect(calls.find((call) => call.method === 'PATCH')?.body).toEqual({
+      name: 'AO fictif — Client exemple',
+      status: 'archived',
+    })
+    await expect(page.getByLabel('Statut')).toBeDisabled()
+    await expect(page.getByRole('button', { name: 'Générer les liens' })).toHaveCount(0)
+  })
+
+  test('annuler l’archivage avec Échap ne change rien et rend le focus', async ({ page }) => {
+    const calls = await openAs(page, user('commercial'), routesFor('sent'), '/versions/v1')
+    await page.getByLabel('Statut').selectOption('archived')
+    await page.getByRole('button', { name: 'Enregistrer' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Archiver cette version ?' })
+    await expect(dialog).toBeVisible()
+
+    await page.keyboard.press('Escape')
+
+    await expect(dialog).toBeHidden()
+    await expect(page.getByLabel('Statut')).toHaveValue('sent')
+    expect(calls.some((call) => call.method === 'PATCH')).toBe(false)
+  })
+
+  test('une version archivée ne se modifie que par son nom et ne se partage plus', async ({
+    page,
+  }) => {
+    await openAs(page, user('commercial'), routesFor('archived'), '/versions/v1')
+
+    await expect(page.getByText('Version archivée', { exact: false }).first()).toBeVisible()
+    await expect(page.getByLabel('Nom de la version')).toBeEnabled()
+    await expect(page.getByLabel('Statut')).toBeDisabled()
+    await expect(page.getByLabel('Titre affiché')).toBeDisabled()
+    await expect(page.getByRole('button', { name: 'Dupliquer' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Générer les liens' })).toHaveCount(0)
+    await expect(page.getByText('elle ne se partage plus', { exact: false }).first()).toBeVisible()
+    await expectNoA11yViolations(page)
+  })
+
+  test('un brouillon enregistre toujours son contenu', async ({ page }) => {
+    const calls = await openAs(
+      page,
+      user('commercial'),
+      {
+        ...ROUTES,
+        'GET /versions/v1': { json: version({ status: 'draft' }) },
+        'PATCH /versions/v1': { json: version({ status: 'draft' }) },
+      },
+      '/versions/v1',
+    )
+
+    await page.getByRole('button', { name: 'Enregistrer' }).click()
+
+    await expect(page.getByRole('status')).toHaveText('Version enregistrée.')
+    const body = calls.find((call) => call.method === 'PATCH')?.body as Record<string, unknown>
+    expect(Object.keys(body).sort()).toEqual(['content', 'layout', 'name', 'status'])
   })
 })

@@ -1,8 +1,8 @@
 /** Access to the commercial versions, the shares, their recipients and their views. */
 import { CV_DOCUMENT_FORMAT } from 'cvip_cv_render/document'
 import type { CvContact, CvSkill } from 'cvip_cv_render/document'
-import type { DataSource } from 'typeorm'
-import { IsNull } from 'typeorm'
+import type { DataSource, EntityManager } from 'typeorm'
+import { In, IsNull } from 'typeorm'
 import { CvVersion } from '../entities/CvVersion.ts'
 import { ShareAttempt } from '../entities/PasswordAttempt.ts'
 import { User } from '../entities/User.ts'
@@ -51,19 +51,28 @@ export interface RecipientAccess {
   version: CvVersion
 }
 
+/** Check run on the stored version while its row is locked by a write; it throws to refuse the write. */
+export type VersionGuard = (stored: CvVersion) => void
+
 /** Persistence operations of the versions and shares. */
 export interface VersionRepository {
   listByConsultant: (consultantId: string) => Promise<VersionListItem[]>
   findById: (id: string) => Promise<CvVersion | null>
   create: (values: NewVersion) => Promise<CvVersion>
+  /**
+   * Updates the version under a lock on its row, after the guard. Moving it to archived revokes its active
+   * shares and recipients in the same transaction.
+   */
   update: (
     id: string,
     values: Partial<Pick<CvVersion, 'name' | 'status' | 'content' | 'layout' | 'sourceUpdatedAt'>>,
+    guard?: VersionGuard,
   ) => Promise<CvVersion | null>
-  /** Creates the share and its recipients, and marks the version as sent, in one transaction. */
+  /** Creates the share and its recipients, and marks the version as sent, in one transaction after the guard. */
   createShare: (
     values: Pick<ShareLink, 'versionId' | 'expiresAt' | 'allowDownload' | 'createdBy'>,
     recipients: NewRecipient[],
+    guard?: VersionGuard,
   ) => Promise<{ link: ShareLink; recipients: ShareRecipient[] }>
   listShares: (versionId: string) => Promise<ShareWithRecipients[]>
   revokeShare: (id: string) => Promise<boolean>
@@ -89,6 +98,21 @@ const inCurrentFormat = (version: CvVersion): CvVersion => {
     )
   }
   return version
+}
+
+/** Revokes the shares and recipients of a version still active; those already revoked keep their date. */
+const revokeActiveShares = async (manager: EntityManager, versionId: string) => {
+  const linkIds = (
+    await manager.find(ShareLink, { select: { id: true }, where: { versionId } })
+  ).map((link) => link.id)
+  if (linkIds.length === 0) return
+  const at = new Date()
+  await manager.update(ShareLink, { versionId, revokedAt: IsNull() }, { revokedAt: at })
+  await manager.update(
+    ShareRecipient,
+    { linkId: In(linkIds), revokedAt: IsNull() },
+    { revokedAt: at },
+  )
 }
 
 /** Subject of the password attempts on a personal link. */
@@ -131,15 +155,34 @@ export const createVersionRepository = (dataSource: DataSource): VersionReposito
       versions.save(
         versions.create({ ...values, status: 'draft', documentFormat: CV_DOCUMENT_FORMAT }),
       ),
-    update: async (id, values) => {
-      const written = values.content || values.layout ? { documentFormat: CV_DOCUMENT_FORMAT } : {}
-      const result = await versions.update({ id }, { ...values, ...written })
-      const version = result.affected ? await versions.findOneBy({ id }) : null
-      return version && inCurrentFormat(version)
-    },
-
-    createShare: (values, newRecipients) =>
+    update: (id, values, guard) =>
       dataSource.transaction(async (manager) => {
+        const stored = await manager.findOne(CvVersion, {
+          where: { id },
+          lock: { mode: 'pessimistic_write' },
+        })
+        if (!stored) return null
+        guard?.(stored)
+        const written =
+          values.content || values.layout ? { documentFormat: CV_DOCUMENT_FORMAT } : {}
+        await manager.update(CvVersion, { id }, { ...values, ...written })
+        if (values.status === 'archived' && stored.status !== 'archived') {
+          await revokeActiveShares(manager, id)
+        }
+        const version = await manager.findOneBy(CvVersion, { id })
+        return version && inCurrentFormat(version)
+      }),
+
+    createShare: (values, newRecipients, guard) =>
+      dataSource.transaction(async (manager) => {
+        if (guard) {
+          const stored = await manager.findOne(CvVersion, {
+            select: { id: true, status: true },
+            where: { id: values.versionId },
+            lock: { mode: 'pessimistic_write' },
+          })
+          if (stored) guard(stored)
+        }
         const link = await manager.save(manager.create(ShareLink, values))
         const saved = await manager.save(
           newRecipients.map((recipient) =>
