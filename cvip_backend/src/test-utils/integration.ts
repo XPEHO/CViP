@@ -1,4 +1,5 @@
 /** Integration test utilities: ephemeral Postgres, HTTP server and fetch client. */
+import assert from 'node:assert/strict'
 import type { Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { fileURLToPath } from 'node:url'
@@ -169,6 +170,34 @@ export const signIn = async (
   if (res.status !== 200) throw new Error(`Connexion de ${email} : ${JSON.stringify(res.body)}`)
   if (!res.session) throw new Error(`Connexion de ${email} : aucun cookie de session`)
   return api.as(res.session)
+}
+
+/** Request on a public page, from its own client address (the public pages are rate-limited per address). */
+export const visit = (server: TestServer, path: string, init: RequestInit = {}) =>
+  fetch(`${server.baseUrl}${path}`, {
+    redirect: 'manual',
+    ...init,
+    headers: { 'x-forwarded-for': uniqueClientAddress(), ...init.headers },
+  })
+
+/** Creates a version of the consultant as this client and shares it with one recipient; returns the ids and the link path. */
+export const shareVersion = async (client: ApiClient, consultantId: string, tag: string) => {
+  const version = await client.post(`/consultants/${consultantId}/versions`, { name: `AO ${tag}` })
+  assert.equal(version.status, 201, JSON.stringify(version.body))
+  const issued = await client.post(`/versions/${version.body.id}/shares`, {
+    recipients: [{ name: 'Alex Client', email: `alex-${tag}@client.example` }],
+  })
+  assert.equal(issued.status, 201, JSON.stringify(issued.body))
+  const [link] = issued.body.recipients as { id: string; path: string }[]
+  assert.ok(link)
+  return { versionId: version.body.id as string, recipientId: link.id, path: link.path }
+}
+
+/** Asserts that a personal link answers the page « n’est plus disponible » (404). */
+export const assertUnavailable = async (server: TestServer, path: string) => {
+  const page = await visit(server, path)
+  assert.equal(page.status, 404)
+  assert.match(await page.text(), /n’est plus disponible/)
 }
 
 /**

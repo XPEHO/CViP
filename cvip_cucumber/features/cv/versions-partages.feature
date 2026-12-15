@@ -462,3 +462,39 @@ Fonctionnalité: Versions commerciales et partage au client
     Quand je reprends la session "commercial"
     Et je lis "/versions/{id:version}/shares"
     Alors je reçois le statut 200
+
+  Scénario: Les versions d'un consultant désactivé se lisent mais ne s'écrivent plus, jusqu'à sa réactivation
+    Quand je garde cette session sous le nom "commercial"
+    Et je suis connecté en tant qu’administrateur
+    Et j’envoie une requête PATCH sur "/users/{id:cible}" avec le corps :
+      """
+      { "active": false }
+      """
+    Alors je reçois le statut 200
+    Quand je reprends la session "commercial"
+    Et je lis "/versions/{id:version}"
+    Alors je reçois le statut 200
+    Quand j’envoie une requête PATCH sur "/versions/{id:version}" avec le corps :
+      """
+      { "name": "{tag} Autre nom" }
+      """
+    Alors je reçois l’erreur "CONSULTANT_INACTIVE" avec le statut 409
+    Quand j’envoie une requête POST sur "/versions/{id:version}/duplicate"
+    Alors je reçois l’erreur "CONSULTANT_INACTIVE" avec le statut 409
+    Quand j’envoie une requête POST sur "/versions/{id:version}/shares" avec le corps :
+      """
+      { "recipients": [{ "name": "Cy Client", "email": "cy-{tag}@client.example" }] }
+      """
+    Alors je reçois l’erreur "CONSULTANT_INACTIVE" avec le statut 409
+    Quand je suis connecté en tant qu’administrateur
+    Et j’envoie une requête PATCH sur "/users/{id:cible}" avec le corps :
+      """
+      { "active": true }
+      """
+    Alors je reçois le statut 200
+    Quand je reprends la session "commercial"
+    Et j’envoie une requête PATCH sur "/versions/{id:version}" avec le corps :
+      """
+      { "name": "{tag} Autre nom" }
+      """
+    Alors je reçois le statut 200

@@ -48,7 +48,8 @@ const FORMAT_1 = {
 
 test('les versions stockées passent au format 2 puis en reviennent, sans changer leur date', async () => {
   const { pool, url } = database
-  await migrate(url, 'down', 1)
+  // Back before the migration of the format 2, and before the one that follows it.
+  await migrate(url, 'down', 2)
   await pool.query(`INSERT INTO skill (name, category) VALUES ('Vue.js', 'Front-end')`)
   const {
     rows: [consultant],
@@ -90,7 +91,7 @@ test('les versions stockées passent au format 2 puis en reviennent, sans change
   })
   assert.equal(upgraded.updated_at.toISOString(), '2026-01-01T00:00:00.000Z')
 
-  await migrate(url, 'down', 1)
+  await migrate(url, 'down', 2)
   const downgraded = await stored()
   assert.equal(downgraded.document_format, 1)
   assert.deepEqual(downgraded.content, FORMAT_1.content)

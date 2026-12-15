@@ -330,6 +330,7 @@ export const toConsultantResponse = (consultant: ConsultantSummary) => ({
   last_name: consultant.lastName,
   job_title: consultant.jobTitle,
   cv_updated_at: consultant.cvUpdatedAt,
+  active: consultant.active,
   skills: consultant.skills,
 })
 

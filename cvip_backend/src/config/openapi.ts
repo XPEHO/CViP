@@ -426,6 +426,10 @@ const schemas: Json = {
       last_name: { type: 'string' },
       job_title: nullable({ type: 'string' }),
       cv_updated_at: date,
+      active: {
+        type: 'boolean',
+        description: 'Faux une fois le consultant désactivé : ses versions ne se modifient plus',
+      },
       skills: {
         ...array({ type: 'string' }),
         description: 'Compétences du CV maître, dans l’ordre du CV',
@@ -765,7 +769,7 @@ const domainPaths: Json = {
     patch: withAccess('manageAccounts', {
       tags: ['Comptes'],
       summary: 'Active, désactive un compte ou change ses rôles',
-      description: `Les RH gèrent les comptes consultant ; les rôles ne sont changés que par les ${rolesOf('assignRoles')}. Personne ne change ses propres rôles ni ne se désactive. Désactiver un compte ferme ses sessions et, pour un consultant, révoque dans la même transaction les partages et destinataires encore actifs de ses versions : leurs liens répondent « n’est plus disponible », et réactiver le compte ne les rouvre pas.`,
+      description: `Les RH gèrent les comptes consultant ; les rôles ne sont changés que par les ${rolesOf('assignRoles')}. Personne ne change ses propres rôles ni ne se désactive. Désactiver un compte ferme ses sessions et, pour un consultant, désactive aussi sa fiche et révoque dans la même transaction les partages et destinataires encore actifs de ses versions : leurs liens répondent « n’est plus disponible ». Ses versions restent lisibles mais ne se créent, ne se modifient, ne se dupliquent ni ne se partagent plus (\`CONSULTANT_INACTIVE\`). Réactiver le compte réactive la fiche et rouvre l’écriture, mais pas les liens révoqués.`,
       parameters: [idParam],
       requestBody: { required: true, ...json(ref('AccountUpdate')) },
       responses: {
@@ -792,8 +796,15 @@ const domainPaths: Json = {
     get: withAccess('readAllCvs', {
       tags: ['CV'],
       summary: 'Recherche des consultants (nom, prénom ou compétence)',
-      parameters: [query('q', { type: 'string' }, 'Recherche')],
-      responses: { 200: { description: 'Consultants', ...json(array(ref('Consultant'))) } },
+      description: `Les consultants désactivés n’y figurent pas, sauf avec \`include_inactive\` réservé aux ${rolesOf('manageAccounts')} (\`FORBIDDEN\` sinon).`,
+      parameters: [
+        query('q', { type: 'string' }, 'Recherche'),
+        query('include_inactive', { type: 'boolean' }, 'Inclut les consultants désactivés'),
+      ],
+      responses: {
+        200: { description: 'Consultants', ...json(array(ref('Consultant'))) },
+        400: validation,
+      },
     }),
   },
   '/consultants/{id}/cv': {
@@ -848,6 +859,7 @@ const domainPaths: Json = {
         201: { description: 'Version', ...json(ref('Version')) },
         400: validation,
         404: missing('CONSULTANT_NOT_FOUND'),
+        409: conflict(['CONSULTANT_INACTIVE']),
       },
     }),
   },
@@ -872,7 +884,7 @@ const domainPaths: Json = {
         200: { description: 'Version', ...json(ref('Version')) },
         400: validation,
         404: missing('VERSION_NOT_FOUND'),
-        409: conflict(['VERSION_LOCKED']),
+        409: conflict(['VERSION_LOCKED', 'CONSULTANT_INACTIVE']),
       },
     }),
   },
@@ -884,6 +896,7 @@ const domainPaths: Json = {
       responses: {
         201: { description: 'Copie', ...json(ref('Version')) },
         404: missing('VERSION_NOT_FOUND'),
+        409: conflict(['CONSULTANT_INACTIVE']),
       },
     }),
   },
@@ -899,7 +912,7 @@ const domainPaths: Json = {
         200: { description: 'Version resynchronisée', ...json(ref('ResyncedVersion')) },
         400: validation,
         404: missing('VERSION_NOT_FOUND'),
-        409: conflict(['VERSION_LOCKED']),
+        409: conflict(['VERSION_LOCKED', 'CONSULTANT_INACTIVE']),
       },
     }),
   },
@@ -934,14 +947,14 @@ const domainPaths: Json = {
       summary:
         'Partage la version : un lien et un mot de passe par destinataire, affichés une seule fois',
       description:
-        'Une version envoyée se partage encore à d’autres destinataires ; une version archivée ne se partage plus (`VERSION_LOCKED`).',
+        'Une version envoyée se partage encore à d’autres destinataires ; une version archivée ne se partage plus (`VERSION_LOCKED`). Les versions d’un consultant désactivé ne se partagent plus (`CONSULTANT_INACTIVE`).',
       parameters: [idParam],
       requestBody: { required: true, ...json(ref('ShareRequest')) },
       responses: {
         201: { description: 'Liens créés', ...json(ref('IssuedShare')) },
         400: validation,
         404: missing('VERSION_NOT_FOUND'),
-        409: conflict(['VERSION_LOCKED']),
+        409: conflict(['VERSION_LOCKED', 'CONSULTANT_INACTIVE']),
       },
     }),
   },

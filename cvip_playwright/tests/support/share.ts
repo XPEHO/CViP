@@ -20,13 +20,15 @@ async function call<T>(
   path: string,
   data: unknown,
   token?: string,
+  method: 'POST' | 'PATCH' = 'POST',
 ): Promise<T> {
-  const response = await api.post(`/api${path}`, {
+  const response = await api.fetch(`/api${path}`, {
+    method,
     data,
     headers: token ? { Cookie: `cvip_session=${token}` } : {},
   })
   if (!response.ok())
-    throw new Error(`POST ${path} : ${response.status()} ${await response.text()}`)
+    throw new Error(`${method} ${path} : ${response.status()} ${await response.text()}`)
   return (await response.json()) as T
 }
 
@@ -71,6 +73,46 @@ export async function issuePersonalLink(
     )
     const [link] = share.recipients as [{ path: string; password: string }]
     return { ...link, consultant: `Camille Test${tag}` }
+  } finally {
+    await api.dispose()
+  }
+}
+
+/** Names of two consultants created for a list test: one still active, one deactivated. */
+export interface ConsultantPair {
+  active: string
+  deactivated: string
+}
+
+/**
+ * As the E2E administrator, creates two consultants and deactivates the second one (their account is
+ * disabled, which disables their record), and returns their display names as the list shows them.
+ */
+export async function issueDeactivatedConsultant(
+  playwright: PlaywrightWorkerArgs['playwright'],
+): Promise<ConsultantPair> {
+  const api = await playwright.request.newContext({ baseURL: BASE_URL })
+  try {
+    const token = process.env.E2E_ADMIN_TOKEN
+    if (!token) throw new Error('E2E_ADMIN_TOKEN manque : la mise en place globale n’a pas tourné.')
+    const tag = `${Date.now()}${Math.floor(Math.random() * 1000)}`
+    /** Creates a consultant account whose last name starts with this kind. */
+    const create = (kind: string) =>
+      call<{ id: string }>(
+        api,
+        '/users',
+        {
+          email: `pw-${kind}-${tag}@example.org`,
+          roles: ['consultant'],
+          first_name: 'Camille',
+          last_name: `${kind}${tag}`,
+        },
+        token,
+      )
+    await create('Actif')
+    const leaving = await create('Sorti')
+    await call(api, `/users/${leaving.id}`, { active: false }, token, 'PATCH')
+    return { active: `Camille Actif${tag}`, deactivated: `Camille Sorti${tag}` }
   } finally {
     await api.dispose()
   }

@@ -18,6 +18,7 @@ import {
   ShareNotFoundError,
   ShareRecipientNotFoundError,
   UnknownSectorError,
+  ConsultantInactiveError,
   VersionLockedError,
   VersionNotFoundError,
 } from '../services/cv.errors.ts'
@@ -70,6 +71,11 @@ const CODES: [ErrorClass, ErrorCode, string][] = [
     VersionLockedError,
     'VERSION_LOCKED',
     'Une version envoyée ou archivée ne se modifie plus : dupliquez-la pour en envoyer une nouvelle.',
+  ],
+  [
+    ConsultantInactiveError,
+    'CONSULTANT_INACTIVE',
+    'Ce consultant est désactivé : ses versions ne se modifient ni ne se partagent plus.',
   ],
   [ShareNotFoundError, 'SHARE_NOT_FOUND', 'Partage introuvable.'],
   [ShareRecipientNotFoundError, 'SHARE_RECIPIENT_NOT_FOUND', 'Destinataire introuvable.'],

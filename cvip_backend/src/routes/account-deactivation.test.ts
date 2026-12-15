@@ -5,7 +5,9 @@ import {
   signIn,
   startTestDatabase,
   startTestServer,
-  uniqueClientAddress,
+  assertUnavailable,
+  shareVersion,
+  visit,
 } from '../test-utils/integration.ts'
 import type { ApiClient, TestDatabase, TestServer } from '../test-utils/integration.ts'
 
@@ -13,13 +15,6 @@ let database: TestDatabase
 let server: TestServer
 let admin: ApiClient
 let sales: ApiClient
-
-/** Request on a public page, from its own client address (the public pages are rate-limited per address). */
-const visit = (path: string) =>
-  fetch(`${server.baseUrl}${path}`, {
-    redirect: 'manual',
-    headers: { 'x-forwarded-for': uniqueClientAddress() },
-  })
 
 /** Creates a consultant account through the API; returns the account and consultant ids. */
 const createConsultant = async (tag: string) => {
@@ -31,19 +26,6 @@ const createConsultant = async (tag: string) => {
   })
   assert.equal(res.status, 201, JSON.stringify(res.body))
   return { userId: res.body.id as string, consultantId: res.body.consultant_id as string }
-}
-
-/** Creates a version of the consultant and shares it with one recipient; returns the ids and the link. */
-const shareVersion = async (consultantId: string, tag: string, client: ApiClient = sales) => {
-  const version = await client.post(`/consultants/${consultantId}/versions`, { name: `AO ${tag}` })
-  assert.equal(version.status, 201, JSON.stringify(version.body))
-  const issued = await client.post(`/versions/${version.body.id}/shares`, {
-    recipients: [{ name: 'Alex Client', email: `alex-${tag}@client.example` }],
-  })
-  assert.equal(issued.status, 201, JSON.stringify(issued.body))
-  const [link] = issued.body.recipients as { id: string; path: string }[]
-  assert.ok(link)
-  return { versionId: version.body.id as string, recipientId: link.id, path: link.path }
 }
 
 /** Number of shares and of recipients still active on the versions of a consultant. */
@@ -58,13 +40,6 @@ const activeCounts = async (consultantId: string) => {
     [consultantId],
   )
   return rows[0]
-}
-
-/** Asserts that the link answers the page « n’est plus disponible ». */
-const assertUnavailable = async (path: string) => {
-  const page = await visit(path)
-  assert.equal(page.status, 404)
-  assert.match(await page.text(), /n’est plus disponible/)
 }
 
 before(async () => {
@@ -85,25 +60,25 @@ describe('désactivation d’un consultant', () => {
   test('ses partages actifs sont révoqués, ceux des autres consultants restent ouverts', async () => {
     const leaving = await createConsultant('sortant')
     const staying = await createConsultant('restant')
-    const first = await shareVersion(leaving.consultantId, 'sortant-1')
-    const second = await shareVersion(leaving.consultantId, 'sortant-2')
-    const other = await shareVersion(staying.consultantId, 'restant')
-    assert.equal((await visit(first.path)).status, 200)
+    const first = await shareVersion(sales, leaving.consultantId, 'sortant-1')
+    const second = await shareVersion(sales, leaving.consultantId, 'sortant-2')
+    const other = await shareVersion(sales, staying.consultantId, 'restant')
+    assert.equal((await visit(server, first.path)).status, 200)
     assert.deepEqual(await activeCounts(leaving.consultantId), { links: 2, recipients: 2 })
 
     const res = await admin.patch(`/users/${leaving.userId}`, { active: false })
     assert.equal(res.status, 200, JSON.stringify(res.body))
 
     assert.deepEqual(await activeCounts(leaving.consultantId), { links: 0, recipients: 0 })
-    await assertUnavailable(first.path)
-    await assertUnavailable(second.path)
-    assert.equal((await visit(other.path)).status, 200)
+    await assertUnavailable(server, first.path)
+    await assertUnavailable(server, second.path)
+    assert.equal((await visit(server, other.path)).status, 200)
     assert.deepEqual(await activeCounts(staying.consultantId), { links: 1, recipients: 1 })
   })
 
   test('les révocations déjà posées gardent leur date', async () => {
     const leaving = await createConsultant('deja-revoque')
-    const shared = await shareVersion(leaving.consultantId, 'deja-revoque')
+    const shared = await shareVersion(sales, leaving.consultantId, 'deja-revoque')
     assert.equal((await sales.post(`/share-recipients/${shared.recipientId}/revoke`)).status, 204)
     const before = await database.pool.query<{ revoked_at: Date }>(
       'SELECT revoked_at FROM share_recipient WHERE id = $1',
@@ -127,22 +102,22 @@ describe('désactivation d’un consultant', () => {
 
   test('réactiver le compte ne rouvre pas les liens révoqués', async () => {
     const leaving = await createConsultant('reactive')
-    const shared = await shareVersion(leaving.consultantId, 'reactive')
+    const shared = await shareVersion(sales, leaving.consultantId, 'reactive')
     assert.equal((await admin.patch(`/users/${leaving.userId}`, { active: false })).status, 200)
     assert.equal((await admin.patch(`/users/${leaving.userId}`, { active: true })).status, 200)
 
-    await assertUnavailable(shared.path)
+    await assertUnavailable(server, shared.path)
     assert.deepEqual(await activeCounts(leaving.consultantId), { links: 0, recipients: 0 })
   })
 
   test('une autre modification du compte ne touche pas aux partages', async () => {
     const staying = await createConsultant('modifie')
-    const shared = await shareVersion(staying.consultantId, 'modifie')
+    const shared = await shareVersion(sales, staying.consultantId, 'modifie')
 
     assert.equal((await admin.patch(`/users/${staying.userId}`, { name: 'Autre Nom' })).status, 200)
     assert.equal((await admin.patch(`/users/${staying.userId}`, { active: true })).status, 200)
 
-    assert.equal((await visit(shared.path)).status, 200)
+    assert.equal((await visit(server, shared.path)).status, 200)
     assert.deepEqual(await activeCounts(staying.consultantId), { links: 1, recipients: 1 })
   })
 
@@ -150,19 +125,19 @@ describe('désactivation d’un consultant', () => {
     const seller = await createAccount(database, 'commercial-sortant@example.com', ['commercial'])
     const consultant = await createConsultant('partage-par-un-autre')
     const shared = await shareVersion(
+      await signIn(server.api, 'commercial-sortant@example.com'),
       consultant.consultantId,
       'partage-par-un-autre',
-      await signIn(server.api, 'commercial-sortant@example.com'),
     )
 
     assert.equal((await admin.patch(`/users/${seller}`, { active: false })).status, 200)
 
-    assert.equal((await visit(shared.path)).status, 200)
+    assert.equal((await visit(server, shared.path)).status, 200)
   })
 
   test('la révocation et la désactivation se font dans une seule transaction', async () => {
     const leaving = await createConsultant('rollback')
-    const shared = await shareVersion(leaving.consultantId, 'rollback')
+    const shared = await shareVersion(sales, leaving.consultantId, 'rollback')
     // The account update fails after the shares were revoked: nothing must stay revoked.
     await database.pool.query(`
       CREATE FUNCTION refuse_account_change() RETURNS trigger AS $$
@@ -179,7 +154,7 @@ describe('désactivation d’un consultant', () => {
       await database.pool.query('DROP FUNCTION refuse_account_change()')
     }
 
-    assert.equal((await visit(shared.path)).status, 200)
+    assert.equal((await visit(server, shared.path)).status, 200)
     assert.deepEqual(await activeCounts(leaving.consultantId), { links: 1, recipients: 1 })
     const { rows } = await database.pool.query<{ active: boolean }>(
       'SELECT active FROM app_user WHERE id = $1',

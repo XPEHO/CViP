@@ -18,7 +18,7 @@ import { getId } from '../mappers/http.mapper.ts'
 import { currentUser } from '../middleware/auth.middleware.ts'
 import type { CvService } from '../services/cv.service.ts'
 import { sendCvHtml, sendCvPdf } from '../utils/cv-response.ts'
-import { parseQueryString } from '../utils/validation.ts'
+import { parseQueryBoolean, parseQueryString } from '../utils/validation.ts'
 
 /** HTTP handlers of the CVs, versions and shares. */
 export interface CvController {
@@ -48,7 +48,12 @@ export const pdfName = (version: CvVersion): string =>
 export const createCvController = (service: CvService): CvController => ({
   handleListConsultants: async (req, res) => {
     const q = parseQueryString(req.query.q, 'q')?.trim() || undefined
-    res.json((await service.listConsultants(currentUser(req), q)).map(toConsultantResponse))
+    const includeInactive = parseQueryBoolean(req.query.include_inactive, 'include_inactive')
+    res.json(
+      (await service.listConsultants(currentUser(req), { q, includeInactive })).map(
+        toConsultantResponse,
+      ),
+    )
   },
 
   handleGetMasterCv: async (req, res) => {

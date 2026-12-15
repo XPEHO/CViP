@@ -8,7 +8,7 @@ import type { CvRepository } from '../repositories/cv.repository.ts'
 import type { RecipientAccess, VersionRepository } from '../repositories/version.repository.ts'
 import { ForbiddenError } from './auth.errors.ts'
 import type { AuthUser } from './auth.service.ts'
-import { UnknownSectorError, VersionLockedError } from './cv.errors.ts'
+import { ConsultantInactiveError, UnknownSectorError, VersionLockedError } from './cv.errors.ts'
 import { createCvService } from './cv.service.ts'
 import type { CvRendering } from './cv.service.ts'
 
@@ -84,6 +84,10 @@ const setup = (
     /** Version found once the write holds the lock on its row, when another request changed it meanwhile. */
     writing?: CvVersion
     master?: CvContent
+    /** Whether the consultant of the versions is still active once the write holds the lock; `true` by default. */
+    consultantActive?: boolean
+    /** Whether the consultant is still active once the write holds the lock, when it was deactivated meanwhile. */
+    consultantActiveOnWrite?: boolean
   } = {},
 ) => {
   const calls = {
@@ -94,9 +98,15 @@ const setup = (
     updated: [] as unknown[],
     pages: [] as unknown[],
     pdfs: [] as unknown[],
+    listed: [] as unknown[],
   }
+  const consultant = { active: options.consultantActive ?? true }
+  const consultantOnWrite = { active: options.consultantActiveOnWrite ?? consultant.active }
   const cvs = {
-    listConsultants: async () => [],
+    listConsultants: async (filter: unknown) => {
+      calls.listed.push(filter)
+      return []
+    },
     load: async () => ({ content: options.master ?? content(), updatedAt: NOW }),
     save: async (_id: string, _content: CvContent, references: unknown) => {
       calls.saved.push(references)
@@ -107,25 +117,27 @@ const setup = (
   } as unknown as CvRepository
   const versions = {
     findById: async () => options.version ?? version,
+    consultantState: async () => consultant,
     update: async (
       _id: string,
       values: Partial<CvVersion>,
-      guard?: (stored: CvVersion) => void,
+      guard?: (stored: CvVersion, consultant: { active: boolean }) => void,
     ) => {
-      guard?.(options.writing ?? options.version ?? version)
+      guard?.(options.writing ?? options.version ?? version, consultantOnWrite)
       calls.updated.push(values)
       return { ...(options.version ?? version), ...values }
     },
-    create: async (values: unknown) => {
+    create: async (values: unknown, guard?: (consultant: { active: boolean }) => void) => {
+      guard?.(consultantOnWrite)
       calls.created.push(values)
       return version
     },
     createShare: async (
       link: unknown,
       recipients: { name: string }[],
-      guard?: (stored: CvVersion) => void,
+      guard?: (stored: CvVersion, consultant: { active: boolean }) => void,
     ) => {
-      guard?.(options.writing ?? options.version ?? version)
+      guard?.(options.writing ?? options.version ?? version, consultantOnWrite)
       calls.shares.push({ link, recipients })
       return { link, recipients: recipients.map((r, i) => ({ id: `r${i}`, name: r.name })) }
     },
@@ -179,7 +191,10 @@ describe('droits sur les CV', () => {
     await service.getMasterCv(userWith(['consultant'], 'c1'), 'c1')
     await assert.rejects(service.getMasterCv(userWith(['consultant'], 'c2'), 'c1'), ForbiddenError)
     await service.getMasterCv(userWith(['commercial']), 'c1')
-    await assert.rejects(service.listConsultants(userWith(['consultant'], 'c1')), ForbiddenError)
+    await assert.rejects(
+      service.listConsultants(userWith(['consultant'], 'c1'), {}),
+      ForbiddenError,
+    )
   })
 
   test('le CV maître se modifie par son consultant ou un administrateur, jamais par un commercial', async () => {
@@ -469,6 +484,75 @@ describe('version envoyée ou archivée', () => {
       await service.revokeShare(commercial, 's1')
       await service.revokeRecipient(commercial, 'r1')
     }
+  })
+})
+
+describe('consultant désactivé', () => {
+  const commercial = userWith(['commercial'])
+  const share = {
+    recipients: [{ name: 'Alex', email: 'alex@client.example' }],
+    expiresInDays: 30,
+    allowDownload: false,
+  }
+
+  test('ses versions ne se créent, ne se modifient, ne se dupliquent ni ne se partagent plus', async () => {
+    const { service, calls } = setup({ consultantActive: false })
+    const refused = [
+      service.createVersion(commercial, 'c1', 'AO'),
+      service.updateVersion(commercial, 'v1', { name: 'Autre nom' }),
+      service.updateVersion(commercial, 'v1', { status: 'archived' }),
+      service.duplicateVersion(commercial, 'v1'),
+      service.resyncVersion(commercial, 'v1', {}),
+      service.createShare(commercial, 'v1', share),
+    ]
+    for (const attempt of refused) await assert.rejects(attempt, ConsultantInactiveError)
+    assert.deepEqual([calls.created, calls.updated, calls.shares], [[], [], []])
+  })
+
+  test('ses versions se lisent encore, et leurs liens se révoquent', async () => {
+    const { service } = setup({ consultantActive: false })
+    await service.getVersion(commercial, 'v1')
+    await service.renderVersion(commercial, 'v1')
+    await service.revokeShare(commercial, 's1')
+    await service.revokeRecipient(commercial, 'r1')
+  })
+
+  test('le consultant désactivé est refusé avant la règle de la version', async () => {
+    const { service } = setup({ consultantActive: false, version: { ...version, status: 'sent' } })
+    await assert.rejects(
+      service.updateVersion(commercial, 'v1', { content: version.content }),
+      ConsultantInactiveError,
+    )
+    await assert.rejects(service.resyncVersion(commercial, 'v1', {}), ConsultantInactiveError)
+  })
+
+  test('un consultant désactivé pendant l’écriture est refusé sous le verrou, avant la règle de la version', async () => {
+    const { service } = setup({
+      consultantActiveOnWrite: false,
+      version: { ...version, status: 'sent' },
+    })
+    await assert.rejects(
+      service.updateVersion(commercial, 'v1', { name: 'Autre nom' }),
+      ConsultantInactiveError,
+    )
+  })
+
+  test('les consultants désactivés ne sont listés que pour les RH et les administrateurs', async () => {
+    const { service, calls } = setup()
+    await service.listConsultants(commercial, { q: 'java' })
+    await service.listConsultants(userWith(['hr']), { includeInactive: true })
+    await service.listConsultants(userWith(['admin']), { includeInactive: true })
+    for (const roles of [['commercial'], ['manager']] as const) {
+      await assert.rejects(
+        service.listConsultants(userWith([...roles]), { includeInactive: true }),
+        ForbiddenError,
+      )
+    }
+    assert.deepEqual(calls.listed, [
+      { q: 'java' },
+      { includeInactive: true },
+      { includeInactive: true },
+    ])
   })
 })
 
