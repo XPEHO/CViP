@@ -216,6 +216,176 @@ describe('VersionView', () => {
     }
   })
 
+  describe('version envoyée', () => {
+    beforeEach(() => {
+      vi.mocked(cvApi.getVersion).mockImplementation(async () => version({ status: 'sent' }))
+      vi.mocked(cvApi.updateVersion).mockImplementation(async (_id, values) => ({
+        ...version({ status: 'sent' }),
+        ...values,
+      }))
+    })
+
+    it('s’affiche en lecture seule, sauf son nom et son statut, et propose de la dupliquer', async () => {
+      vi.mocked(cvApi.listShares).mockResolvedValue([SHARE])
+
+      const { wrapper } = await mountPage()
+
+      const [version_, content, layout] = wrapper.findAll('fieldset.card')
+      expect(version_!.attributes('disabled')).toBeUndefined()
+      expect(content!.attributes('disabled')).toBeDefined()
+      expect(layout!.attributes('disabled')).toBeDefined()
+      expect(wrapper.get('.locked-notice').text()).toContain('Version envoyée')
+      expect(wrapper.get('.locked-notice').text()).toContain('dupliquez-la')
+      expect(wrapper.findAll('#status option').map((o) => o.text())).toEqual([
+        'Envoyée',
+        'Archivée',
+      ])
+      expect(wrapper.find('#status').attributes('disabled')).toBeUndefined()
+      const labels = wrapper.findAll('.actions > button').map((b) => b.text())
+      expect(labels).toContain('Dupliquer')
+      expect(labels).not.toContain('Resynchroniser')
+      // Sharing to other recipients and revoking stay possible.
+      expect(wrapper.find('.share__new form').exists()).toBe(true)
+      expect(wrapper.find('button[aria-label^="Révoquer"]').exists()).toBe(true)
+    })
+
+    it('n’envoie que le nom et le statut à l’enregistrement', async () => {
+      const { wrapper } = await mountPage()
+
+      await wrapper.get('#name').setValue('AO renommé')
+      await wrapper.get('#version-form').trigger('submit')
+      await flushPromises()
+
+      expect(cvApi.updateVersion).toHaveBeenCalledWith('v1', { name: 'AO renommé', status: 'sent' })
+      expect(wrapper.get('output').text()).toBe('Version enregistrée.')
+    })
+
+    it('n’archive qu’après confirmation, qui prévient que les liens actifs seront coupés', async () => {
+      vi.mocked(cvApi.listShares).mockResolvedValue([SHARE])
+      const { wrapper } = await mountPage()
+
+      await wrapper.get('#status').setValue('archived')
+      await wrapper.get('#version-form').trigger('submit')
+
+      const dialog = wrapper.get('#archive-dialog')
+      expect(dialog.attributes('open')).toBeDefined()
+      expect(dialog.text()).toContain('Archiver cette version ?')
+      expect(dialog.text()).toContain('1 lien actif sera coupé')
+      expect(dialog.text()).toContain('n’est plus disponible')
+      expect(cvApi.updateVersion).not.toHaveBeenCalled()
+    })
+
+    it('annuler l’archivage ne change rien et garde le statut enregistré', async () => {
+      const { wrapper } = await mountPage()
+      await wrapper.get('#status').setValue('archived')
+      await wrapper.get('#version-form').trigger('submit')
+
+      await wrapper
+        .get('#archive-dialog')
+        .findAll('button')
+        .find((b) => b.text() === 'Annuler')!
+        .trigger('click')
+      await flushPromises()
+
+      expect(cvApi.updateVersion).not.toHaveBeenCalled()
+      expect((wrapper.get('#status').element as HTMLSelectElement).value).toBe('sent')
+    })
+
+    it('archive après confirmation : lien coupés, partage retiré, version en lecture seule', async () => {
+      const revoked: Share = {
+        ...SHARE,
+        revoked_at: '2027-02-01T00:00:00Z',
+        recipients: SHARE.recipients.map((r) => ({ ...r, revoked_at: '2027-02-01T00:00:00Z' })),
+      }
+      vi.mocked(cvApi.listShares).mockResolvedValueOnce([SHARE]).mockResolvedValue([revoked])
+      vi.mocked(cvApi.updateVersion).mockImplementation(async (_id, values) => ({
+        ...version({ status: 'sent' }),
+        ...values,
+      }))
+      const { wrapper } = await mountPage()
+      await wrapper.get('#status').setValue('archived')
+      await wrapper.get('#version-form').trigger('submit')
+
+      await wrapper
+        .get('#archive-dialog')
+        .findAll('button')
+        .find((b) => b.text() === 'Archiver')!
+        .trigger('click')
+      await flushPromises()
+
+      expect(cvApi.updateVersion).toHaveBeenCalledWith('v1', {
+        name: 'AO fictif',
+        status: 'archived',
+      })
+      expect(cvApi.listShares).toHaveBeenCalledTimes(2)
+      expect(wrapper.get('output').text()).toContain('liens sont coupés')
+      expect(wrapper.find('.share__new form').exists()).toBe(false)
+      expect(wrapper.get('.share__archived').text()).toContain('ne se partage plus')
+      expect(wrapper.get('.share__sent').text()).toContain('Révoqué')
+      expect(wrapper.get('#status').attributes('disabled')).toBeDefined()
+    })
+  })
+
+  describe('version archivée', () => {
+    beforeEach(() => {
+      vi.mocked(cvApi.getVersion).mockImplementation(async () => version({ status: 'archived' }))
+    })
+
+    it('ne se modifie que par son nom, ne se partage plus et se duplique', async () => {
+      vi.mocked(cvApi.updateVersion).mockImplementation(async (_id, values) => ({
+        ...version({ status: 'archived' }),
+        ...values,
+      }))
+      const { wrapper } = await mountPage()
+
+      expect(wrapper.get('.locked-notice').text()).toContain('Version archivée')
+      expect(wrapper.get('.locked-notice').text()).toContain('liens sont coupés')
+      expect(wrapper.findAll('#status option').map((o) => o.text())).toEqual(['Archivée'])
+      expect(wrapper.get('#status').attributes('disabled')).toBeDefined()
+      expect(wrapper.get('#name').attributes('disabled')).toBeUndefined()
+      expect(wrapper.find('.share__new form').exists()).toBe(false)
+      expect(wrapper.findAll('.actions > button').map((b) => b.text())).toContain('Dupliquer')
+
+      await wrapper.get('#name').setValue('Archive renommée')
+      await wrapper.get('#version-form').trigger('submit')
+      await flushPromises()
+
+      // Already archived: no confirmation, only the name and the status travel.
+      expect(wrapper.find('#archive-dialog[open]').exists()).toBe(false)
+      expect(cvApi.updateVersion).toHaveBeenCalledWith('v1', {
+        name: 'Archive renommée',
+        status: 'archived',
+      })
+    })
+  })
+
+  it('archiver un brouillon sans lien actif le dit dans la confirmation', async () => {
+    const { wrapper } = await mountPage()
+
+    await wrapper.get('#status').setValue('archived')
+    await wrapper.get('#version-form').trigger('submit')
+
+    expect(wrapper.get('#archive-dialog').text()).toContain('Aucun lien actif')
+  })
+
+  it('un brouillon enregistre toujours son contenu et sa présentation', async () => {
+    vi.mocked(cvApi.updateVersion).mockImplementation(async (_id, values) => ({
+      ...version(),
+      ...values,
+    }))
+    const { wrapper } = await mountPage()
+
+    await wrapper.get('#version-form').trigger('submit')
+    await flushPromises()
+
+    expect(Object.keys(vi.mocked(cvApi.updateVersion).mock.calls[0]![1]!).sort()).toEqual([
+      'content',
+      'layout',
+      'name',
+      'status',
+    ])
+  })
+
   it('enregistre le nom, le statut, le contenu et la présentation modifiés', async () => {
     vi.mocked(cvApi.updateVersion).mockImplementation(async (_id, values) => ({
       ...version(),

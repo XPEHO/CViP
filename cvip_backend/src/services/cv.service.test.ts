@@ -81,6 +81,8 @@ const setup = (
     locked?: boolean
     stored?: RecipientAccess
     version?: CvVersion
+    /** Version found once the write holds the lock on its row, when another request changed it meanwhile. */
+    writing?: CvVersion
     master?: CvContent
   } = {},
 ) => {
@@ -105,7 +107,12 @@ const setup = (
   } as unknown as CvRepository
   const versions = {
     findById: async () => options.version ?? version,
-    update: async (_id: string, values: Partial<CvVersion>) => {
+    update: async (
+      _id: string,
+      values: Partial<CvVersion>,
+      guard?: (stored: CvVersion) => void,
+    ) => {
+      guard?.(options.writing ?? options.version ?? version)
       calls.updated.push(values)
       return { ...(options.version ?? version), ...values }
     },
@@ -113,10 +120,17 @@ const setup = (
       calls.created.push(values)
       return version
     },
-    createShare: async (link: unknown, recipients: { name: string }[]) => {
+    createShare: async (
+      link: unknown,
+      recipients: { name: string }[],
+      guard?: (stored: CvVersion) => void,
+    ) => {
+      guard?.(options.writing ?? options.version ?? version)
       calls.shares.push({ link, recipients })
       return { link, recipients: recipients.map((r, i) => ({ id: `r${i}`, name: r.name })) }
     },
+    revokeShare: async () => true,
+    revokeRecipient: async () => true,
     findRecipientByTokenHash: async (hash: string) =>
       hash === 'sha:valid' ? (options.stored ?? access()) : null,
     reservePasswordAttempt: async () => !options.locked,
@@ -327,6 +341,134 @@ describe('mise à jour d’une version', () => {
         ['Nouvelle', null, null],
       ],
     )
+  })
+})
+
+describe('version envoyée ou archivée', () => {
+  const commercial = userWith(['commercial'])
+  /** Version stored with this status. */
+  const stored = (status: CvVersion['status']) => ({ ...version, status }) as CvVersion
+  const share = {
+    recipients: [{ name: 'Alex', email: 'alex@client.example' }],
+    expiresInDays: 30,
+    allowDownload: false,
+  }
+
+  test('le contenu et la mise en page ne se modifient plus, même identiques ou avec un nom valide', async () => {
+    for (const status of ['sent', 'archived'] as const) {
+      const { service, calls } = setup({ version: stored(status) })
+      for (const values of [
+        { content: version.content },
+        { layout: LAYOUT },
+        { name: 'Nouveau nom', content: version.content },
+        { name: 'Nouveau nom', status, layout: LAYOUT },
+      ]) {
+        await assert.rejects(
+          service.updateVersion(commercial, 'v1', values),
+          VersionLockedError,
+          `${status} ${Object.keys(values).join('+')}`,
+        )
+      }
+      assert.deepEqual(calls.updated, [], status)
+    }
+  })
+
+  test('une version envoyée se renomme et s’archive, son statut inchangé est accepté', async () => {
+    const { service, calls } = setup({ version: stored('sent') })
+    await service.updateVersion(commercial, 'v1', { name: 'Autre nom' })
+    await service.updateVersion(commercial, 'v1', { name: 'Autre nom', status: 'sent' })
+    await service.updateVersion(commercial, 'v1', { status: 'archived' })
+    assert.deepEqual(calls.updated, [
+      { name: 'Autre nom' },
+      { name: 'Autre nom', status: 'sent' },
+      { status: 'archived' },
+    ])
+  })
+
+  test('une version envoyée ou archivée ne revient ni en brouillon ni en prête', async () => {
+    for (const status of ['sent', 'archived'] as const) {
+      const { service, calls } = setup({ version: stored(status) })
+      for (const target of ['draft', 'ready'] as const) {
+        await assert.rejects(
+          service.updateVersion(commercial, 'v1', { status: target }),
+          VersionLockedError,
+          `${status} → ${target}`,
+        )
+      }
+      assert.deepEqual(calls.updated, [], status)
+    }
+  })
+
+  test('une version archivée peut seulement être renommée : elle ne repasse pas en envoyée', async () => {
+    const { service, calls } = setup({ version: stored('archived') })
+    await service.updateVersion(commercial, 'v1', { name: 'Autre nom', status: 'archived' })
+    await assert.rejects(
+      service.updateVersion(commercial, 'v1', { status: 'sent' }),
+      VersionLockedError,
+    )
+    assert.deepEqual(calls.updated, [{ name: 'Autre nom', status: 'archived' }])
+  })
+
+  test('un brouillon ou une version prête se modifie et passe en envoyée ou archivée comme avant', async () => {
+    for (const status of ['draft', 'ready'] as const) {
+      const { service, calls } = setup({ version: stored(status) })
+      await service.updateVersion(commercial, 'v1', { content: version.content, status: 'sent' })
+      await service.updateVersion(commercial, 'v1', { status: 'archived' })
+      assert.equal(calls.updated.length, 2, status)
+    }
+  })
+
+  test('le refus passe après les droits et la recherche de la version', async () => {
+    await assert.rejects(
+      setup({ version: stored('sent') }).service.updateVersion(userWith(['manager']), 'v1', {
+        content: version.content,
+      }),
+      ForbiddenError,
+    )
+  })
+
+  test('une version changée par une autre requête pendant l’écriture est refusée sous le verrou', async () => {
+    const { service, calls } = setup({ version: stored('draft'), writing: stored('sent') })
+    await assert.rejects(
+      service.updateVersion(commercial, 'v1', { content: version.content }),
+      VersionLockedError,
+    )
+    await assert.rejects(service.resyncVersion(commercial, 'v1', {}), VersionLockedError)
+    assert.deepEqual(calls.updated, [])
+  })
+
+  test('une version archivée ne se partage plus, une version envoyée se partage à d’autres destinataires', async () => {
+    const archived = setup({ version: stored('archived') })
+    await assert.rejects(archived.service.createShare(commercial, 'v1', share), VersionLockedError)
+    assert.deepEqual(archived.calls.shares, [])
+
+    const sent = setup({ version: stored('sent') })
+    const issued = await sent.service.createShare(commercial, 'v1', share)
+    assert.equal(issued.recipients.length, 1)
+    assert.equal(sent.calls.shares.length, 1)
+  })
+
+  test('un partage créé pendant l’archivage est refusé sous le verrou', async () => {
+    const { service, calls } = setup({ version: stored('ready'), writing: stored('archived') })
+    await assert.rejects(service.createShare(commercial, 'v1', share), VersionLockedError)
+    assert.deepEqual(calls.shares, [])
+  })
+
+  test('un lien d’une version archivée ne s’ouvre plus, même resté actif en base', async () => {
+    const open = access()
+    assert.ok(await setup({ stored: open }).service.openShare('valid'))
+    const archived = { ...open, version: stored('archived') }
+    assert.equal(await setup({ stored: archived }).service.openShare('valid'), null)
+    const sent = { ...open, version: stored('sent') }
+    assert.ok(await setup({ stored: sent }).service.openShare('valid'))
+  })
+
+  test('la révocation d’un partage ou d’un destinataire reste permise sur une version envoyée ou archivée', async () => {
+    for (const status of ['sent', 'archived'] as const) {
+      const { service } = setup({ version: stored(status) })
+      await service.revokeShare(commercial, 's1')
+      await service.revokeRecipient(commercial, 'r1')
+    }
   })
 })
 
