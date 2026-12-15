@@ -11,6 +11,8 @@ const props = defineProps<{
   /** Links just created, whose passwords are only shown now. */
   issued: IssuedLink[]
   canEdit: boolean
+  /** Archived version: its links are cut and it can no longer be shared. */
+  archived?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -61,7 +63,14 @@ async function copy(text: string): Promise<void> {
 <template>
   <section class="share">
     <div class="share__new">
-      <form v-if="canEdit" class="card" @submit.prevent="submit">
+      <section v-if="canEdit && archived" class="card share__archived">
+        <h2>Nouveau partage</h2>
+        <p>
+          Cette version est archivée : ses liens sont coupés et elle ne se partage plus.
+          Dupliquez-la pour la partager de nouveau avec des corrections.
+        </p>
+      </section>
+      <form v-else-if="canEdit" class="card" @submit.prevent="submit">
         <h2>Nouveau partage</h2>
         <fieldset>
           <legend>Destinataires</legend>

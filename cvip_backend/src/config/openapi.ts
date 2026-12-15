@@ -864,12 +864,15 @@ const domainPaths: Json = {
     patch: withAccess('writeVersions', {
       tags: ['Versions'],
       summary: 'Modifie le nom, le statut, le contenu ou la mise en page',
+      description:
+        'Une version envoyée ou archivée ne se modifie plus : le client garde ce qu’il a reçu, et on la duplique pour corriger. Toute requête qui contient `content` ou `layout` est refusée en entier (`VERSION_LOCKED`), même si les valeurs sont identiques. Une version envoyée accepte son nom et le passage à « Archivée » ; une version archivée n’accepte que son nom. Ni l’une ni l’autre ne revient en « Brouillon » ou « Prête », et une version archivée ne repasse pas en « Envoyée ». Passer une version en « Archivée » révoque, dans la même transaction, ses partages et ses destinataires encore actifs : leurs liens répondent « n’est plus disponible ».',
       parameters: [idParam],
       requestBody: { required: true, ...json(ref('VersionUpdate')) },
       responses: {
         200: { description: 'Version', ...json(ref('Version')) },
         400: validation,
         404: missing('VERSION_NOT_FOUND'),
+        409: conflict(['VERSION_LOCKED']),
       },
     }),
   },
@@ -930,12 +933,15 @@ const domainPaths: Json = {
       tags: ['Partages'],
       summary:
         'Partage la version : un lien et un mot de passe par destinataire, affichés une seule fois',
+      description:
+        'Une version envoyée se partage encore à d’autres destinataires ; une version archivée ne se partage plus (`VERSION_LOCKED`).',
       parameters: [idParam],
       requestBody: { required: true, ...json(ref('ShareRequest')) },
       responses: {
         201: { description: 'Liens créés', ...json(ref('IssuedShare')) },
         400: validation,
         404: missing('VERSION_NOT_FOUND'),
+        409: conflict(['VERSION_LOCKED']),
       },
     }),
   },

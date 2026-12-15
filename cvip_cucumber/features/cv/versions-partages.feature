@@ -357,3 +357,87 @@ Fonctionnalité: Versions commerciales et partage au client
     Et je lis "/versions/{id:mienne}/shares"
     Alors je reçois le statut 200
     Et la liste contient 1 élément
+
+  Scénario: Une version envoyée ou archivée ne se modifie plus, hors son nom et son archivage
+    Quand l'élément "partage" est créé sur "/versions/{id:version}/shares" avec le corps :
+      """
+      { "recipients": [{ "name": "Ari Client", "email": "ari-{tag}@client.example" }] }
+      """
+    Et j’envoie une requête PATCH sur "/versions/{id:version}" avec le corps :
+      """
+      {
+        "name": "{tag} AO refusé",
+        "content": {
+          "first_name": "Camille", "last_name": "{tag}", "job_title": "Titre modifié", "years_of_experience": 8,
+          "summary": "", "skills": [], "languages": [], "education": [], "certifications": [],
+          "experiences": [], "sectors": [], "interests": ""
+        }
+      }
+      """
+    Alors je reçois l’erreur "VERSION_LOCKED" avec le statut 409
+    Quand j’envoie une requête PATCH sur "/versions/{id:version}" avec le corps :
+      """
+      { "layout": { "order": ["summary"], "hidden": [], "featured_categories": [], "anonymized": true } }
+      """
+    Alors je reçois l’erreur "VERSION_LOCKED" avec le statut 409
+    Quand j’envoie une requête PATCH sur "/versions/{id:version}" avec le corps :
+      """
+      { "status": "draft" }
+      """
+    Alors je reçois l’erreur "VERSION_LOCKED" avec le statut 409
+    Quand je lis "/versions/{id:version}"
+    Alors le champ "name" vaut "{tag} AO"
+    Et le champ "status" vaut "sent"
+    Quand j’envoie une requête PATCH sur "/versions/{id:version}" avec le corps :
+      """
+      { "name": "{tag} AO renommé", "status": "sent" }
+      """
+    Alors je reçois le statut 200
+    Et le champ "name" vaut "{tag} AO renommé"
+    Quand j’envoie une requête PATCH sur "/versions/{id:version}" avec le corps :
+      """
+      { "status": "archived" }
+      """
+    Alors je reçois le statut 200
+    Quand j’envoie une requête PATCH sur "/versions/{id:version}" avec le corps :
+      """
+      { "status": "sent" }
+      """
+    Alors je reçois l’erreur "VERSION_LOCKED" avec le statut 409
+    Quand j’envoie une requête PATCH sur "/versions/{id:version}" avec le corps :
+      """
+      { "name": "{tag} AO archivé" }
+      """
+    Alors je reçois le statut 200
+    Et le champ "status" vaut "archived"
+    Quand j’envoie une requête POST sur "/versions/{id:version}/duplicate"
+    Alors je reçois le statut 201
+    Et le champ "status" vaut "draft"
+
+  Scénario: Une version envoyée se partage encore, archiver coupe ses liens et une version archivée ne se partage plus
+    Quand l'élément "partage" est créé sur "/versions/{id:version}/shares" avec le corps :
+      """
+      { "recipients": [{ "name": "Ari Client", "email": "ari-{tag}@client.example" }] }
+      """
+    Et l'élément "autre partage" est créé sur "/versions/{id:version}/shares" avec le corps :
+      """
+      { "recipients": [{ "name": "Bo Client", "email": "bo-{tag}@client.example" }] }
+      """
+    Et le destinataire 1 de "partage" saisit son mot de passe
+    Alors la page répond avec le statut 303
+    Quand j’envoie une requête PATCH sur "/versions/{id:version}" avec le corps :
+      """
+      { "status": "archived" }
+      """
+    Alors je reçois le statut 200
+    Quand le destinataire 1 de "partage" ouvre son lien
+    Alors la page répond avec le statut 404
+    Et la page contient "n’est plus disponible"
+    Quand le destinataire 1 de "autre partage" ouvre son lien
+    Alors la page répond avec le statut 404
+    Et la page contient "n’est plus disponible"
+    Quand j’envoie une requête POST sur "/versions/{id:version}/shares" avec le corps :
+      """
+      { "recipients": [{ "name": "Cy Client", "email": "cy-{tag}@client.example" }] }
+      """
+    Alors je reçois l’erreur "VERSION_LOCKED" avec le statut 409
