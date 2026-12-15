@@ -9,6 +9,7 @@ import { UserDuplicateError } from '../services/auth.errors.ts'
 import { isUniqueViolation } from '../utils/pg-error.ts'
 import { clearAllAttempts, clearAttempts, reserveAttempt } from './attempts.ts'
 import type { AttemptPolicy } from './attempts.ts'
+import { revokeConsultantShares } from './share-revocation.ts'
 
 /** Account with its password hash, read only for authentication. */
 export type UserWithHash = User & { passwordHash: string }
@@ -176,6 +177,10 @@ export const createUserRepository = (dataSource: DataSource): UserRepository => 
           lock: { mode: 'pessimistic_write' },
         })
         if (!user) return null
+        // The links of the consultant's versions are cut in the same transaction as the deactivation.
+        if (change.active === false && user.consultantId) {
+          await revokeConsultantShares(manager, user.consultantId)
+        }
         const values: QueryDeepPartialEntity<User> = {}
         if (change.roles) values.roles = change.roles
         if (change.roles && change.consultant && !user.consultantId) {

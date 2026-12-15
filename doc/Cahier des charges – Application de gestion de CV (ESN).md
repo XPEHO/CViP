@@ -119,7 +119,7 @@ Les CV sont des données personnelles : la sécurité des liens de partage et la
 **Sécurité**
 
 - Authentification des utilisateurs internes gérée par l'application, sans dépendance au fournisseur d'identité de l'entreprise : identifiant e-mail + mot de passe haché (Argon2id ou bcrypt), politique de robustesse des mots de passe, limitation des tentatives et verrouillage temporaire, réinitialisation par un RH ou un administrateur avec mot de passe provisoire à durée limitée et changement obligatoire à la première connexion, expiration de session et déconnexion ; MFA (TOTP) recommandée.
-- Seuls les comptes actifs peuvent se connecter ; la désactivation d'un compte invalide ses sessions en cours.
+- Seuls les comptes actifs peuvent se connecter ; la désactivation d'un compte invalide ses sessions en cours et, pour un consultant, révoque les partages actifs de ses versions (les liens répondent « n'est plus disponible » ; la réactivation ne les rouvre pas).
 - Contrôle d'accès par rôle (RBAC) appliqué côté serveur sur chaque requête.
 - Liens de partage : un jeton aléatoire d'au moins 128 bits par destinataire, mot de passe généré et haché, limitation des tentatives, expiration par défaut (ex. 30 jours), pas d'indexation par les moteurs de recherche (`noindex`).
 - HTTPS partout, chiffrement des données au repos, sauvegardes quotidiennes chiffrées.

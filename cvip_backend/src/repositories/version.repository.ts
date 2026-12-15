@@ -1,14 +1,15 @@
 /** Access to the commercial versions, the shares, their recipients and their views. */
 import { CV_DOCUMENT_FORMAT } from 'cvip_cv_render/document'
 import type { CvContact, CvSkill } from 'cvip_cv_render/document'
-import type { DataSource, EntityManager } from 'typeorm'
-import { In, IsNull } from 'typeorm'
+import type { DataSource } from 'typeorm'
+import { IsNull } from 'typeorm'
 import { CvVersion } from '../entities/CvVersion.ts'
 import { ShareAttempt } from '../entities/PasswordAttempt.ts'
 import { User } from '../entities/User.ts'
 import { ShareLink, ShareRecipient, ShareView } from '../entities/Share.ts'
 import { clearAttempts, reserveAttempt } from './attempts.ts'
 import type { AttemptPolicy } from './attempts.ts'
+import { revokeActiveShares } from './share-revocation.ts'
 
 /** Values of a new version. */
 export type NewVersion = Pick<
@@ -100,21 +101,6 @@ const inCurrentFormat = (version: CvVersion): CvVersion => {
   return version
 }
 
-/** Revokes the shares and recipients of a version still active; those already revoked keep their date. */
-const revokeActiveShares = async (manager: EntityManager, versionId: string) => {
-  const linkIds = (
-    await manager.find(ShareLink, { select: { id: true }, where: { versionId } })
-  ).map((link) => link.id)
-  if (linkIds.length === 0) return
-  const at = new Date()
-  await manager.update(ShareLink, { versionId, revokedAt: IsNull() }, { revokedAt: at })
-  await manager.update(
-    ShareRecipient,
-    { linkId: In(linkIds), revokedAt: IsNull() },
-    { revokedAt: at },
-  )
-}
-
 /** Subject of the password attempts on a personal link. */
 const RECIPIENT_SUBJECT = { property: 'recipientId', column: 'recipient_id' }
 
@@ -167,7 +153,7 @@ export const createVersionRepository = (dataSource: DataSource): VersionReposito
           values.content || values.layout ? { documentFormat: CV_DOCUMENT_FORMAT } : {}
         await manager.update(CvVersion, { id }, { ...values, ...written })
         if (values.status === 'archived' && stored.status !== 'archived') {
-          await revokeActiveShares(manager, id)
+          await revokeActiveShares(manager, [id])
         }
         const version = await manager.findOneBy(CvVersion, { id })
         return version && inCurrentFormat(version)

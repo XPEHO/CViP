@@ -441,3 +441,24 @@ Fonctionnalité: Versions commerciales et partage au client
       { "recipients": [{ "name": "Cy Client", "email": "cy-{tag}@client.example" }] }
       """
     Alors je reçois l’erreur "VERSION_LOCKED" avec le statut 409
+
+  Scénario: Désactiver un consultant révoque ses partages actifs
+    Quand l'élément "partage" est créé sur "/versions/{id:version}/shares" avec le corps :
+      """
+      { "recipients": [{ "name": "Ari Client", "email": "ari-{tag}@client.example" }] }
+      """
+    Et le destinataire 1 de "partage" ouvre son lien
+    Alors la page répond avec le statut 200
+    Quand je garde cette session sous le nom "commercial"
+    Et je suis connecté en tant qu’administrateur
+    Et j’envoie une requête PATCH sur "/users/{id:cible}" avec le corps :
+      """
+      { "active": false }
+      """
+    Alors je reçois le statut 200
+    Quand le destinataire 1 de "partage" ouvre son lien
+    Alors la page répond avec le statut 404
+    Et la page contient "n’est plus disponible"
+    Quand je reprends la session "commercial"
+    Et je lis "/versions/{id:version}/shares"
+    Alors je reçois le statut 200

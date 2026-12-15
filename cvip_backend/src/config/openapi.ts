@@ -765,7 +765,7 @@ const domainPaths: Json = {
     patch: withAccess('manageAccounts', {
       tags: ['Comptes'],
       summary: 'Active, désactive un compte ou change ses rôles',
-      description: `Les RH gèrent les comptes consultant ; les rôles ne sont changés que par les ${rolesOf('assignRoles')}. Personne ne change ses propres rôles ni ne se désactive.`,
+      description: `Les RH gèrent les comptes consultant ; les rôles ne sont changés que par les ${rolesOf('assignRoles')}. Personne ne change ses propres rôles ni ne se désactive. Désactiver un compte ferme ses sessions et, pour un consultant, révoque dans la même transaction les partages et destinataires encore actifs de ses versions : leurs liens répondent « n’est plus disponible », et réactiver le compte ne les rouvre pas.`,
       parameters: [idParam],
       requestBody: { required: true, ...json(ref('AccountUpdate')) },
       responses: {
