@@ -20,6 +20,7 @@ export type Capability =
   | 'writeVersions'
   | 'manageAccounts'
   | 'assignRoles'
+  | 'manageClients'
   | 'writeReferentials'
 
 /** Signed-in user. */

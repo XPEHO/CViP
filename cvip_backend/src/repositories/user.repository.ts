@@ -51,6 +51,29 @@ export interface AccountChange extends AccountContact {
   active?: boolean
 }
 
+/** Account offered in a choice: its identifier and the name shown for it. */
+export interface AccountOption {
+  id: string
+  name: string
+}
+
+/** SQL expression of the name shown for the account of this alias: its name, else its e-mail. */
+export const accountLabel = (alias: string): string => `coalesce(${alias}.name, ${alias}.email)`
+
+/** Whether an active account holding one of the roles has this identifier; the row stays locked against changes until the transaction ends. */
+export const lockActiveWithRole = async (
+  manager: EntityManager,
+  id: string,
+  roles: readonly UserRole[],
+): Promise<boolean> =>
+  (await manager
+    .createQueryBuilder(User, 'u')
+    .select('u.id')
+    .where('u.id = :id AND u.active = true', { id })
+    .andWhere('u.roles && CAST(:roles AS user_role[])', { roles })
+    .setLock('pessimistic_read')
+    .getOne()) !== null
+
 /** Persistence operations of the accounts. */
 export interface UserRepository {
   findByEmailWithHash: (email: string) => Promise<UserWithHash | null>
@@ -59,6 +82,8 @@ export interface UserRepository {
   list: () => Promise<User[]>
   /** Whether an active administrator account exists. */
   hasAdministrator: () => Promise<boolean>
+  /** Active accounts holding one of the roles, by name. */
+  listActiveWithRoles: (roles: readonly UserRole[]) => Promise<AccountOption[]>
   create: (values: NewUser) => Promise<User>
   /** Counts a login attempt from this address before the password check; `false` while it is locked. */
   reserveLoginAttempt: (
@@ -112,6 +137,16 @@ export const createUserRepository = (dataSource: DataSource): UserRepository => 
     findByIdWithHash: (id) => withHash('u.id = :value', id),
     findById: (id) => users.findOneBy({ id }),
     list: () => users.find({ order: { email: 'ASC' } }),
+
+    listActiveWithRoles: (roles) =>
+      users
+        .createQueryBuilder('u')
+        .select('u.id', 'id')
+        .addSelect(accountLabel('u'), 'name')
+        .where('u.active = true')
+        .andWhere('u.roles && CAST(:roles AS user_role[])', { roles })
+        .orderBy(`lower(${accountLabel('u')})`)
+        .getRawMany<AccountOption>(),
 
     hasAdministrator: async () =>
       (await users

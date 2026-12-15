@@ -9,6 +9,7 @@ import { createRequireSession, requirePasswordChanged } from './middleware/auth.
 import { rejectCrossSiteWrites } from './middleware/cross-site.middleware.ts'
 import { handleError, handleNotFound } from './middleware/error.middleware.ts'
 import { createAuthRouters } from './routes/auth.routes.ts'
+import { createClientRouter } from './routes/client.routes.ts'
 import { createCvRouters } from './routes/cv.routes.ts'
 import { createHealthRouter } from './routes/health.routes.ts'
 import { createReferentialsRouter } from './routes/index.ts'
@@ -53,6 +54,7 @@ export const createApp = (services: AppServices): Express => {
   app.use(requirePasswordChanged)
   app.use(accountRouter)
   app.use(cvRouter)
+  app.use('/clients', createClientRouter(services.clients))
   app.use(createReferentialsRouter(services))
 
   app.use(handleNotFound)

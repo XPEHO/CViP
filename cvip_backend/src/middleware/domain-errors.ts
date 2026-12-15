@@ -1,4 +1,4 @@
-/** Single table translating the business errors of accounts, CVs, versions and shares into API errors. */
+/** Single table translating the business errors of accounts, CVs, versions, shares and clients into API errors. */
 import {
   AuthRequiredError,
   CrossSiteRequestError,
@@ -13,6 +13,13 @@ import {
   UserNotFoundError,
   WeakPasswordError,
 } from '../services/auth.errors.ts'
+import {
+  ClientArchivedError,
+  ClientContactNotFoundError,
+  ClientDuplicateError,
+  ClientInvalidReferenceError,
+  ClientNotFoundError,
+} from '../services/client.errors.ts'
 import {
   ConsultantNotFoundError,
   ShareNotFoundError,
@@ -79,6 +86,15 @@ const CODES: [ErrorClass, ErrorCode, string][] = [
   ],
   [ShareNotFoundError, 'SHARE_NOT_FOUND', 'Partage introuvable.'],
   [ShareRecipientNotFoundError, 'SHARE_RECIPIENT_NOT_FOUND', 'Destinataire introuvable.'],
+  [ClientNotFoundError, 'CLIENT_NOT_FOUND', 'Client introuvable.'],
+  [ClientContactNotFoundError, 'CLIENT_CONTACT_NOT_FOUND', 'Contact introuvable.'],
+  [ClientDuplicateError, 'CLIENT_DUPLICATE', ''],
+  [
+    ClientArchivedError,
+    'CLIENT_ARCHIVED',
+    'Ce client est archivé : restaurez-le pour modifier sa fiche ou ses contacts.',
+  ],
+  [ClientInvalidReferenceError, 'CLIENT_INVALID_REFERENCE', ''],
 ]
 
 /** API error of a business error, or `null` if the error is not one of the table. */

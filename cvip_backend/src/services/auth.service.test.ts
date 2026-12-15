@@ -96,6 +96,7 @@ const setup = (
       return account({ sessionVersion: 4, mustChangePassword: false })
     },
     endSessions: async () => undefined,
+    listActiveWithRoles: async () => [],
     updateAccount: async (_id: string, change: unknown) => {
       calls.updates.push(change)
       return user

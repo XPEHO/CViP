@@ -1,6 +1,6 @@
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { migrate, startTestDatabase } from '../test-utils/integration.ts'
+import { migrate, migrateBefore, startTestDatabase } from '../test-utils/integration.ts'
 import type { TestDatabase } from '../test-utils/integration.ts'
 
 // Ephemeral database owned by this file: the test moves the schema down and up again.
@@ -13,6 +13,9 @@ before(async () => {
 after(async () => {
   await database.stop()
 })
+
+/** Migration that moves the stored versions to the format 2. */
+const FORMAT_2_MIGRATION = '1796600000000_cv-charte-xpeho'
 
 /** Version stored in format 1, before the XPEHO template. */
 const FORMAT_1 = {
@@ -48,8 +51,8 @@ const FORMAT_1 = {
 
 test('les versions stockées passent au format 2 puis en reviennent, sans changer leur date', async () => {
   const { pool, url } = database
-  // Back before the migration of the format 2, and before the one that follows it.
-  await migrate(url, 'down', 2)
+  // Back before the migration of the format 2, and so before the ones that follow it.
+  await migrateBefore(url, FORMAT_2_MIGRATION)
   await pool.query(`INSERT INTO skill (name, category) VALUES ('Vue.js', 'Front-end')`)
   const {
     rows: [consultant],
@@ -91,7 +94,7 @@ test('les versions stockées passent au format 2 puis en reviennent, sans change
   })
   assert.equal(upgraded.updated_at.toISOString(), '2026-01-01T00:00:00.000Z')
 
-  await migrate(url, 'down', 2)
+  await migrateBefore(url, FORMAT_2_MIGRATION)
   const downgraded = await stored()
   assert.equal(downgraded.document_format, 1)
   assert.deepEqual(downgraded.content, FORMAT_1.content)

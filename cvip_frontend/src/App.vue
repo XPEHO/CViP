@@ -17,6 +17,7 @@ const NAVIGATION: { name: RouteName; label: string }[] = [
   { name: RouteName.MySkills, label: 'Mes compétences' },
   { name: RouteName.MyTraining, label: 'Formations & certifications' },
   { name: RouteName.Consultants, label: 'Consultants' },
+  { name: RouteName.Clients, label: 'Clients' },
   { name: RouteName.Accounts, label: 'Comptes' },
   { name: RouteName.Referentials, label: 'Référentiels' },
   { name: RouteName.ChangePassword, label: 'Mot de passe' },

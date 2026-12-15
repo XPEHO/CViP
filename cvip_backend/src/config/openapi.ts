@@ -7,6 +7,7 @@ import {
 } from 'cvip_cv_render/document'
 import { CV_VERSION_STATUSES } from '../entities/CvVersion.ts'
 import { USER_ROLES } from '../entities/roles.ts'
+import { CLIENT_LIMITS, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from '../mappers/client.mapper.ts'
 import { MAX_SHARE_RECIPIENTS } from '../mappers/cv.mapper.ts'
 import { CAPABILITIES, PERMISSIONS } from '../services/permissions.ts'
 import type { Capability } from '../services/permissions.ts'
@@ -57,6 +58,8 @@ const idParam: Json = {
   required: true,
   schema: { type: 'string', format: 'uuid' },
 }
+/** Path parameter `contactId` (UUID) of a client contact. */
+const contactIdParam: Json = { ...idParam, name: 'contactId' }
 /** Optional query parameter. */
 const query = (name: string, schema: Json, description: string): Json => ({
   name,
@@ -224,6 +227,34 @@ const accountContact: Record<string, Json> = {
     description: 'Nom affiché dans l’encart « Ingénieur d’affaires » des CV envoyés par ce compte',
   },
   phone: nullable({ type: 'string', pattern: PHONE_RE.source }),
+}
+/** Fields of a client contact, as written and as read. */
+const contactFields: Record<string, Json> = {
+  name: { type: 'string', maxLength: CLIENT_LIMITS.person },
+  job_title: nullable({ type: 'string', maxLength: CLIENT_LIMITS.person }),
+  email: nullable({ type: 'string', format: 'email' }),
+  phone: nullable({ type: 'string', pattern: PHONE_RE.source }),
+}
+/** Fields of a client sheet that are written, as written and as read. */
+const clientFields: Record<string, Json> = {
+  name: {
+    type: 'string',
+    maxLength: CLIENT_LIMITS.name,
+    description: 'Raison sociale, unique à la casse près',
+  },
+  siret: nullable({
+    type: 'string',
+    description: '14 chiffres, avec ou sans espaces ; aucun contrôle de clé',
+  }),
+  sector_id: nullable(uuid),
+  address: nullable({ type: 'string', maxLength: CLIENT_LIMITS.address }),
+  postal_code: nullable({ type: 'string', maxLength: CLIENT_LIMITS.postalCode }),
+  city: nullable({ type: 'string', maxLength: CLIENT_LIMITS.place }),
+  country: nullable({ type: 'string', maxLength: CLIENT_LIMITS.place }),
+  email_domain: nullable({
+    type: 'string',
+    description: 'Avec ou sans « @ » à l’écriture ; lu sans « @ » et en minuscules',
+  }),
 }
 /** Schema of an ISO 8601 date and time. */
 const date: Json = { type: 'string', format: 'date-time' }
@@ -417,6 +448,70 @@ const schemas: Json = {
       last_name: { type: 'string', description: 'Pour ajouter le rôle consultant' },
       ...accountContact,
     },
+  },
+  ClientOwner: {
+    type: 'object',
+    properties: {
+      id: uuid,
+      name: { type: 'string', description: 'Nom du compte, à défaut son e-mail' },
+    },
+  },
+  ClientContact: { type: 'object', properties: { id: uuid, ...contactFields } },
+  ClientContactInput: { type: 'object', required: ['name'], properties: contactFields },
+  ClientContactUpdate: { type: 'object', minProperties: 1, properties: contactFields },
+  ClientSummary: {
+    type: 'object',
+    properties: {
+      id: uuid,
+      name: { type: 'string' },
+      sector_id: nullable(uuid),
+      sector_name: nullable({ type: 'string' }),
+      city: nullable({ type: 'string' }),
+      owner_id: uuid,
+      owner_name: { type: 'string' },
+      contact_count: { type: 'integer', minimum: 0 },
+      archived_at: nullable(date),
+    },
+  },
+  ClientPage: {
+    type: 'object',
+    properties: {
+      items: array(ref('ClientSummary')),
+      total: {
+        type: 'integer',
+        minimum: 0,
+        description: 'Nombre de clients qui répondent aux critères, toutes pages confondues',
+      },
+    },
+  },
+  Client: {
+    type: 'object',
+    properties: {
+      id: uuid,
+      ...clientFields,
+      sector_name: nullable({ type: 'string' }),
+      owner_id: uuid,
+      owner_name: { type: 'string' },
+      archived_at: nullable(date),
+      created_at: date,
+      contacts: array(ref('ClientContact')),
+    },
+  },
+  ClientInput: {
+    type: 'object',
+    required: ['name'],
+    properties: {
+      ...clientFields,
+      owner_id: {
+        ...uuid,
+        description: 'Responsable d’affaires ; le compte connecté par défaut',
+      },
+    },
+  },
+  ClientUpdate: {
+    type: 'object',
+    minProperties: 1,
+    properties: { ...clientFields, owner_id: uuid },
   },
   Consultant: {
     type: 'object',
@@ -1012,6 +1107,143 @@ const domainPaths: Json = {
         200: pdf,
         403: html('Appareil sans accès, ou téléchargement non autorisé'),
         404: unavailable,
+      },
+    }),
+  },
+  '/clients': {
+    get: withAccess('manageClients', {
+      tags: ['Clients'],
+      summary: 'Liste des clients, par nom',
+      description:
+        'Les clients archivés n’y figurent pas, sauf avec `include_archived`. `mine` ne garde que les clients dont le compte connecté est le responsable d’affaires.',
+      parameters: [
+        query('q', { type: 'string' }, 'Recherche dans la raison sociale'),
+        query('sector_id', uuid, 'Secteur du client'),
+        query('mine', { type: 'boolean' }, 'Mes clients uniquement'),
+        query('include_archived', { type: 'boolean' }, 'Inclut les clients archivés'),
+        query(
+          'limit',
+          { type: 'integer', minimum: 1, maximum: MAX_PAGE_SIZE, default: DEFAULT_PAGE_SIZE },
+          'Nombre de clients par page',
+        ),
+        query('offset', { type: 'integer', minimum: 0, default: 0 }, 'Clients à passer'),
+      ],
+      responses: {
+        200: { description: 'Une page de clients', ...json(ref('ClientPage')) },
+        400: validation,
+      },
+    }),
+    post: withAccess('manageClients', {
+      tags: ['Clients'],
+      summary: 'Crée un client',
+      description: `Le compte connecté en devient le responsable d’affaires, sauf \`owner_id\` : un compte actif de ${rolesOf('manageClients')}. Le secteur doit exister dans le référentiel, actif et non fusionné.`,
+      requestBody: { required: true, ...json(ref('ClientInput')) },
+      responses: {
+        201: { description: 'Client', ...json(ref('Client')) },
+        400: errorResponse('Entrée invalide (`VALIDATION_ERROR`, `CLIENT_INVALID_REFERENCE`)'),
+        409: conflict(['CLIENT_DUPLICATE']),
+      },
+    }),
+  },
+  '/clients/owners': {
+    get: withAccess('manageClients', {
+      tags: ['Clients'],
+      summary: 'Comptes qui peuvent être responsables d’affaires',
+      responses: { 200: { description: 'Comptes', ...json(array(ref('ClientOwner'))) } },
+    }),
+  },
+  '/clients/{id}': {
+    get: withAccess('manageClients', {
+      tags: ['Clients'],
+      summary: 'Fiche d’un client et de ses contacts',
+      description: 'Un client archivé reste lisible.',
+      parameters: [idParam],
+      responses: {
+        200: { description: 'Client', ...json(ref('Client')) },
+        400: validation,
+        404: missing('CLIENT_NOT_FOUND'),
+      },
+    }),
+    patch: withAccess('manageClients', {
+      tags: ['Clients'],
+      summary: 'Modifie la fiche d’un client',
+      description:
+        'Un champ à `null` est effacé, sauf la raison sociale et le responsable d’affaires. Un client archivé ne se modifie plus (`CLIENT_ARCHIVED`) : on le restaure d’abord.',
+      parameters: [idParam],
+      requestBody: { required: true, ...json(ref('ClientUpdate')) },
+      responses: {
+        200: { description: 'Client', ...json(ref('Client')) },
+        400: errorResponse('Entrée invalide (`VALIDATION_ERROR`, `CLIENT_INVALID_REFERENCE`)'),
+        404: missing('CLIENT_NOT_FOUND'),
+        409: conflict(['CLIENT_DUPLICATE', 'CLIENT_ARCHIVED']),
+      },
+    }),
+  },
+  '/clients/{id}/archive': {
+    post: withAccess('manageClients', {
+      tags: ['Clients'],
+      summary: 'Archive un client',
+      description:
+        'Un client ne se supprime pas : archivé, il quitte la liste et sa fiche ne se modifie plus, mais son nom et son SIRET restent réservés. Sans effet s’il est déjà archivé.',
+      parameters: [idParam],
+      responses: {
+        200: { description: 'Client', ...json(ref('Client')) },
+        400: validation,
+        404: missing('CLIENT_NOT_FOUND'),
+      },
+    }),
+  },
+  '/clients/{id}/restore': {
+    post: withAccess('manageClients', {
+      tags: ['Clients'],
+      summary: 'Restaure un client archivé',
+      description: 'Sans effet s’il n’est pas archivé.',
+      parameters: [idParam],
+      responses: {
+        200: { description: 'Client', ...json(ref('Client')) },
+        400: validation,
+        404: missing('CLIENT_NOT_FOUND'),
+      },
+    }),
+  },
+  '/clients/{id}/contacts': {
+    post: withAccess('manageClients', {
+      tags: ['Clients'],
+      summary: 'Ajoute un contact à un client',
+      description:
+        'Les contacts sont des données personnelles : ils sont supprimés avec leur fiche.',
+      parameters: [idParam],
+      requestBody: { required: true, ...json(ref('ClientContactInput')) },
+      responses: {
+        201: { description: 'Contact', ...json(ref('ClientContact')) },
+        400: validation,
+        404: missing('CLIENT_NOT_FOUND'),
+        409: conflict(['CLIENT_ARCHIVED']),
+      },
+    }),
+  },
+  '/clients/{id}/contacts/{contactId}': {
+    patch: withAccess('manageClients', {
+      tags: ['Clients'],
+      summary: 'Modifie un contact',
+      parameters: [idParam, contactIdParam],
+      requestBody: { required: true, ...json(ref('ClientContactUpdate')) },
+      responses: {
+        200: { description: 'Contact', ...json(ref('ClientContact')) },
+        400: validation,
+        404: errorResponse('`CLIENT_NOT_FOUND`, `CLIENT_CONTACT_NOT_FOUND`'),
+        409: conflict(['CLIENT_ARCHIVED']),
+      },
+    }),
+    delete: withAccess('manageClients', {
+      tags: ['Clients'],
+      summary: 'Supprime un contact',
+      parameters: [idParam, contactIdParam],
+      responses: {
+        204: noContent,
+        400: validation,
+        404: errorResponse('`CLIENT_NOT_FOUND`, `CLIENT_CONTACT_NOT_FOUND`'),
+        409: conflict(['CLIENT_ARCHIVED']),
       },
     }),
   },

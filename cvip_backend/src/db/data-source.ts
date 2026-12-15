@@ -4,6 +4,7 @@ import { DataSource } from 'typeorm'
 import type { EntityManager } from 'typeorm'
 import { config } from '../config/env.ts'
 import { Certification } from '../entities/Certification.ts'
+import { Client, ClientContact } from '../entities/Client.ts'
 import { Consultant } from '../entities/Consultant.ts'
 import { CvVersion } from '../entities/CvVersion.ts'
 import {
@@ -33,6 +34,8 @@ export const AppDataSource = new DataSource({
     SkillLevel,
     Sector,
     Certification,
+    Client,
+    ClientContact,
     User,
     Consultant,
     MasterCv,

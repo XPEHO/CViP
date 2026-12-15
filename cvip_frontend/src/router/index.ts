@@ -60,6 +60,19 @@ const router = createRouter({
       props: true,
     },
     {
+      path: '/clients',
+      name: RouteName.Clients,
+      component: () => import('../views/ClientsView.vue'),
+      meta: { access: 'manageClients' },
+    },
+    {
+      path: '/clients/:id',
+      name: RouteName.Client,
+      component: () => import('../views/ClientView.vue'),
+      meta: { access: 'manageClients' },
+      props: true,
+    },
+    {
       path: '/comptes',
       name: RouteName.Accounts,
       component: () => import('../views/AccountsView.vue'),

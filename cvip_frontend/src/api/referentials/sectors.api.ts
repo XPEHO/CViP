@@ -1,4 +1,5 @@
 /** Business sector referential calls: administration of the sectors. */
+import { request } from '../core/http-client'
 import { referentialApi } from './referential.api'
 
 /** Business sector of the referential; a merged duplicate points to its canonical sector. */
@@ -18,3 +19,6 @@ export interface SectorValues {
 
 /** Administration of the sectors referential. */
 export const sectorsAdmin = referentialApi<Sector, SectorValues>('/sectors', { mergeable: true })
+
+/** Sectors a client can be given: the enabled ones, merged duplicates left out. */
+export const listActiveSectors = (): Promise<Sector[]> => request('/sectors?active=true')

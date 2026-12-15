@@ -25,6 +25,7 @@ export interface ApiClient {
   post: (path: string, body?: unknown) => Promise<ApiResponse>
   patch: (path: string, body?: unknown) => Promise<ApiResponse>
   put: (path: string, body?: unknown) => Promise<ApiResponse>
+  delete: (path: string) => Promise<ApiResponse>
   /** Sends an already serialized body, including malformed JSON. */
   postRaw: (path: string, rawBody: string) => Promise<ApiResponse>
   /** Same client, sending the session cookie of a signed-in user. */
@@ -55,6 +56,19 @@ export const migrate = async (databaseUrl: string, direction: 'up' | 'down', cou
     ...(count === undefined ? {} : { count }),
     log: () => {},
   })
+}
+
+/** Rolls back the migration of this name (file name without extension) and every one applied after it. */
+export const migrateBefore = async (databaseUrl: string, name: string) => {
+  const pool = new pg.Pool({ connectionString: databaseUrl })
+  try {
+    const { rows } = await pool.query<{ name: string }>('SELECT name FROM pgmigrations ORDER BY id')
+    const index = rows.findIndex((row) => row.name === name)
+    if (index === -1) throw new Error(`Migration appliquée introuvable : ${name}`)
+    await migrate(databaseUrl, 'down', rows.length - index)
+  } finally {
+    await pool.end()
+  }
 }
 
 /**
@@ -119,6 +133,7 @@ const createClient = (baseUrl: string, token?: string): ApiClient => {
     post: (path, body) => send('POST', path, json(body)),
     patch: (path, body) => send('PATCH', path, json(body)),
     put: (path, body) => send('PUT', path, json(body)),
+    delete: (path) => send('DELETE', path),
     postRaw: (path, rawBody) => send('POST', path, rawBody),
     as: (sessionToken) => createClient(baseUrl, sessionToken),
   }

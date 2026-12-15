@@ -6,6 +6,7 @@ import {
   createAccount,
   insertConsultant,
   migrate,
+  migrateBefore,
   shareVersion,
   signIn,
   startTestDatabase,
@@ -263,7 +264,7 @@ describe('comptes désactivés avant la règle (migration de rattrapage)', () =>
     // The state left by the previous version: the account is disabled, the record and the links are not.
     await database.pool.query('UPDATE app_user SET active = false WHERE id = $1', [departed.userId])
     // The migration is replayed over the state left by the previous version of the application.
-    await migrate(database.url, 'down', 1)
+    await migrateBefore(database.url, '1797300000000_inactive-consultants')
     await migrate(database.url, 'up')
 
     const active = async (id: string) =>

@@ -37,6 +37,11 @@ export type ApiErrorCode =
   | 'CONSULTANT_INACTIVE'
   | 'SHARE_NOT_FOUND'
   | 'SHARE_RECIPIENT_NOT_FOUND'
+  | 'CLIENT_NOT_FOUND'
+  | 'CLIENT_CONTACT_NOT_FOUND'
+  | 'CLIENT_DUPLICATE'
+  | 'CLIENT_ARCHIVED'
+  | 'CLIENT_INVALID_REFERENCE'
   // Code produced by the client itself: the server did not respond.
   | 'NETWORK_ERROR'
 

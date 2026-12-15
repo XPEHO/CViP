@@ -10,6 +10,8 @@ export enum RouteName {
   ConsultantVersions = 'consultant-versions',
   Version = 'version',
   Accounts = 'accounts',
+  Clients = 'clients',
+  Client = 'client',
   Referentials = 'referentials',
   SkillsReferential = 'skills-referential',
   SkillLevelsReferential = 'skill-levels-referential',

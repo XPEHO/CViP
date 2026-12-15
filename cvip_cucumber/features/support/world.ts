@@ -15,6 +15,8 @@ export class CvipWorld extends World {
   readonly tag = `E2E-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
   /** Base rank of the levels created (high and random so the default scale is left untouched). */
   readonly rank = 1000 + Math.floor(Math.random() * 30000)
+  /** Unique SIRET (14 digits) of the scenario: a SIRET belongs to a single client, and the stack is reused between runs. */
+  readonly siret = `${Date.now()}${Math.floor(Math.random() * 10)}`
   /** Items created by the scenario, retrievable by their short name. */
   readonly items = new Map<string, Record<string, unknown>>()
   /** Address of the client played by the scenario (own counter for the login and page limits). */
@@ -52,10 +54,11 @@ export class CvipWorld extends World {
     return page
   }
 
-  /** Replaces `{tag}`, `{rank}`, `{rank+1}`, `{id:name}` and `{item:name.path}` with the scenario values. */
+  /** Replaces `{tag}`, `{siret}`, `{rank}`, `{rank+1}`, `{id:name}` and `{item:name.path}` with the scenario values. */
   fill(text: string): string {
     return text
       .replaceAll('{tag}', this.tag)
+      .replaceAll('{siret}', this.siret)
       .replaceAll('{rank+1}', String(this.rank + 1))
       .replaceAll('{rank}', String(this.rank))
       .replace(/\{id:([\w-]+)\}/g, (_match, name: string) => this.idOf(name))
