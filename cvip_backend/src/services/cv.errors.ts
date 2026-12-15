@@ -16,6 +16,9 @@ export class VersionNotFoundError extends Error {}
 /** The version was sent or archived: its content stays what the client received, a duplicate takes the changes. */
 export class VersionLockedError extends Error {}
 
+/** The consultant was deactivated: their versions are still readable, but no longer written or shared. */
+export class ConsultantInactiveError extends Error {}
+
 /** No share with this identifier. */
 export class ShareNotFoundError extends Error {}
 

@@ -1,6 +1,8 @@
 import { expect, expectNoA11yViolations, test } from './support/fixtures'
 import { openAs } from './support/api'
 import { inDays, user, version } from './support/data'
+import { BASE_URL } from './support/env'
+import { hasAdministrator, issueDeactivatedConsultant, type ConsultantPair } from './support/share'
 
 const CONSULTANTS = [
   {
@@ -164,5 +166,30 @@ test.describe('liste des consultants', () => {
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Camille Exemple')
     await expect(page.getByRole('link', { name: 'AO fictif — Client exemple' })).toBeVisible()
     await expect(page.getByText('CV maître modifié depuis')).toBeVisible()
+  })
+})
+
+// The filter is applied by the server: this test reads the list of the real backend, as the E2E administrator.
+test.describe('liste des consultants : consultant désactivé', () => {
+  test.skip(!hasAdministrator(), 'E2E_ADMIN_EMAIL et E2E_ADMIN_PASSWORD sont requis.')
+
+  let consultants: ConsultantPair
+  test.beforeAll(async ({ playwright }) => {
+    consultants = await issueDeactivatedConsultant(playwright)
+  })
+
+  test('un consultant désactivé n’apparaît plus dans la liste, les autres restent', async ({
+    page,
+  }) => {
+    await page
+      .context()
+      .addCookies([
+        { name: 'cvip_session', value: process.env.E2E_ADMIN_TOKEN ?? '', url: BASE_URL },
+      ])
+    await page.goto('/consultants')
+
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Consultants')
+    await expect(page.getByRole('row').filter({ hasText: consultants.active })).toBeVisible()
+    await expect(page.getByText(consultants.deactivated)).toHaveCount(0)
   })
 })

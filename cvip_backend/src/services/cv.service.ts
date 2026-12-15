@@ -2,8 +2,13 @@
 import type { CvContact, CvContent, CvDocument, CvLayout } from 'cvip_cv_render/document'
 import type { CvVersion, CvVersionStatus } from '../entities/CvVersion.ts'
 import type { ShareRecipient } from '../entities/Share.ts'
-import type { ConsultantSummary, CvRepository } from '../repositories/cv.repository.ts'
 import type {
+  ConsultantFilter,
+  ConsultantSummary,
+  CvRepository,
+} from '../repositories/cv.repository.ts'
+import type {
+  ConsultantGuard,
   RecipientAccess,
   ShareWithRecipients,
   VersionGuard,
@@ -15,6 +20,7 @@ import { ForbiddenError } from './auth.errors.ts'
 import { assertCan } from './auth.service.ts'
 import type { AuthUser } from './auth.service.ts'
 import {
+  ConsultantInactiveError,
   ConsultantNotFoundError,
   ShareNotFoundError,
   ShareRecipientNotFoundError,
@@ -81,22 +87,38 @@ const breaksLock = (stored: CvVersion, changes: VersionChanges) => {
   return !(stored.status === 'sent' && changes.status === 'archived')
 }
 
+/** Check on the stored version alone, run first by the service and again by the repository under the lock. */
+type StoredGuard = (stored: CvVersion) => void
+
 /** Refuses a change of a locked version; also run by the repository under the lock of the row. */
 const refuseLockedChange =
-  (changes: VersionChanges): VersionGuard =>
+  (changes: VersionChanges): StoredGuard =>
   (stored) => {
     if (breaksLock(stored, changes)) throw new VersionLockedError()
   }
 
 /** Refuses any change of a sent or archived version. */
-const refuseLocked: VersionGuard = (stored) => {
+const refuseLocked: StoredGuard = (stored) => {
   if (isLocked(stored)) throw new VersionLockedError()
 }
 
 /** Refuses the sharing of an archived version. */
-const refuseArchived: VersionGuard = (stored) => {
+const refuseArchived: StoredGuard = (stored) => {
   if (stored.status === 'archived') throw new VersionLockedError()
 }
+
+/** Refuses any write on the versions of a deactivated consultant; also run by the repository under the lock of the consultant. */
+const refuseInactive: ConsultantGuard = (consultant) => {
+  if (!consultant.active) throw new ConsultantInactiveError()
+}
+
+/** Adds the refusal of a deactivated consultant to a guard of the version, ahead of it. */
+const withActiveConsultant =
+  (guard: StoredGuard): VersionGuard =>
+  (stored, consultant) => {
+    refuseInactive(consultant)
+    guard(stored)
+  }
 
 /** Confidentiality notice of the shared page. */
 const CONFIDENTIALITY_NOTICE =
@@ -104,7 +126,8 @@ const CONFIDENTIALITY_NOTICE =
 
 /** Service of the CVs, versions and shares. */
 export interface CvService {
-  listConsultants: (user: AuthUser, q?: string) => Promise<ConsultantSummary[]>
+  /** Consultants matching `q`; the deactivated ones only on request, for the HR and the administrators. */
+  listConsultants: (user: AuthUser, filter: ConsultantFilter) => Promise<ConsultantSummary[]>
   getMasterCv: (
     user: AuthUser,
     consultantId: string,
@@ -198,6 +221,12 @@ export const createCvService = (
     assertCanRead(user, version.consultantId)
     return version
   }
+  /** Version readable by the user, whose consultant is still active: the first check of every write. */
+  const loadWritableVersion = async (user: AuthUser, id: string) => {
+    const version = await loadVersion(user, id)
+    refuseInactive(await versions.consultantState(version.consultantId))
+    return version
+  }
   /** Identifier of each skill name of the CV, resolved (or created) in the referential. */
   const resolveSkills = async (content: CvContent) => {
     const names = [
@@ -227,9 +256,10 @@ export const createCvService = (
     access.version.status !== 'archived'
 
   return {
-    listConsultants: async (user, q) => {
+    listConsultants: async (user, filter) => {
       assertCan(user, 'readAllCvs')
-      return cvs.listConsultants(q)
+      if (filter.includeInactive) assertCan(user, 'manageAccounts')
+      return cvs.listConsultants(filter)
     },
 
     getMasterCv: async (user, consultantId) => {
@@ -274,14 +304,17 @@ export const createCvService = (
     createVersion: async (user, consultantId, name) => {
       assertCan(user, 'writeVersions')
       const { content, updatedAt } = await loadCv(consultantId)
-      return versions.create({
-        consultantId,
-        name,
-        content,
-        layout: rendering.defaultLayout,
-        sourceUpdatedAt: updatedAt,
-        createdBy: user.id,
-      })
+      return versions.create(
+        {
+          consultantId,
+          name,
+          content,
+          layout: rendering.defaultLayout,
+          sourceUpdatedAt: updatedAt,
+          createdBy: user.id,
+        },
+        refuseInactive,
+      )
     },
 
     getVersion: async (user, id) => {
@@ -295,7 +328,7 @@ export const createCvService = (
 
     updateVersion: async (user, id, values) => {
       assertCan(user, 'writeVersions')
-      const stored = await loadVersion(user, id)
+      const stored = await loadWritableVersion(user, id)
       const guard = refuseLockedChange(values)
       guard(stored)
       // A skill category comes from the referential through the stored version, never from the client.
@@ -309,27 +342,34 @@ export const createCvService = (
           category: categories.get(skill.name.toLowerCase()) ?? null,
         })),
       }
-      const updated = await versions.update(id, content ? { ...values, content } : values, guard)
+      const updated = await versions.update(
+        id,
+        content ? { ...values, content } : values,
+        withActiveConsultant(guard),
+      )
       if (!updated) throw new VersionNotFoundError()
       return updated
     },
 
     duplicateVersion: async (user, id) => {
       assertCan(user, 'writeVersions')
-      const version = await loadVersion(user, id)
-      return versions.create({
-        consultantId: version.consultantId,
-        name: `${version.name} (copie)`,
-        content: version.content,
-        layout: version.layout,
-        sourceUpdatedAt: version.sourceUpdatedAt,
-        createdBy: user.id,
-      })
+      const version = await loadWritableVersion(user, id)
+      return versions.create(
+        {
+          consultantId: version.consultantId,
+          name: `${version.name} (copie)`,
+          content: version.content,
+          layout: version.layout,
+          sourceUpdatedAt: version.sourceUpdatedAt,
+          createdBy: user.id,
+        },
+        refuseInactive,
+      )
     },
 
     resyncVersion: async (user, id, options) => {
       assertCan(user, 'writeVersions')
-      const stored = await loadVersion(user, id)
+      const stored = await loadWritableVersion(user, id)
       // Its links show the version live: once sent, the client keeps what was sent and a duplicate takes the changes.
       refuseLocked(stored)
       const master = await loadCv(stored.consultantId)
@@ -337,7 +377,7 @@ export const createCvService = (
       const version = await versions.update(
         id,
         { content, layout, sourceUpdatedAt: master.updatedAt },
-        refuseLocked,
+        withActiveConsultant(refuseLocked),
       )
       if (!version) throw new VersionNotFoundError()
       const outdated = isOutdated(master, { ...version, skills: version.content.skills })
@@ -361,7 +401,7 @@ export const createCvService = (
 
     createShare: async (user, versionId, request) => {
       assertCan(user, 'writeVersions')
-      refuseArchived(await loadVersion(user, versionId))
+      refuseArchived(await loadWritableVersion(user, versionId))
       const issued = await Promise.all(
         request.recipients.map(async (recipient) => {
           const token = crypto.generateToken()
@@ -381,7 +421,7 @@ export const createCvService = (
       const { recipients } = await versions.createShare(
         { versionId, expiresAt, allowDownload: request.allowDownload, createdBy: user.id },
         issued.map((i) => i.values),
-        refuseArchived,
+        withActiveConsultant(refuseArchived),
       )
       // The repository returns the recipients in the order they were given.
       return {

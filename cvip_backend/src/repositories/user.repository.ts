@@ -82,10 +82,13 @@ export interface UserRepository {
 const LOGIN_SUBJECT = { property: 'userId', column: 'user_id' }
 
 /** Creates the consultant record of an account and its empty master CV; returns the consultant id. */
-const createConsultant = async (manager: EntityManager, names: ConsultantNames, email: string) => {
-  const consultant = await manager.save(
-    manager.create(Consultant, { ...names, email, active: true }),
-  )
+const createConsultant = async (
+  manager: EntityManager,
+  names: ConsultantNames,
+  email: string,
+  active: boolean,
+) => {
+  const consultant = await manager.save(manager.create(Consultant, { ...names, email, active }))
   await manager.save(manager.create(MasterCv, { consultantId: consultant.id }))
   return consultant.id
 }
@@ -121,7 +124,7 @@ export const createUserRepository = (dataSource: DataSource): UserRepository => 
       try {
         return await dataSource.transaction(async (manager) => {
           const consultantId = values.consultant
-            ? await createConsultant(manager, values.consultant, values.email)
+            ? await createConsultant(manager, values.consultant, values.email, true)
             : null
           const saved = await manager.save(
             manager.create(User, {
@@ -177,14 +180,22 @@ export const createUserRepository = (dataSource: DataSource): UserRepository => 
           lock: { mode: 'pessimistic_write' },
         })
         if (!user) return null
-        // The links of the consultant's versions are cut in the same transaction as the deactivation.
-        if (change.active === false && user.consultantId) {
-          await revokeConsultantShares(manager, user.consultantId)
+        // The consultant record follows the account, in the same transaction. The record is written first:
+        // it holds the lock that makes a concurrent write on their versions wait, then see them deactivated;
+        // the shares are revoked after it, so that a share committed by such a write is revoked too.
+        if (change.active !== undefined && change.active !== user.active && user.consultantId) {
+          await manager.update(Consultant, { id: user.consultantId }, { active: change.active })
+          if (!change.active) await revokeConsultantShares(manager, user.consultantId)
         }
         const values: QueryDeepPartialEntity<User> = {}
         if (change.roles) values.roles = change.roles
         if (change.roles && change.consultant && !user.consultantId) {
-          values.consultantId = await createConsultant(manager, change.consultant, user.email)
+          values.consultantId = await createConsultant(
+            manager,
+            change.consultant,
+            user.email,
+            change.active ?? user.active,
+          )
         }
         if (change.name !== undefined) values.name = change.name
         if (change.phone !== undefined) values.phone = change.phone

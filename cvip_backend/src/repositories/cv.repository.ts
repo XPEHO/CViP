@@ -24,8 +24,16 @@ export interface ConsultantSummary {
   lastName: string
   jobTitle: string | null
   cvUpdatedAt: Date
+  /** `false` once the consultant was deactivated. */
+  active: boolean
   /** Names of the skills of the master CV, in the order of the CV. */
   skills: string[]
+}
+
+/** Filter of the consultant list: a search text, and whether the deactivated consultants are listed too. */
+export interface ConsultantFilter {
+  q?: string
+  includeInactive?: boolean
 }
 
 /** Master CV of a consultant and the date of its last change. */
@@ -42,7 +50,8 @@ export interface ResolvedReferences {
 
 /** Persistence operations of the master CVs. */
 export interface CvRepository {
-  listConsultants: (q?: string) => Promise<ConsultantSummary[]>
+  /** Active consultants matching `q`; the deactivated ones too with `includeInactive`. */
+  listConsultants: (filter: ConsultantFilter) => Promise<ConsultantSummary[]>
   load: (consultantId: string) => Promise<StoredCv | null>
   /** Replaces the whole content of the master CV; returns `false` if the consultant has none. */
   save: (
@@ -65,20 +74,25 @@ const skillLinks = (experienceId: string, skillIds: string[]) =>
 
 /** Creates the master CV repository. */
 export const createCvRepository = (dataSource: DataSource): CvRepository => ({
-  listConsultants: async (q) => {
+  listConsultants: async ({ q, includeInactive }) => {
     const query = dataSource
       .getRepository(Consultant)
       .createQueryBuilder('c')
       .innerJoin(MasterCv, 'cv', 'cv.consultant_id = c.id')
-      .select(['c.id AS id', 'c.first_name AS first_name', 'c.last_name AS last_name'])
+      .select([
+        'c.id AS id',
+        'c.first_name AS first_name',
+        'c.last_name AS last_name',
+        'c.active AS active',
+      ])
       .addSelect([
         'cv.id AS cv_id',
         'cv.job_title_fr AS job_title',
         'cv.updated_at AS cv_updated_at',
       ])
-      .where('c.active')
       .orderBy('c.last_name')
       .addOrderBy('c.first_name')
+    if (!includeInactive) query.where('c.active')
     if (q) {
       const like = `%${escapeLike(q)}%`
       query.andWhere(
@@ -93,6 +107,7 @@ export const createCvRepository = (dataSource: DataSource): CvRepository => ({
       cv_id: string
       first_name: string
       last_name: string
+      active: boolean
       job_title: string | null
       cv_updated_at: Date
     }[] = await query.getRawMany()
@@ -119,6 +134,7 @@ export const createCvRepository = (dataSource: DataSource): CvRepository => ({
       lastName: row.last_name,
       jobTitle: row.job_title,
       cvUpdatedAt: row.cv_updated_at,
+      active: row.active,
       skills: skillsByCv.get(row.cv_id) ?? [],
     }))
   },

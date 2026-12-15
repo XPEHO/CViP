@@ -27,3 +27,20 @@ Fonctionnalité: Liste des consultants
     Quand je lis "/consultants?q={tag}"
     Alors je reçois le statut 200
     Et dans la liste, le consultant "cible" n’a aucune compétence
+
+  Scénario: Un consultant désactivé quitte la liste, seuls les RH et l'administrateur le retrouvent
+    Quand j’envoie une requête PATCH sur "/users/{id:cible}" avec le corps :
+      """
+      { "active": false }
+      """
+    Alors je reçois le statut 200
+    Soit je suis connecté en tant que "commercial"
+    Quand je lis "/consultants?q={tag}"
+    Alors je reçois le statut 200
+    Et la liste contient 0 élément
+    Quand je lis "/consultants?q={tag}&include_inactive=true"
+    Alors je reçois l’erreur "FORBIDDEN" avec le statut 403
+    Soit je suis connecté en tant que "RH"
+    Quand je lis "/consultants?q={tag}&include_inactive=true"
+    Alors je reçois le statut 200
+    Et la liste contient 1 élément
