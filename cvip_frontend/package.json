@@ -17,15 +17,15 @@
     "typecheck": "vue-tsc --build"
   },
   "dependencies": {
-    "@fontsource/manrope": "^5.3.0",
+    "@fontsource/manrope": "^5.3.2",
     "pinia": "^4.0.3",
     "vue": "^3.5.47",
-    "vue-router": "^5.6.1"
+    "vue-router": "^5.7.1"
   },
   "devDependencies": {
     "@tsconfig/node26": "^26.0.2",
     "@types/jsdom": "^30.0.0",
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "@vitejs/plugin-vue": "^6.1.1",
     "@vitest/coverage-v8": "^5.1.2",
     "@vitest/eslint-plugin": "^1.6.28",
@@ -34,21 +34,21 @@
     "@vue/tsconfig": "^0.9.1",
     "cross-env": "^10.1.0",
     "eslint": "^10.16.0",
-    "eslint-config-prettier": "^10.1.9",
-    "eslint-plugin-jsdoc": "^65.7.2",
-    "eslint-plugin-oxlint": "~1.96.0",
+    "eslint-config-prettier": "^10.2.0",
+    "eslint-plugin-jsdoc": "^65.8.0",
+    "eslint-plugin-oxlint": "~1.97.0",
     "eslint-plugin-vue": "~10.13.0",
     "jiti": "^2.7.0",
-    "jsdom": "^31.0.1",
+    "jsdom": "^31.2.0",
     "npm-run-all2": "^9.0.3",
-    "oxlint": "~1.96.0",
-    "sass": "^1.108.2",
+    "oxlint": "~1.97.0",
+    "sass": "^1.109.0",
     "typescript": "~6.0.3",
-    "vite": "^8.4.1",
+    "vite": "^8.4.2",
     "vite-plugin-vue-devtools": "^8.2.1",
     "vitest": "^5.0.5",
     "vue-eslint-parser": "^10.5.1",
-    "vue-tsc": "^3.4.0"
+    "vue-tsc": "^3.4.1"
   },
   "engines": {
     "node": ">=26.0.0"
