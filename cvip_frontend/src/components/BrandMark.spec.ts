@@ -8,10 +8,11 @@ describe('BrandMark', () => {
     expect(wrapper.get('.brand__name').text()).toBe('CVthèque XPEHO')
   })
 
-  it('cache le logo décoratif aux lecteurs d’écran', () => {
+  it('affiche l’icône de l’application, décorative pour les lecteurs d’écran', () => {
     const wrapper = mount(BrandMark)
-    const logo = wrapper.get('.brand__logo')
-    expect(logo.attributes('aria-hidden')).toBe('true')
-    expect(logo.text()).toBe('CV')
+    const logo = wrapper.get('img.brand__logo')
+    expect(logo.attributes('src')).toBe('/cvip-icon.svg')
+    // An empty alternative text: the name next to the icon already says it.
+    expect(logo.attributes('alt')).toBe('')
   })
 })

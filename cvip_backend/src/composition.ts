@@ -5,6 +5,7 @@ import { config } from './config/env.ts'
 import type { Certification } from './entities/Certification.ts'
 import type { Sector } from './entities/Sector.ts'
 import { createCertificationRepository } from './repositories/certification.repository.ts'
+import { createClientRepository } from './repositories/client.repository.ts'
 import { createCvRepository } from './repositories/cv.repository.ts'
 import { createSectorRepository } from './repositories/sector.repository.ts'
 import { createSkillLevelRepository } from './repositories/skill-level.repository.ts'
@@ -13,6 +14,8 @@ import { createUserRepository } from './repositories/user.repository.ts'
 import { createVersionRepository } from './repositories/version.repository.ts'
 import { createAuthService } from './services/auth.service.ts'
 import type { AuthService } from './services/auth.service.ts'
+import { createClientService } from './services/client.service.ts'
+import type { ClientService } from './services/client.service.ts'
 import { createCvService } from './services/cv.service.ts'
 import type { CvService } from './services/cv.service.ts'
 import { createMergeableReferentialService } from './services/referential.service.ts'
@@ -47,13 +50,15 @@ export interface AppServices {
   sectors: MergeableReferentialService<Sector>
   certifications: MergeableReferentialService<Certification>
   cv: CvService
+  clients: ClientService
   /** Rejects when the database does not answer. */
   pingDatabase: () => Promise<unknown>
 }
 
 /** Builds every service of the application on a data source. */
 export const createServices = (dataSource: DataSource): AppServices => {
-  const auth = createAuthService(createUserRepository(dataSource), {
+  const users = createUserRepository(dataSource)
+  const auth = createAuthService(users, {
     hashPassword,
     verifyPassword,
     spendPasswordCheck,
@@ -100,6 +105,7 @@ export const createServices = (dataSource: DataSource): AppServices => {
     sectors: createMergeableReferentialService(createSectorRepository(dataSource)),
     certifications: createMergeableReferentialService(createCertificationRepository(dataSource)),
     cv,
+    clients: createClientService(createClientRepository(dataSource), users),
     pingDatabase: () => dataSource.query('SELECT 1'),
   }
 }

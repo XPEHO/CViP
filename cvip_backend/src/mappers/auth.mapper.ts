@@ -12,8 +12,8 @@ import {
   parseBody,
   parseEmail,
   parseObject,
+  parsePhone,
   parseText,
-  PHONE_RE,
 } from '../utils/validation.ts'
 
 /** Body of the request as a record; rejects anything else. */
@@ -33,15 +33,6 @@ const parseRoles = (value: unknown): UserRole[] => {
   if (roles.length !== value.length) throw validationError('roles contient un rôle inconnu')
   if (new Set(roles).size !== roles.length) throw validationError('roles contient un doublon')
   return roles
-}
-
-/** Phone number as typed (digits, spaces, `+`, dots, dashes, brackets), `null` when empty. */
-const parsePhone = (value: unknown): string | null => {
-  if (value === null || value === '') return null
-  if (typeof value !== 'string' || !PHONE_RE.test(value.trim())) {
-    throw validationError('phone doit être un numéro de téléphone')
-  }
-  return normalizeName(value)
 }
 
 /** Contact fields of an account (`name`, `phone`), only those present in the body; `null` clears one. */

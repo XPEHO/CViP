@@ -38,6 +38,12 @@ async function mountApp(signIn: boolean, capabilities: Capability[] = []) {
         meta: { access: 'readAllCvs' },
       },
       {
+        path: '/clients',
+        name: RouteName.Clients,
+        component: { template: '<p>clients</p>' },
+        meta: { access: 'manageClients' },
+      },
+      {
         path: '/comptes',
         name: RouteName.Accounts,
         component: { template: '<p>comptes</p>' },
@@ -96,6 +102,7 @@ describe('App', () => {
     // The navigation follows the rights: a consultant sees neither the list nor the accounts.
     expect(nav).not.toContain('Consultants')
     expect(nav).not.toContain('Comptes')
+    expect(nav).not.toContain('Clients')
     expect(nav).not.toContain('Référentiels')
     expect(header.text()).toContain('camille@example.org')
     expect(header.text()).toContain('Consultant')
@@ -110,5 +117,15 @@ describe('App', () => {
       .findAll('a')
       .find((a) => a.text() === 'Référentiels')
     expect(link?.attributes('href')).toBe('/referentiels')
+  })
+
+  it('montre l’entrée Clients à qui peut gérer les clients', async () => {
+    const wrapper = await mountApp(true, ['manageClients'])
+
+    const link = wrapper
+      .get('nav')
+      .findAll('a')
+      .find((a) => a.text() === 'Clients')
+    expect(link?.attributes('href')).toBe('/clients')
   })
 })

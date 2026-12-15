@@ -71,10 +71,22 @@ export const parseQueryLimit = (
   return limit
 }
 
-/** Description of a JSON body field (see parseBody). */
+/** Reads an integer offset of at least 0, or returns 0. */
+export const parseQueryOffset = (value: unknown): number => {
+  if (value === undefined) return 0
+  const offset = Number(value)
+  if (!Number.isInteger(offset) || offset < 0) {
+    throw validationError('offset doit être un entier positif ou nul')
+  }
+  return offset
+}
+
+/** Description of a JSON body field (see parseBody); `custom` plugs in a validator of its own. */
 export type FieldSpec =
-  | { type: 'name' | 'text' | 'boolean' | 'rank'; required?: boolean }
+  | { type: 'name' | 'text'; required?: boolean; max?: number }
+  | { type: 'boolean' | 'rank'; required?: boolean }
   | { type: 'enum'; required?: boolean; values: readonly string[] }
+  | { type: 'custom'; required?: boolean; parse: (value: unknown, key: string) => unknown }
 
 /** Description of the fields accepted by a JSON body, indexed by field name. */
 export type FieldSpecs = Record<string, FieldSpec>
@@ -82,19 +94,39 @@ export type FieldSpecs = Record<string, FieldSpec>
 /** Phone number as typed: digits, spaces, `+`, dots, dashes and brackets. */
 export const PHONE_RE = /^\+?[\d\s().-]{6,30}$/
 
-/** Required, normalized single-line name. */
-export const parseName = (value: unknown, key: string): string => {
+/** Refuses a text longer than `max` characters, when a limit is given. */
+const assertMaxLength = (text: string, key: string, max: number | undefined): void => {
+  if (max !== undefined && text.length > max) {
+    throw validationError(`${key} est limité à ${max} caractères`)
+  }
+}
+
+/** Required, normalized single-line name, of at most `max` characters when a limit is given. */
+export const parseName = (value: unknown, key: string, max?: number): string => {
   if (typeof value !== 'string' || normalizeName(value) === '') {
     throw validationError(`${key} est obligatoire`)
   }
-  return normalizeName(value)
+  const name = normalizeName(value)
+  assertMaxLength(name, key, max)
+  return name
 }
 
-/** Normalized free text, or `null` when empty. */
-export const parseText = (value: unknown, key: string): string | null => {
+/** Normalized free text, or `null` when empty; at most `max` characters when a limit is given. */
+export const parseText = (value: unknown, key: string, max?: number): string | null => {
   if (value === null) return null
   if (typeof value !== 'string') throw validationError(`${key} doit être une chaîne`)
-  return normalizeName(value) || null
+  const text = normalizeName(value) || null
+  if (text !== null) assertMaxLength(text, key, max)
+  return text
+}
+
+/** Phone number as typed (digits, spaces, `+`, dots, dashes, brackets), `null` when empty. */
+export const parsePhone = (value: unknown, key = 'phone'): string | null => {
+  if (value === null || value === '') return null
+  if (typeof value !== 'string' || !PHONE_RE.test(value.trim())) {
+    throw validationError(`${key} doit être un numéro de téléphone`)
+  }
+  return normalizeName(value)
 }
 
 /** Strict boolean. */
@@ -127,15 +159,17 @@ export const parseEnum = <T extends string>(
 const parseField = (value: unknown, key: string, field: FieldSpec): unknown => {
   switch (field.type) {
     case 'name':
-      return parseName(value, key)
+      return parseName(value, key, field.max)
     case 'text':
-      return parseText(value, key)
+      return parseText(value, key, field.max)
     case 'boolean':
       return parseBoolean(value, key)
     case 'rank':
       return parseRank(value, key)
     case 'enum':
       return parseEnum(value, key, field.values)
+    case 'custom':
+      return field.parse(value, key)
   }
 }
 

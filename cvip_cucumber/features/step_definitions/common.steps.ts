@@ -5,13 +5,12 @@ import assert from 'node:assert/strict'
 import { fieldOf } from '../support/world.ts'
 import type { CvipWorld } from '../support/world.ts'
 
-/** Items of a response that must be a JSON array. */
+/** Items of a response that must be a JSON array, or a page whose `items` are one. */
 function listOf(world: CvipWorld): Record<string, unknown>[] {
-  assert.ok(
-    Array.isArray(world.response.body),
-    `Une liste est attendue : ${JSON.stringify(world.response.body)}`,
-  )
-  return world.response.body as Record<string, unknown>[]
+  const { body } = world.response
+  const items = Array.isArray(body) ? body : (body as { items?: unknown } | null)?.items
+  assert.ok(Array.isArray(items), `Une liste est attendue : ${JSON.stringify(body)}`)
+  return items as Record<string, unknown>[]
 }
 
 Given(
@@ -75,6 +74,14 @@ Then(
     assert.equal(String(fieldOf(this.response.body, field)), this.fill(expected))
   },
 )
+
+Then('le champ {string} est renseigné', function (this: CvipWorld, field: string) {
+  const value = fieldOf(this.response.body, field)
+  assert.ok(
+    value !== undefined && value !== null && value !== '',
+    `« ${field} » devrait être renseigné`,
+  )
+})
 
 Then(
   'le champ {string} contient {string}',

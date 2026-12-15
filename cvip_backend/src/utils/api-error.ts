@@ -32,6 +32,15 @@ export type ErrorCode =
   | 'CONSULTANT_INACTIVE'
   | 'SHARE_NOT_FOUND'
   | 'SHARE_RECIPIENT_NOT_FOUND'
+  | ClientErrorCode
+
+/** Error codes of the clients and of their contacts. */
+export type ClientErrorCode =
+  | 'CLIENT_NOT_FOUND'
+  | 'CLIENT_CONTACT_NOT_FOUND'
+  | 'CLIENT_DUPLICATE'
+  | 'CLIENT_ARCHIVED'
+  | 'CLIENT_INVALID_REFERENCE'
 
 /** Authentication and access-control error codes. */
 export type AuthErrorCode =
@@ -69,6 +78,7 @@ const FIXED_STATUS: Partial<Record<ErrorCode, number>> = {
   PASSWORD_CHANGE_REQUIRED: 403,
   WEAK_PASSWORD: 400,
   CV_SECTOR_UNKNOWN: 400,
+  CLIENT_INVALID_REFERENCE: 400,
   TOO_MANY_REQUESTS: 429,
 }
 

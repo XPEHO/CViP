@@ -11,7 +11,7 @@ const spec: ReferentialSpec<Sector> = {
   orderBy: (alias) => [`lower(${alias}.name_fr)`],
 }
 
-/** Moves the CVs and experiences of `sourceId` to `targetId`; raw SQL because conflicting rows must be merged. */
+/** Moves the CVs, experiences and clients of `sourceId` to `targetId`; raw SQL because conflicting rows must be merged. */
 const moveReferences = async (manager: EntityManager, sourceId: string, targetId: string) => {
   // CVs holding both sectors: keep the target, at the best position.
   await manager.query(
@@ -33,6 +33,7 @@ const moveReferences = async (manager: EntityManager, sourceId: string, targetId
     sourceId,
     targetId,
   ])
+  await manager.query('UPDATE client SET sector_id = $2 WHERE sector_id = $1', [sourceId, targetId])
 }
 
 /** Creates the sector repository. */

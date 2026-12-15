@@ -77,7 +77,7 @@ L'application s'articule autour de cinq modules ; le principe central est un **C
 
 ### 3.4 Clients, projets et missions
 
-1. **Clients** : raison sociale, SIRET, secteur, adresse, contacts (nom, fonction, e-mail, téléphone).
+1. **Clients** : raison sociale, SIRET, secteur (référentiel des secteurs des CV), adresse (adresse, code postal, ville, pays), domaine e-mail, responsable d'affaires (le commercial qui suit le client, par défaut celui qui l'a créé) et contacts (nom, fonction, e-mail, téléphone). Liste et fiche réservées aux commerciaux et aux administrateurs. Un client ne se supprime pas : il s'archive (il quitte la liste, sa fiche et ses contacts ne se modifient plus, son nom et son SIRET restent réservés) et se restaure. Les contacts sont des données personnelles : supprimés avec leur fiche.
 2. **Projets** : rattachés à un client ; intitulé, description, contexte technique, dates.
 3. **Missions** : rattachées à un projet ; un ou plusieurs consultants, chacun avec son rôle, sa date de début, sa date de fin (prévue et réelle), ses tâches réalisées et l'environnement technique.
 4. Une mission terminée alimente automatiquement l'expérience correspondante dans le CV maître du consultant, que celui-ci peut compléter.
