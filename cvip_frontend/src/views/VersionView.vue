@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** Commercial version editor: title, summary and AI expertise rewritten, sections and entries shown or hidden, order, skill categories put forward, anonymization, resynchronization with the master CV, preview and sharing. */
+/** Commercial version editor: title, summary and AI expertise rewritten, sections and entries shown or hidden, order, skill categories put forward, anonymization, resynchronization with the master CV, preview and sharing; a sent or archived version is read-only except its name and status. */
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import {
@@ -32,6 +32,7 @@ import SharePanel from '@/components/SharePanel.vue'
 import { useActionStatus } from '@/composables/useActionStatus'
 import { RouteName } from '@/router/route-name'
 import { moveItem, toggleItem } from '@/services/list'
+import { shareState } from '@/services/share-state'
 import { MAX_FEATURED_CATEGORIES, MAX_FEATURED_SKILLS } from '@/services/skills'
 import { useSessionStore } from '@/stores/session'
 
@@ -117,21 +118,76 @@ function moveExperience(index: number, delta: number): void {
 /** Rendering of the saved version, already loaded for the preview beside the editor. */
 const savedPreview = (): Promise<string | null> => Promise.resolve(preview.value)
 
-/** Saves the version, then refreshes the preview. */
-async function save(): Promise<void> {
-  if (!version.value) return
-  const { name, status: versionStatus, content, layout } = version.value
-  await attempt(async () => {
-    version.value = await updateVersion(props.id, { name, status: versionStatus, content, layout })
-    savedStatus.value = version.value.status
-    preview.value = await previewVersion(props.id)
-  }, 'Version enregistrée.')
-}
-
 /** Status as saved, not as being edited: a sent or archived version keeps what the client received. */
 const savedStatus = ref<VersionStatus | null>(null)
 /** Whether the version was sent or archived: a duplicate takes the changes instead. */
 const locked = computed(() => savedStatus.value === 'sent' || savedStatus.value === 'archived')
+/** Whether the version was archived: its links are cut and it is no longer shared. */
+const archived = computed(() => savedStatus.value === 'archived')
+/** Statuses the select offers: a sent version only goes on to archived, an archived one stays so. */
+const statusOptions = computed<VersionStatus[]>(() => {
+  if (savedStatus.value === 'archived') return ['archived']
+  return savedStatus.value === 'sent' ? ['sent', 'archived'] : STATUSES
+})
+
+const archiveAsked = ref(false)
+/** Whether saving now moves the version to archived, which asks for a confirmation first. */
+const archiving = computed(
+  () => version.value?.status === 'archived' && savedStatus.value !== 'archived',
+)
+/** Personal links still usable, the ones archiving cuts. */
+const activeLinks = computed(() => {
+  const now = new Date()
+  return shares.value
+    .filter((share) => shareState(share, now) === 'active')
+    .flatMap((share) => share.recipients)
+    .filter((recipient) => !recipient.revoked_at).length
+})
+
+/** Saves the version, then refreshes the preview; a locked version only sends its name and status. */
+async function save(): Promise<void> {
+  if (!version.value) return
+  const { name, status: versionStatus, content, layout } = version.value
+  const values = locked.value
+    ? { name, status: versionStatus }
+    : { name, status: versionStatus, content, layout }
+  const archiveNow = archiving.value
+  await attempt(
+    async () => {
+      version.value = await updateVersion(props.id, values)
+      savedStatus.value = version.value.status
+      preview.value = await previewVersion(props.id)
+      // Archiving revoked the links in the same operation.
+      if (archiveNow) shares.value = await listShares(props.id)
+    },
+    archiveNow ? 'Version archivée : ses liens sont coupés.' : 'Version enregistrée.',
+  )
+}
+
+/** Saves the version, after a confirmation when it is being archived. */
+async function submit(): Promise<void> {
+  if (archiving.value) archiveAsked.value = true
+  else await save()
+}
+
+/** Closes the archiving confirmation, the focus back on the save button. */
+async function closeArchive(): Promise<void> {
+  archiveAsked.value = false
+  await nextTick()
+  document.getElementById('version-save')?.focus()
+}
+
+/** Gives up archiving: the status goes back to the saved one. */
+async function cancelArchive(): Promise<void> {
+  if (version.value && savedStatus.value) version.value.status = savedStatus.value
+  await closeArchive()
+}
+
+/** Archives the version once confirmed. */
+async function confirmArchive(): Promise<void> {
+  await closeArchive()
+  await save()
+}
 
 /** Closes the confirmation, the focus back on the button that opened it. */
 async function closeResync(): Promise<void> {
@@ -245,6 +301,7 @@ onMounted(load)
         <button class="btn" type="button" @click="downloadPdf">Exporter en PDF</button>
         <button
           v-if="canEdit"
+          id="version-save"
           class="btn btn--primary"
           type="submit"
           form="version-form"
@@ -258,12 +315,29 @@ onMounted(load)
     <p v-if="version.outdated" class="alert">
       <strong>Le CV maître a changé</strong> depuis cette version (elle reste figée).
       <template v-if="canEdit && locked"
-        >Elle a été envoyée : dupliquez-la pour envoyer une version à jour, le client garde celle
-        qu’il a reçue.</template
+        >Elle est figée : dupliquez-la pour envoyer une version à jour, le client garde celle qu’il
+        a reçue.</template
       >
       <template v-else-if="canEdit"
         >« Resynchroniser » reprend ses changements en gardant vos choix.</template
       >
+    </p>
+    <p v-if="locked" class="alert locked-notice">
+      <template v-if="archived">
+        <strong>Version archivée</strong> : ses liens sont coupés et elle ne se partage plus. Seul
+        son nom se modifie.
+        <template v-if="canEdit"
+          >Pour l’envoyer de nouveau avec des corrections, dupliquez-la.</template
+        >
+      </template>
+      <template v-else>
+        <strong>Version envoyée</strong> : le client garde ce qu’il a reçu, son contenu, sa mise en
+        page et son anonymisation ne se modifient plus.
+        <template v-if="canEdit"
+          >Vous pouvez la renommer, l’archiver ou la partager à d’autres destinataires ; pour la
+          corriger, dupliquez-la.</template
+        >
+      </template>
     </p>
     <ConfirmDialog
       :open="resyncAsked"
@@ -290,8 +364,33 @@ onMounted(load)
       </p>
       <p class="resync-text">Les modifications non enregistrées de cette page seront perdues.</p>
     </ConfirmDialog>
+    <ConfirmDialog
+      id="archive-dialog"
+      :open="archiveAsked"
+      title="Archiver cette version ?"
+      confirm-label="Archiver"
+      cancel-label="Annuler"
+      @confirm="confirmArchive"
+      @cancel="cancelArchive"
+    >
+      <p class="resync-text">
+        Une version archivée ne se modifie plus, sauf son nom, et ne se partage plus. Pour la
+        corriger, il faudra la dupliquer.
+      </p>
+      <p v-if="activeLinks" class="resync-text">
+        <strong>
+          {{
+            activeLinks === 1
+              ? '1 lien actif sera coupé'
+              : `${activeLinks} liens actifs seront coupés`
+          }}
+        </strong>
+        : leurs destinataires verront « Ce CV n’est plus disponible ».
+      </p>
+      <p v-else class="resync-text">Aucun lien actif à couper.</p>
+    </ConfirmDialog>
 
-    <form id="version-form" class="editor" @submit.prevent="save">
+    <form id="version-form" class="editor" @submit.prevent="submit">
       <fieldset class="card" :disabled="!canEdit">
         <legend>Version</legend>
         <div class="field">
@@ -300,13 +399,23 @@ onMounted(load)
         </div>
         <div class="field">
           <label for="status">Statut</label>
-          <select id="status" v-model="version.status">
-            <option v-for="s in STATUSES" :key="s" :value="s">{{ STATUS_LABELS[s] }}</option>
+          <select
+            id="status"
+            v-model="version.status"
+            :disabled="archived"
+            aria-describedby="status-hint"
+          >
+            <option v-for="s in statusOptions" :key="s" :value="s">{{ STATUS_LABELS[s] }}</option>
           </select>
+          <p v-if="!archived" id="status-hint" class="hint">
+            « Envoyée » et « Archivée » sont définitives : la version ne se modifie plus et ne
+            revient pas en brouillon ; pour la corriger, on la duplique. « Archivée » coupe aussi
+            ses liens.
+          </p>
         </div>
       </fieldset>
 
-      <fieldset class="card" :disabled="!canEdit">
+      <fieldset class="card" :disabled="!canEdit || locked">
         <legend>Contenu adapté</legend>
         <div class="field">
           <label for="job-title">Titre affiché</label>
@@ -384,7 +493,7 @@ onMounted(load)
         </ul>
       </fieldset>
 
-      <fieldset class="card" :disabled="!canEdit">
+      <fieldset class="card" :disabled="!canEdit || locked">
         <legend>Présentation</legend>
         <div class="check">
           <input id="anonymized" v-model="version.layout.anonymized" type="checkbox" />
@@ -428,6 +537,7 @@ onMounted(load)
       :shares="shares"
       :issued="issued"
       :can-edit="canEdit"
+      :archived="archived"
       @create="share"
       @revoke-recipient="revoke('recipient', $event)"
       @revoke-share="revoke('share', $event)"

@@ -31,7 +31,9 @@ const SHARE: Share = {
 }
 
 /** Mounts the panel, attached to the document so that focus can be checked. */
-function mountPanel(props: { shares?: Share[]; issued?: IssuedLink[]; canEdit?: boolean } = {}) {
+function mountPanel(
+  props: { shares?: Share[]; issued?: IssuedLink[]; canEdit?: boolean; archived?: boolean } = {},
+) {
   return mount(SharePanel, {
     props: { shares: [], issued: [], canEdit: true, ...props },
     attachTo: document.body,
@@ -63,6 +65,17 @@ describe('SharePanel', () => {
       ],
     ])
     expect((wrapper.get('#r-name-0').element as HTMLInputElement).value).toBe('')
+  })
+
+  it('une version archivée n’a plus de formulaire de partage et l’explique, la liste reste visible', () => {
+    const wrapper = mountPanel({
+      archived: true,
+      shares: [{ ...SHARE, revoked_at: '2027-02-01T00:00:00Z' }],
+    })
+
+    expect(wrapper.find('form').exists()).toBe(false)
+    expect(wrapper.get('.share__archived').text()).toContain('ne se partage plus')
+    expect(wrapper.get('.share__sent').text()).toContain('Révoqué')
   })
 
   it('ajoute et retire des destinataires', async () => {

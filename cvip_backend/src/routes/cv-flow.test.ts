@@ -866,6 +866,165 @@ describe('lien personnel du client', () => {
   })
 })
 
+describe('version envoyée ou archivée', () => {
+  test('le contenu et la mise en page sont figés ; le nom et l’archivage restent permis', async () => {
+    const { versionId } = await shareNewVersion('verrou-patch')
+    const path = `/versions/${versionId}`
+    const before = (await sales.get(path)).body
+    assert.equal(before.status, 'sent')
+
+    for (const body of [
+      { content: before.content },
+      { layout: before.layout },
+      { name: 'Autre nom', content: before.content },
+      { status: 'draft' },
+      { status: 'ready' },
+    ]) {
+      const refused = await sales.patch(path, body)
+      assert.equal(refused.status, 409, JSON.stringify(body))
+      assert.equal(refused.body.code, 'VERSION_LOCKED', JSON.stringify(body))
+    }
+    // Refused as a whole: the name sent with the content was not applied either.
+    assert.deepEqual((await sales.get(path)).body, before)
+
+    const renamed = await sales.patch(path, { name: 'Renommée', status: 'sent' })
+    assert.equal(renamed.status, 200, JSON.stringify(renamed.body))
+    assert.equal(renamed.body.name, 'Renommée')
+    assert.deepEqual(renamed.body.content, before.content)
+
+    // The validation and the rights come before the lock.
+    assert.equal((await sales.patch(path, { status: 'publiée' })).body.code, 'VALIDATION_ERROR')
+    assert.equal(
+      (await sales.patch(`/versions/${crypto.randomUUID()}`, { content: before.content })).body
+        .code,
+      'VERSION_NOT_FOUND',
+    )
+    await createAccount(database, 'manager-verrou@example.com', ['manager'])
+    const manager = await signIn(api, 'manager-verrou@example.com')
+    assert.equal((await manager.patch(path, { content: before.content })).body.code, 'FORBIDDEN')
+  })
+
+  test('une version envoyée se partage à d’autres destinataires et ses liens se révoquent', async () => {
+    const { versionId, links } = await shareNewVersion('verrou-envoyee')
+    const more = await sales.post(`/versions/${versionId}/shares`, {
+      recipients: [{ name: 'Robin Client', email: 'robin-verrou-envoyee@client.example' }],
+    })
+    assert.equal(more.status, 201, JSON.stringify(more.body))
+    assert.equal((await sales.get(`/versions/${versionId}`)).body.status, 'sent')
+
+    const [first] = links
+    assert.equal((await sales.post(`/share-recipients/${first?.id}/revoke`)).status, 204)
+    assert.equal((await visit(first?.path ?? '')).status, 404)
+    const [robin] = more.body.recipients as { path: string }[]
+    assert.equal((await visit(robin?.path ?? '')).status, 200)
+  })
+
+  test('archiver révoque les partages et les destinataires actifs, sans toucher aux révocations passées', async () => {
+    const { versionId, links } = await shareNewVersion('verrou-archive')
+    const second = await sales.post(`/versions/${versionId}/shares`, {
+      recipients: [{ name: 'Robin Client', email: 'robin-verrou-archive@client.example' }],
+    })
+    assert.equal(second.status, 201, JSON.stringify(second.body))
+    const [alex, sam] = links
+    assert.ok(alex && sam)
+    assert.equal((await sales.post(`/share-recipients/${alex.id}/revoke`)).status, 204)
+    const revokedBefore = await database.pool.query<{ revoked_at: Date }>(
+      'SELECT revoked_at FROM share_recipient WHERE id = $1',
+      [alex.id],
+    )
+
+    const archived = await sales.patch(`/versions/${versionId}`, { status: 'archived' })
+    assert.equal(archived.status, 200, JSON.stringify(archived.body))
+    assert.equal(archived.body.status, 'archived')
+
+    const open = await database.pool.query<{ links: number; recipients: number }>(
+      `SELECT (SELECT count(*) FROM share_link WHERE version_id = $1 AND revoked_at IS NULL)::int AS links,
+              (SELECT count(*) FROM share_recipient r JOIN share_link l ON l.id = r.link_id
+                WHERE l.version_id = $1 AND r.revoked_at IS NULL)::int AS recipients`,
+      [versionId],
+    )
+    assert.deepEqual(open.rows[0], { links: 0, recipients: 0 })
+    const revokedAfter = await database.pool.query<{ revoked_at: Date }>(
+      'SELECT revoked_at FROM share_recipient WHERE id = $1',
+      [alex.id],
+    )
+    assert.deepEqual(revokedAfter.rows[0], revokedBefore.rows[0])
+    const listed = (await sales.get(`/versions/${versionId}/shares`)).body as {
+      revoked_at: string | null
+      recipients: { revoked_at: string | null }[]
+    }[]
+    assert.equal(listed.length, 2)
+    for (const share of listed) {
+      assert.ok(share.revoked_at)
+      for (const recipient of share.recipients) assert.ok(recipient.revoked_at)
+    }
+
+    for (const path of [
+      sam.path,
+      ...(second.body.recipients as { path: string }[]).map((r) => r.path),
+    ]) {
+      const page = await visit(path)
+      assert.equal(page.status, 404)
+      assert.match(await page.text(), /n’est plus disponible/)
+    }
+    assert.equal((await unlock(sam.path, sam.password)).status, 404)
+  })
+
+  test('une version archivée se renomme seulement et ne se partage plus', async () => {
+    const { versionId } = await shareNewVersion('verrou-archivee')
+    const path = `/versions/${versionId}`
+    await sales.patch(path, { status: 'archived' })
+    const before = (await sales.get(path)).body
+
+    for (const body of [
+      { content: before.content },
+      { layout: before.layout },
+      { status: 'sent' },
+      { status: 'draft' },
+    ]) {
+      const refused = await sales.patch(path, body)
+      assert.equal(refused.status, 409, JSON.stringify(body))
+      assert.equal(refused.body.code, 'VERSION_LOCKED', JSON.stringify(body))
+    }
+    const renamed = await sales.patch(path, { name: 'Archivée et renommée', status: 'archived' })
+    assert.equal(renamed.status, 200, JSON.stringify(renamed.body))
+
+    const shared = await sales.post(`${path}/shares`, {
+      recipients: [{ name: 'Robin Client', email: 'robin-verrou-archivee@client.example' }],
+    })
+    assert.equal(shared.status, 409)
+    assert.equal(shared.body.code, 'VERSION_LOCKED')
+    const stored = await database.pool.query<{ count: number }>(
+      `SELECT count(*)::int AS count FROM share_recipient WHERE email = 'robin-verrou-archivee@client.example'`,
+    )
+    assert.equal(stored.rows[0]?.count, 0)
+    assert.equal((await sales.post(`${path}/resync`, {})).body.code, 'VERSION_LOCKED')
+  })
+
+  test('archiver un brouillon, ou dupliquer une version archivée, donne une copie en brouillon', async () => {
+    const consultantId = await insertConsultant(database, 'verrou-copie@example.com')
+    const created = await sales.post(`/consultants/${consultantId}/versions`, { name: 'AO copie' })
+    const path = `/versions/${created.body.id}`
+    assert.equal((await sales.patch(path, { status: 'archived' })).status, 200)
+
+    const copy = await sales.post(`${path}/duplicate`)
+    assert.equal(copy.status, 201, JSON.stringify(copy.body))
+    assert.equal(copy.body.status, 'draft')
+    const edited = await sales.patch(`/versions/${copy.body.id}`, { content: copy.body.content })
+    assert.equal(edited.status, 200, JSON.stringify(edited.body))
+  })
+
+  test('un lien resté actif sur une version archivée avant la règle répond « n’est plus disponible »', async () => {
+    const { versionId, links } = await shareNewVersion('verrou-ancien')
+    await database.pool.query(`UPDATE cv_version SET status = 'archived' WHERE id = $1`, [
+      versionId,
+    ])
+    const page = await visit(links[0]?.path ?? '')
+    assert.equal(page.status, 404)
+    assert.match(await page.text(), /n’est plus disponible/)
+  })
+})
+
 /** Login request seen as a browser would send it, `Sec-Fetch-Site` included when given. */
 function rawLogin(email: string, site?: string): Promise<Response> {
   const headers: Record<string, string> = {
