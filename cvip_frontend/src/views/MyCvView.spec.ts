@@ -88,6 +88,7 @@ describe('MyCvView', () => {
     vi.mocked(cvApi.getMasterCv).mockResolvedValue({
       content: structuredClone(CONTENT),
       updated_at: '2027-01-05T10:00:00Z',
+      confirmed_at: null,
     })
     vi.mocked(cvApi.listVersions).mockResolvedValue([])
     vi.mocked(cvApi.listShares).mockResolvedValue([])
@@ -100,6 +101,7 @@ describe('MyCvView', () => {
     vi.mocked(cvApi.getMasterCv).mockResolvedValue({
       content: { ...structuredClone(CONTENT), skills: [{ name: 'Vue.js', level: 4, years: 6 }] },
       updated_at: '2027-01-05T10:00:00Z',
+      confirmed_at: null,
     })
     const wrapper = await mountPage()
     await flushPromises()
@@ -117,6 +119,7 @@ describe('MyCvView', () => {
         education: [{ degree: 'Master fictif', school: null, year: 2014 }],
       },
       updated_at: '2027-01-05T10:00:00Z',
+      confirmed_at: null,
     })
     const wrapper = await mountPage()
     await flushPromises()
@@ -188,6 +191,7 @@ describe('MyCvView', () => {
     vi.mocked(cvApi.saveMasterCv).mockImplementation(async (_id, content) => ({
       content,
       updated_at: '2027-01-06T10:00:00Z',
+      confirmed_at: null,
     }))
     const wrapper = await mountPage()
     await flushPromises()
@@ -201,6 +205,134 @@ describe('MyCvView', () => {
       expect.objectContaining({ job_title: 'Architecte' }),
     )
     expect(wrapper.get('output').text()).toBe('CV enregistré.')
+  })
+
+  describe('confirmation', () => {
+    /** The confirmation button, if the page shows it. */
+    const button = (wrapper: Awaited<ReturnType<typeof mountPage>>) =>
+      wrapper.findAll('button').find((b) => b.text() === 'Mon CV est à jour')
+
+    /** Serves the CV as last changed at `updatedAt` and confirmed at `confirmedAt`. */
+    const serve = (updatedAt: string, confirmedAt: string | null) =>
+      vi.mocked(cvApi.getMasterCv).mockResolvedValue({
+        content: structuredClone(CONTENT),
+        updated_at: updatedAt,
+        confirmed_at: confirmedAt,
+      })
+
+    it('déclare le CV à jour sans l’enregistrer et l’affiche', async () => {
+      serve('2020-01-05T10:00:00Z', null)
+      const now = new Date()
+      vi.mocked(cvApi.confirmMasterCv).mockResolvedValue({ confirmed_at: now.toISOString() })
+      const wrapper = await mountPage()
+      await flushPromises()
+
+      await button(wrapper)!.trigger('click')
+      await flushPromises()
+
+      expect(cvApi.confirmMasterCv).toHaveBeenCalledWith('c1', '2020-01-05T10:00:00Z')
+      expect(cvApi.saveMasterCv).not.toHaveBeenCalled()
+      expect(wrapper.get('output').text()).toBe('C’est noté : votre CV est à jour.')
+      expect(wrapper.get('.page-header .badge').text()).toBe(
+        `À jour, confirmé le ${now.toLocaleDateString('fr-FR')}`,
+      )
+      expect(wrapper.get('.page-header .badge').classes()).toContain('badge--success')
+    })
+
+    it('ne se propose pas tant que des modifications ne sont pas enregistrées', async () => {
+      const wrapper = await mountPage()
+      await flushPromises()
+
+      await wrapper.get('#job-title').setValue('Architecte')
+
+      expect(button(wrapper)).toBeUndefined()
+    })
+
+    it('redonne la date de modification quand elle est postérieure à la confirmation', async () => {
+      vi.mocked(cvApi.getMasterCv).mockResolvedValue({
+        content: structuredClone(CONTENT),
+        updated_at: '2027-01-05T10:00:00Z',
+        confirmed_at: '2026-06-01T10:00:00Z',
+      })
+      const wrapper = await mountPage()
+      await flushPromises()
+
+      expect(wrapper.get('.page-header .badge').text()).toContain('Dernière mise à jour')
+    })
+
+    it('demande de revérifier quand la confirmation est ancienne', async () => {
+      serve('2019-01-05T10:00:00Z', '2020-04-16T10:00:00Z')
+      const wrapper = await mountPage()
+      await flushPromises()
+
+      const badge = wrapper.get('.page-header .badge')
+      expect(badge.text()).toBe('Confirmé le 16/04/2020, à revérifier')
+      expect(badge.classes()).toContain('badge--warning')
+    })
+
+    describe('quand le CV a été modifié depuis son ouverture', () => {
+      const conflict = new ApiError('CV_CONFLICT', 409, 'Ce CV a été modifié.')
+
+      it('ne le déclare pas à jour, l’affiche tel qu’il est maintenant et le dit', async () => {
+        vi.mocked(cvApi.confirmMasterCv).mockRejectedValue(conflict)
+        const wrapper = await mountPage()
+        await flushPromises()
+        vi.mocked(cvApi.getMasterCv).mockResolvedValue({
+          content: { ...structuredClone(CONTENT), job_title: 'Intitulé posé par un autre' },
+          updated_at: '2027-01-07T10:00:00Z',
+          confirmed_at: null,
+        })
+
+        await button(wrapper)!.trigger('click')
+        await flushPromises()
+
+        expect(wrapper.get('output').text()).toBe('Ce CV a été modifié.')
+        expect((wrapper.get('#job-title').element as HTMLInputElement).value).toBe(
+          'Intitulé posé par un autre',
+        )
+        vi.mocked(cvApi.confirmMasterCv).mockResolvedValue({
+          confirmed_at: new Date().toISOString(),
+        })
+        await button(wrapper)!.trigger('click')
+        await flushPromises()
+        expect(cvApi.confirmMasterCv).toHaveBeenLastCalledWith('c1', '2027-01-07T10:00:00Z')
+      })
+
+      it('garde ce qui a été saisi entre le clic et la réponse', async () => {
+        let refuse: () => void = () => undefined
+        vi.mocked(cvApi.confirmMasterCv).mockImplementation(
+          () =>
+            new Promise((_resolve, reject) => {
+              refuse = () => reject(conflict)
+            }),
+        )
+        const wrapper = await mountPage()
+        await flushPromises()
+
+        await button(wrapper)!.trigger('click')
+        await wrapper.get('#job-title').setValue('Saisi pendant l’attente')
+        refuse()
+        await flushPromises()
+
+        expect((wrapper.get('#job-title').element as HTMLInputElement).value).toBe(
+          'Saisi pendant l’attente',
+        )
+        expect(wrapper.get('output').text()).toBe('Ce CV a été modifié.')
+      })
+    })
+
+    it('affiche l’erreur du serveur', async () => {
+      vi.mocked(cvApi.confirmMasterCv).mockRejectedValue(
+        new ApiError('NETWORK_ERROR', 0, 'Serveur injoignable.'),
+      )
+      const wrapper = await mountPage()
+      await flushPromises()
+
+      await button(wrapper)!.trigger('click')
+      await flushPromises()
+
+      expect(wrapper.get('output').classes()).toContain('message--error')
+    })
   })
 
   describe('aperçu', () => {
@@ -247,6 +379,7 @@ describe('MyCvView', () => {
           ],
         },
         updated_at: '2027-01-05T10:00:00Z',
+        confirmed_at: null,
       })
       const wrapper = await mountPage()
       await flushPromises()
@@ -340,6 +473,7 @@ describe('MyCvView', () => {
       // A copy, as the server sends back (structuredClone refuses Vue proxies).
       content: JSON.parse(JSON.stringify(content)) as CvContent,
       updated_at: '2027-01-06T10:00:00Z',
+      confirmed_at: null,
     }))
     const wrapper = await mountPage()
     await flushPromises()

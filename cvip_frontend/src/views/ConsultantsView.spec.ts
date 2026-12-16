@@ -18,6 +18,7 @@ const CONSULTANTS: ConsultantSummary[] = [
     last_name: 'Exemple',
     job_title: 'Développeuse',
     cv_updated_at: new Date().toISOString(),
+    cv_confirmed_at: null,
     skills: ['Vue.js', 'TypeScript', 'PostgreSQL'],
   },
   {
@@ -26,6 +27,7 @@ const CONSULTANTS: ConsultantSummary[] = [
     last_name: 'Fictif',
     job_title: null,
     cv_updated_at: TWO_YEARS_AGO,
+    cv_confirmed_at: null,
     skills: [],
   },
 ]
@@ -108,6 +110,20 @@ describe('ConsultantsView', () => {
     expect(toggle.attributes('aria-pressed')).toBe('true')
     expect(wrapper.findAll('tbody tr')).toHaveLength(1)
     expect(wrapper.get('tbody').text()).toContain('Sam Fictif')
+  })
+
+  it('ne signale plus un CV ancien que son consultant a confirmé à jour', async () => {
+    vi.mocked(cvApi.listConsultants).mockResolvedValue([
+      { ...CONSULTANTS[1]!, cv_confirmed_at: new Date().toISOString() },
+    ])
+
+    const wrapper = await mountPage()
+
+    const badge = wrapper.get('tbody .badge')
+    expect(badge.classes()).toContain('badge--success')
+    expect(badge.text()).toBe('Aujourd’hui')
+    expect(badge.attributes('title')).toContain('Confirmé à jour le')
+    expect(wrapper.get('button[aria-pressed]').text()).toContain('(0)')
   })
 
   it('indique qu’aucun consultant ne correspond', async () => {

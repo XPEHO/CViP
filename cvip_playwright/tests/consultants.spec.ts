@@ -51,6 +51,20 @@ test.describe('liste des consultants', () => {
     await expect(rows.nth(3)).toContainText('—')
   })
 
+  test('ne signale plus un CV ancien que son consultant a confirmé à jour', async ({ page }) => {
+    await openAs(
+      page,
+      user('commercial'),
+      { 'GET /consultants': { json: [{ ...CONSULTANTS[2], cv_confirmed_at: inDays(-9) }] } },
+      '/consultants',
+    )
+
+    const badge = page.getByText('Il y a 9 jours')
+    await expect(badge).toHaveClass(/badge--success/)
+    await expect(badge).toHaveAttribute('title', /^Confirmé à jour le /)
+    await expect(page.getByRole('button', { name: 'Afficher les CV non à jour (0)' })).toBeVisible()
+  })
+
   test('montre les 3 premières compétences dans l’ordre du CV, puis le nombre des autres', async ({
     page,
   }) => {

@@ -214,6 +214,52 @@ Fonctionnalité: Versions commerciales et partage au client
     Quand je lis "/versions/{id:version-ecart}"
     Alors la version est en écart avec le CV maître
 
+  Scénario: Déclarer le CV maître à jour ne met aucune version en écart, et se réserve à qui peut l'enregistrer
+    Soit l'élément "version-confirmee" est créé sur "/consultants/{item:cible.consultant_id}/versions" avec le corps :
+      """
+      { "name": "{tag} AO confirmée" }
+      """
+    Quand je lis "/consultants/{item:cible.consultant_id}/cv"
+    Et je mémorise la réponse sous le nom "lu"
+    Et j’envoie une requête POST sur "/consultants/{item:cible.consultant_id}/cv/confirm" avec le corps :
+      """
+      { "updated_at": "{item:lu.updated_at}" }
+      """
+    Alors je reçois l’erreur "FORBIDDEN" avec le statut 403
+    Soit je garde cette session sous le nom "commercial"
+    Et je suis connecté en tant qu’administrateur
+    Quand j’envoie une requête POST sur "/consultants/{item:cible.consultant_id}/cv/confirm" avec le corps :
+      """
+      { "updated_at": "{item:lu.updated_at}" }
+      """
+    Alors je reçois le statut 200
+    Quand je mémorise la réponse sous le nom "confirmation"
+    Et je lis "/consultants/{item:cible.consultant_id}/cv"
+    Alors le champ "confirmed_at" vaut "{item:confirmation.confirmed_at}"
+    Quand je reprends la session "commercial"
+    Et je lis "/versions/{id:version-confirmee}"
+    Alors la version n’est plus en écart avec le CV maître
+
+  Scénario: Un CV maître modifié depuis qu'il a été lu ne se déclare pas à jour
+    Soit je suis connecté en tant qu’administrateur
+    Quand je lis "/consultants/{item:cible.consultant_id}/cv"
+    Et je mémorise la réponse sous le nom "lu"
+    Et j’envoie une requête PUT sur "/consultants/{item:cible.consultant_id}/cv" avec le corps :
+      """
+      { "content": { "summary": "{tag} Modifié par un autre.", "skills": [], "experiences": [], "sectors": [], "interests": "" } }
+      """
+    Alors je reçois le statut 200
+    Quand j’envoie une requête POST sur "/consultants/{item:cible.consultant_id}/cv/confirm" avec le corps :
+      """
+      { "updated_at": "{item:lu.updated_at}" }
+      """
+    Alors je reçois l’erreur "CV_CONFLICT" avec le statut 409
+    Quand j’envoie une requête POST sur "/consultants/{item:cible.consultant_id}/cv/confirm" avec le corps :
+      """
+      {}
+      """
+    Alors je reçois l’erreur "VALIDATION_ERROR" avec le statut 400
+
   Scénario: Une resynchronisation refuse une option inconnue et une version envoyée, et un manager ne resynchronise pas
     Quand j’envoie une requête POST sur "/versions/{id:version}/resync" avec le corps :
       """

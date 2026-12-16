@@ -62,6 +62,16 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
   return (await response.json()) as T
 }
 
+/** Whether the server answers at all, even with an error. */
+export async function isServerReachable(): Promise<boolean> {
+  try {
+    await send('/health', {})
+    return true
+  } catch (error) {
+    return !(error instanceof ApiError && error.code === 'NETWORK_ERROR')
+  }
+}
+
 /** Fetches a text resource of the API (HTML preview of a CV). */
 export async function requestText(path: string, init: RequestInit = {}): Promise<string> {
   return (await send(path, init)).text()

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from './api-error'
-import { request } from './http-client'
+import { isServerReachable, request } from './http-client'
 
 function jsonResponse(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -82,5 +82,17 @@ describe('http-client request', () => {
     vi.mocked(fetch).mockRejectedValueOnce(new TypeError('Failed to fetch'))
 
     await expect(request('/skills')).rejects.toMatchObject({ code: 'NETWORK_ERROR', status: 0 })
+  })
+
+  it.each([200, 502, 503])('tient le serveur pour joignable quand il répond %i', async (status) => {
+    vi.mocked(fetch).mockResolvedValueOnce(jsonResponse({}, status))
+
+    expect(await isServerReachable()).toBe(true)
+  })
+
+  it('tient le serveur pour injoignable quand la requête ne part pas', async () => {
+    vi.mocked(fetch).mockRejectedValueOnce(new TypeError('Failed to fetch'))
+
+    expect(await isServerReachable()).toBe(false)
   })
 })

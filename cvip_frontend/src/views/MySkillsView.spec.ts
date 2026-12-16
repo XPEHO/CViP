@@ -95,9 +95,13 @@ const lastSaved = () => vi.mocked(cvApi.saveMasterCv).mock.lastCall![1]
 describe('MySkillsView', () => {
   beforeEach(() => {
     vi.resetAllMocks()
-    vi.mocked(cvApi.getMasterCv).mockResolvedValue({ content: cv(), updated_at: '' })
+    vi.mocked(cvApi.getMasterCv).mockResolvedValue({
+      content: cv(),
+      updated_at: '',
+      confirmed_at: null,
+    })
     vi.mocked(cvApi.saveMasterCv).mockImplementation((_, content) =>
-      Promise.resolve({ content, updated_at: '' }),
+      Promise.resolve({ content, updated_at: '', confirmed_at: null }),
     )
     vi.mocked(levelsApi.listSkillLevels).mockResolvedValue([
       level(1, 'Notions'),
@@ -208,7 +212,11 @@ describe('MySkillsView', () => {
   })
 
   it('indique dans combien d’expériences chaque compétence est citée, et sur quelle durée', async () => {
-    vi.mocked(cvApi.getMasterCv).mockResolvedValue({ content: withExperiences(), updated_at: '' })
+    vi.mocked(cvApi.getMasterCv).mockResolvedValue({
+      content: withExperiences(),
+      updated_at: '',
+      confirmed_at: null,
+    })
     const wrapper = await mountPage()
 
     const rows = wrapper.findAll('.skill-row')
@@ -217,7 +225,11 @@ describe('MySkillsView', () => {
   })
 
   it('propose les compétences des expériences non déclarées et prépare leur ajout', async () => {
-    vi.mocked(cvApi.getMasterCv).mockResolvedValue({ content: withExperiences(), updated_at: '' })
+    vi.mocked(cvApi.getMasterCv).mockResolvedValue({
+      content: withExperiences(),
+      updated_at: '',
+      confirmed_at: null,
+    })
     const wrapper = await mountPage()
 
     const suggestions = wrapper.get('[aria-labelledby="skill-suggestions-title"]')

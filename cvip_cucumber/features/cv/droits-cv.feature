@@ -52,6 +52,41 @@ Fonctionnalité: Droits sur les CV et les versions
       """
     Alors je reçois l’erreur "CV_SECTOR_UNKNOWN" avec le statut 400
 
+  Scénario: Un secteur désactivé reste utilisable sur le CV qui le porte, mais ne s'ajoute pas à un autre
+    Soit l'élément "secteur" est créé sur "/sectors" avec le corps :
+      """
+      { "name_fr": "{tag} Secteur retiré" }
+      """
+    Et l'élément "autre" est créé sur "/users" avec le corps :
+      """
+      { "email": "{tag}-autre@example.org", "roles": ["consultant"], "first_name": "Alex", "last_name": "{tag}" }
+      """
+    Quand j’envoie une requête PUT sur "/consultants/{item:cible.consultant_id}/cv" avec le corps :
+      """
+      { "content": { "summary": "", "skills": [], "experiences": [], "sectors": ["{tag} Secteur retiré"], "interests": "" } }
+      """
+    Alors je reçois le statut 200
+    Quand j’envoie une requête PATCH sur "/sectors/{id:secteur}" avec le corps :
+      """
+      { "active": false }
+      """
+    Alors je reçois le statut 200
+    Quand j’envoie une requête POST sur "/consultants/{item:cible.consultant_id}/cv/preview" avec le corps :
+      """
+      { "content": { "summary": "", "skills": [], "experiences": [], "sectors": ["{tag} Secteur retiré"], "interests": "" } }
+      """
+    Alors je reçois le statut 200
+    Quand j’envoie une requête PUT sur "/consultants/{item:cible.consultant_id}/cv" avec le corps :
+      """
+      { "content": { "summary": "Toujours modifiable.", "skills": [], "experiences": [], "sectors": ["{tag} Secteur retiré"], "interests": "" } }
+      """
+    Alors je reçois le statut 200
+    Quand j’envoie une requête PUT sur "/consultants/{item:autre.consultant_id}/cv" avec le corps :
+      """
+      { "content": { "summary": "", "skills": [], "experiences": [], "sectors": ["{tag} Secteur retiré"], "interests": "" } }
+      """
+    Alors je reçois l’erreur "CV_SECTOR_UNKNOWN" avec le statut 400
+
   Scénario: Un CV maître refuse une certification qui expire avant d'avoir été obtenue
     Soit je suis connecté en tant qu’administrateur
     Quand j’envoie une requête PUT sur "/consultants/{item:cible.consultant_id}/cv" avec le corps :

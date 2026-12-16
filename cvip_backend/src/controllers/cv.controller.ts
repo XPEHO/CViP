@@ -2,13 +2,14 @@
 import type { Request, RequestHandler } from 'express'
 import type { CvVersion } from '../entities/CvVersion.ts'
 import {
+  getReadCvDate,
   getResyncOptions,
   getShareRequest,
   getVersionName,
   getVersionUpdate,
   parseCvContent,
   toConsultantResponse,
-  toCvContentResponse,
+  toMasterCvResponse,
   toIssuedShareResponse,
   toShareResponse,
   toVersionResponse,
@@ -29,6 +30,7 @@ export interface CvController {
   handleListConsultants: RequestHandler
   handleGetMasterCv: RequestHandler
   handleSaveMasterCv: RequestHandler
+  handleConfirmMasterCv: RequestHandler
   handlePreviewMasterCv: RequestHandler
   handlePreviewMasterCvDraft: RequestHandler
   handleListVersions: RequestHandler
@@ -62,13 +64,21 @@ export const createCvController = (service: CvService): CvController => ({
   },
 
   handleGetMasterCv: async (req, res) => {
-    const { content, updatedAt } = await service.getMasterCv(currentUser(req), getId(req))
-    res.json({ content: toCvContentResponse(content), updated_at: updatedAt })
+    res.json(toMasterCvResponse(await service.getMasterCv(currentUser(req), getId(req))))
   },
 
   handleSaveMasterCv: async (req, res) => {
     const saved = await service.saveMasterCv(currentUser(req), getId(req), getMasterCvContent(req))
-    res.json({ content: toCvContentResponse(saved.content), updated_at: saved.updatedAt })
+    res.json(toMasterCvResponse(saved))
+  },
+
+  handleConfirmMasterCv: async (req, res) => {
+    const confirmedAt = await service.confirmMasterCv(
+      currentUser(req),
+      getId(req),
+      getReadCvDate(req),
+    )
+    res.json({ confirmed_at: confirmedAt })
   },
 
   handlePreviewMasterCv: async (req, res) => {

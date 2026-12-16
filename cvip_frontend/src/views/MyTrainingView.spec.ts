@@ -63,9 +63,13 @@ const lastSaved = () => vi.mocked(cvApi.saveMasterCv).mock.lastCall![1]
 describe('MyTrainingView', () => {
   beforeEach(() => {
     vi.resetAllMocks()
-    vi.mocked(cvApi.getMasterCv).mockResolvedValue({ content: cv(), updated_at: '' })
+    vi.mocked(cvApi.getMasterCv).mockResolvedValue({
+      content: cv(),
+      updated_at: '',
+      confirmed_at: null,
+    })
     vi.mocked(cvApi.saveMasterCv).mockImplementation((_, content) =>
-      Promise.resolve({ content, updated_at: '' }),
+      Promise.resolve({ content, updated_at: '', confirmed_at: null }),
     )
   })
 

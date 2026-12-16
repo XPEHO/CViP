@@ -3,7 +3,9 @@ import { openAs } from './support/api'
 import { cvContent, inDays, PREVIEW_HTML, user, version } from './support/data'
 
 const ROUTES = {
-  'GET /consultants/c1/cv': { json: { content: cvContent(), updated_at: inDays(-3) } },
+  'GET /consultants/c1/cv': {
+    json: { content: cvContent(), updated_at: inDays(-3), confirmed_at: null },
+  },
   'POST /consultants/c1/cv/preview': { html: PREVIEW_HTML },
   'GET /consultants/c1/versions': { json: [] },
   'GET /skill-levels': { json: [] },
@@ -53,6 +55,94 @@ test.describe('Mon CV', () => {
       content: { job_title: string }
     }
     expect(saved.content.job_title).toBe('Responsable produit')
+  })
+
+  test('déclare le CV encore à jour, sans l’enregistrer', async ({ page }) => {
+    const calls = await openAs(
+      page,
+      user('consultant'),
+      {
+        ...ROUTES,
+        'POST /consultants/c1/cv/confirm': { json: { confirmed_at: inDays(0) } },
+      },
+      '/mon-cv',
+    )
+
+    await page.getByRole('button', { name: 'Mon CV est à jour' }).click()
+
+    await expect(page.getByRole('status')).toHaveText('C’est noté : votre CV est à jour.')
+    await expect(page.getByText(/À jour, confirmé le/)).toBeVisible()
+    await expect(page.getByText('Dernière mise à jour')).toBeHidden()
+    expect(calls.filter((call) => call.method === 'PUT')).toEqual([])
+  })
+
+  test('ne déclare pas à jour un CV modifié ailleurs depuis son ouverture, et le réaffiche', async ({
+    page,
+  }) => {
+    let reads = 0
+    const calls = await openAs(
+      page,
+      user('consultant'),
+      {
+        ...ROUTES,
+        'GET /consultants/c1/cv': () => ({
+          json:
+            ++reads === 1
+              ? { content: cvContent(), updated_at: inDays(-3), confirmed_at: null }
+              : {
+                  content: { ...cvContent(), job_title: 'Intitulé posé par un autre' },
+                  updated_at: inDays(-1),
+                  confirmed_at: null,
+                },
+        }),
+        'POST /consultants/c1/cv/confirm': {
+          status: 409,
+          json: {
+            code: 'CV_CONFLICT',
+            message:
+              'Ce CV a été modifié depuis que vous l’avez ouvert. Relisez-le avant de continuer.',
+          },
+        },
+      },
+      '/mon-cv',
+    )
+
+    await page.getByRole('button', { name: 'Mon CV est à jour' }).click()
+
+    await expect(page.getByRole('status')).toContainText('modifié depuis que vous l’avez ouvert')
+    await expect(page.getByLabel('Intitulé de poste')).toHaveValue('Intitulé posé par un autre')
+    await expect(page.getByText(/À jour, confirmé le/)).toBeHidden()
+    expect(calls.find((call) => call.path === '/consultants/c1/cv/confirm')?.body).toEqual({
+      updated_at: expect.any(String),
+    })
+    await expectNoA11yViolations(page)
+  })
+
+  test('demande de revérifier un CV confirmé il y a longtemps', async ({ page }) => {
+    await openAs(
+      page,
+      user('consultant'),
+      {
+        ...ROUTES,
+        'GET /consultants/c1/cv': {
+          json: { content: cvContent(), updated_at: inDays(-500), confirmed_at: inDays(-240) },
+        },
+      },
+      '/mon-cv',
+    )
+
+    await expect(page.getByText(/Confirmé le .*, à revérifier/)).toBeVisible()
+    await expect(page.getByText(/À jour, confirmé le/)).toBeHidden()
+  })
+
+  test('ne propose pas de déclarer à jour un CV en cours de modification', async ({ page }) => {
+    await openAs(page, user('consultant'), ROUTES, '/mon-cv')
+    const button = page.getByRole('button', { name: 'Mon CV est à jour' })
+    await expect(button).toBeVisible()
+
+    await page.getByLabel('Intitulé de poste').fill('Responsable produit')
+
+    await expect(button).toBeHidden()
   })
 
   test('saisit l’expertise IA et classe une expérience comme antérieure', async ({ page }) => {

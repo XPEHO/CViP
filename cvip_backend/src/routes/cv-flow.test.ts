@@ -1,5 +1,6 @@
 import { describe, test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
+import pg from 'pg'
 import {
   createAccount,
   insertConsultant,
@@ -853,6 +854,142 @@ describe('aperçu du CV maître en cours de saisie', () => {
       (await admin.post(path, { content: { ...draft, sectors: ['Spatial'] } })).body.code,
       'CV_SECTOR_UNKNOWN',
     )
+  })
+})
+
+describe('CV maître confirmé à jour', () => {
+  test('la confirmation est datée à part : ni la date de modification ni l’écart des versions ne bougent', async () => {
+    const consultantId = await insertConsultant(database, 'confirme@example.com')
+    await createAccount(database, 'confirme@example.com', ['consultant'], consultantId)
+    const owner = await signIn(api, 'confirme@example.com')
+    const path = `/consultants/${consultantId}/cv`
+    const version = await sales.post(`/consultants/${consultantId}/versions`, { name: 'AO' })
+    const before = (await owner.get(path)).body
+    assert.equal(before.confirmed_at, null)
+
+    const confirmed = await owner.post(`${path}/confirm`, { updated_at: before.updated_at })
+
+    assert.equal(confirmed.status, 200, JSON.stringify(confirmed.body))
+    assert.ok(Date.parse(confirmed.body.confirmed_at) >= Date.parse(before.updated_at))
+    assert.deepEqual((await owner.get(path)).body, {
+      ...before,
+      confirmed_at: confirmed.body.confirmed_at,
+    })
+    assert.equal((await sales.get(`/versions/${version.body.id}`)).body.outdated, false)
+    const listed = (await sales.get('/consultants')).body as {
+      id: string
+      cv_confirmed_at: string | null
+    }[]
+    assert.equal(
+      listed.find((c) => c.id === consultantId)?.cv_confirmed_at,
+      confirmed.body.confirmed_at,
+    )
+  })
+
+  test('une modification après une confirmation redate le CV', async () => {
+    const consultantId = await insertConsultant(database, 'confirme-modifie@example.com')
+    const path = `/consultants/${consultantId}/cv`
+    const before = (await admin.get(path)).body
+    const read = { updated_at: before.updated_at }
+    assert.equal((await admin.post(`${path}/confirm`, read)).status, 200)
+
+    const saved = await admin.put(path, { content: { ...before.content, summary: 'Nouvelle.' } })
+
+    assert.equal(saved.status, 200, JSON.stringify(saved.body))
+    assert.ok(Date.parse(saved.body.updated_at) > Date.parse(before.updated_at))
+  })
+
+  test('refuse de confirmer un CV modifié depuis qu’il a été lu', async () => {
+    const consultantId = await insertConsultant(database, 'confirme-conflit@example.com')
+    const path = `/consultants/${consultantId}/cv`
+    const read = (await admin.get(path)).body
+    const saved = await admin.put(path, { content: { ...read.content, summary: 'Par un autre.' } })
+    assert.equal(saved.status, 200, JSON.stringify(saved.body))
+
+    const refused = await admin.post(`${path}/confirm`, { updated_at: read.updated_at })
+
+    assert.equal(refused.status, 409, JSON.stringify(refused.body))
+    assert.equal(refused.body.code, 'CV_CONFLICT')
+    assert.equal((await admin.get(path)).body.confirmed_at, null)
+    const retried = await admin.post(`${path}/confirm`, { updated_at: saved.body.updated_at })
+    assert.equal(retried.status, 200, JSON.stringify(retried.body))
+  })
+
+  test('refuse une confirmation qui ne dit pas quel CV a été lu', async () => {
+    const consultantId = await insertConsultant(database, 'confirme-sans-date@example.com')
+    const path = `/consultants/${consultantId}/cv/confirm`
+    for (const body of [{}, { updated_at: 'hier' }, { updated_at: 12 }])
+      assert.equal(
+        (await admin.post(path, body)).body.code,
+        'VALIDATION_ERROR',
+        JSON.stringify(body),
+      )
+  })
+
+  test('refuse sans droit d’écriture, sans session et sur un consultant inconnu', async () => {
+    const consultantId = await insertConsultant(database, 'confirme-refus@example.com')
+    const path = `/consultants/${consultantId}/cv/confirm`
+    const read = { updated_at: new Date().toISOString() }
+    assert.equal((await api.post(path, read)).status, 401)
+    assert.equal((await sales.post(path, read)).body.code, 'FORBIDDEN')
+    assert.equal(
+      (await admin.post('/consultants/00000000-0000-4000-8000-000000000000/cv/confirm', read)).body
+        .code,
+      'CONSULTANT_NOT_FOUND',
+    )
+  })
+})
+
+describe('secteur désactivé après coup', () => {
+  test('il ne bloque ni l’aperçu ni l’enregistrement du CV qui le porte, mais ne s’ajoute pas ailleurs', async () => {
+    await database.pool.query(`INSERT INTO sector (name_fr) VALUES ('Secteur retiré')`)
+    const holderId = await insertConsultant(database, 'secteur-porte@example.com')
+    const otherId = await insertConsultant(database, 'secteur-autre@example.com')
+    const path = `/consultants/${holderId}/cv`
+    const stored = (await admin.get(path)).body.content
+    const content = { ...stored, sectors: ['Secteur retiré'] }
+    assert.equal((await admin.put(path, { content })).status, 200)
+    await database.pool.query(`UPDATE sector SET active = false WHERE name_fr = 'Secteur retiré'`)
+
+    const preview = await admin.post(`${path}/preview`, { content })
+    assert.equal(preview.status, 200, JSON.stringify(preview.body))
+    const saved = await admin.put(path, { content: { ...content, summary: 'Toujours là.' } })
+    assert.equal(saved.status, 200, JSON.stringify(saved.body))
+    assert.deepEqual(saved.body.content.sectors, ['Secteur retiré'])
+
+    const elsewhere = { content: { ...content, sectors: ['Secteur retiré'] } }
+    assert.equal(
+      (await admin.put(`/consultants/${otherId}/cv`, elsewhere)).body.code,
+      'CV_SECTOR_UNKNOWN',
+    )
+    assert.equal(
+      (await admin.post(`/consultants/${otherId}/cv/preview`, elsewhere)).body.code,
+      'CV_SECTOR_UNKNOWN',
+    )
+  })
+})
+
+describe('connexions à la base', () => {
+  test('enregistrer le CV maître n’envoie jamais deux requêtes à la fois sur une connexion', async () => {
+    const consultantId = await insertConsultant(database, 'sequentiel@example.com')
+    const path = `/consultants/${consultantId}/cv`
+    const stored = (await admin.get(path)).body.content
+    const prototype = pg.Client.prototype as unknown as {
+      query: (...args: unknown[]) => unknown
+    }
+    const original = prototype.query
+    const overlapping: string[] = []
+    prototype.query = function (this: { _getActiveQuery: () => unknown }, ...args: unknown[]) {
+      if (this._getActiveQuery()) overlapping.push(String(args[0]).slice(0, 120))
+      return original.apply(this, args)
+    }
+    try {
+      const saved = await admin.put(path, { content: { ...stored, summary: 'En série.' } })
+      assert.equal(saved.status, 200, JSON.stringify(saved.body))
+    } finally {
+      prototype.query = original
+    }
+    assert.deepEqual(overlapping, [])
   })
 })
 

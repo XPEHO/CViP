@@ -106,6 +106,15 @@ describe('cv.api', () => {
     })
   })
 
+  it('déclare le CV maître encore à jour', async () => {
+    await api.confirmMasterCv('c1', '2027-01-05T10:00:00.000Z')
+
+    expect(request).toHaveBeenCalledWith('/consultants/c1/cv/confirm', {
+      method: 'POST',
+      body: JSON.stringify({ updated_at: '2027-01-05T10:00:00.000Z' }),
+    })
+  })
+
   it('compose l’adresse publique d’un lien sur l’origine de la page', () => {
     expect(api.publicLinkUrl('/p/abc')).toBe(`${globalThis.location.origin}/api/p/abc`)
   })

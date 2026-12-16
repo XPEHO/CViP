@@ -521,6 +521,7 @@ const schemas: Json = {
       last_name: { type: 'string' },
       job_title: nullable({ type: 'string' }),
       cv_updated_at: date,
+      cv_confirmed_at: { ...date, nullable: true },
       active: {
         type: 'boolean',
         description: 'Faux une fois le consultant désactivé : ses versions ne se modifient plus',
@@ -578,7 +579,14 @@ const schemas: Json = {
       interests: { type: 'string' },
     },
   },
-  MasterCv: { type: 'object', properties: { content: ref('CvContent'), updated_at: date } },
+  MasterCv: {
+    type: 'object',
+    properties: {
+      content: ref('CvContent'),
+      updated_at: date,
+      confirmed_at: { ...date, nullable: true },
+    },
+  },
   MasterCvInput: {
     type: 'object',
     required: ['content'],
@@ -944,6 +952,27 @@ const domainPaths: Json = {
         200: html('Page du CV tel qu’il serait une fois enregistré'),
         400: errorResponse('`VALIDATION_ERROR`, `CV_SECTOR_UNKNOWN`'),
         404: missing('CONSULTANT_NOT_FOUND'),
+      },
+    }),
+  },
+  '/consultants/{id}/cv/confirm': {
+    post: withAccess('own-cv', {
+      tags: ['CV'],
+      summary: 'Déclare le CV maître encore à jour',
+      description: `Réservé au consultant lui-même et aux ${rolesOf('editAnyMasterCv')}. Ne change ni le CV, ni sa date de modification, ni l’écart de ses versions. \`updated_at\` est celui du CV lu : si le CV a été modifié depuis, rien n’est confirmé (\`CV_CONFLICT\`).`,
+      parameters: [idParam],
+      requestBody: {
+        required: true,
+        ...json({ type: 'object', required: ['updated_at'], properties: { updated_at: date } }),
+      },
+      responses: {
+        200: {
+          description: 'Date de la confirmation',
+          ...json({ type: 'object', properties: { confirmed_at: date } }),
+        },
+        400: errorResponse('`VALIDATION_ERROR`'),
+        404: missing('CONSULTANT_NOT_FOUND'),
+        409: conflict(['CV_CONFLICT']),
       },
     }),
   },

@@ -130,6 +130,7 @@ export interface ConsultantSummary {
   last_name: string
   job_title: string | null
   cv_updated_at: string
+  cv_confirmed_at: string | null
   /** Names of the skills of the master CV, in the order of the CV. */
   skills: string[]
 }
@@ -164,21 +165,34 @@ export interface IssuedLink {
   password: string
 }
 
+/** Master CV of a consultant, with the dates of its last change and of its last confirmation. */
+export interface MasterCv {
+  content: CvContent
+  updated_at: string
+  confirmed_at: string | null
+}
+
 /** Consultants, filtered by name or skill. */
 export const listConsultants = (q = ''): Promise<ConsultantSummary[]> =>
   request(q ? `/consultants?q=${encodeURIComponent(q)}` : '/consultants')
 
 /** Master CV of a consultant. */
-export const getMasterCv = (
-  consultantId: string,
-): Promise<{ content: CvContent; updated_at: string }> => request(`/consultants/${consultantId}/cv`)
+export const getMasterCv = (consultantId: string): Promise<MasterCv> =>
+  request(`/consultants/${consultantId}/cv`)
 
 /** Saves the whole master CV. */
-export const saveMasterCv = (
-  consultantId: string,
-  content: CvContent,
-): Promise<{ content: CvContent; updated_at: string }> =>
+export const saveMasterCv = (consultantId: string, content: CvContent): Promise<MasterCv> =>
   request(`/consultants/${consultantId}/cv`, { method: 'PUT', body: JSON.stringify({ content }) })
+
+/** Declares still accurate the master CV last changed at `updatedAt`; refused if it was changed since. */
+export const confirmMasterCv = (
+  consultantId: string,
+  updatedAt: string,
+): Promise<{ confirmed_at: string }> =>
+  request(`/consultants/${consultantId}/cv/confirm`, {
+    method: 'POST',
+    body: JSON.stringify({ updated_at: updatedAt }),
+  })
 
 /** HTML rendering of the master CV. */
 export const previewMasterCv = (consultantId: string): Promise<string> =>

@@ -4,6 +4,7 @@ import { useSessionStore } from '@/stores/session'
 import NotFoundView from '../views/NotFoundView.vue'
 import { canOpen, homeOf } from './home'
 import { RouteName } from './route-name'
+import { reloadOnStaleChunk } from './stale-chunk'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -131,5 +132,7 @@ router.beforeEach(async (to) => {
   if (!canOpen(session.user, to.meta.access)) return homeOf(session.user)
   return true
 })
+
+reloadOnStaleChunk(router)
 
 export default router

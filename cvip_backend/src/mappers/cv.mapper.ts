@@ -18,7 +18,7 @@ import type {
 import type { CvVersion, CvVersionStatus } from '../entities/CvVersion.ts'
 import { CV_VERSION_STATUSES } from '../entities/CvVersion.ts'
 import type { ShareRecipient } from '../entities/Share.ts'
-import type { ConsultantSummary } from '../repositories/cv.repository.ts'
+import type { ConsultantSummary, StoredCv } from '../repositories/cv.repository.ts'
 import type { ShareWithRecipients, VersionSummary } from '../repositories/version.repository.ts'
 import { validationError } from '../utils/api-error.ts'
 import {
@@ -261,6 +261,14 @@ export const getResyncOptions = (req: Request): { includeTexts: boolean } => {
   return { includeTexts: body.include_texts === true }
 }
 
+/** Date of last change of the master CV as the caller read it. */
+export const getReadCvDate = (req: Request): Date => {
+  const value = object(req.body ?? {}, 'body').updated_at
+  const date = new Date(typeof value === 'string' ? value : Number.NaN)
+  if (Number.isNaN(date.getTime())) throw validationError('updated_at doit être une date ISO 8601')
+  return date
+}
+
 /** Name of a new version. */
 export const getVersionName = (req: Request): string =>
   name(object(req.body ?? {}, 'body').name, 'name')
@@ -303,6 +311,13 @@ export const toCvLayoutResponse = (layout: CvLayout) => ({
   anonymized: layout.anonymized,
 })
 
+/** Master CV as JSON, with the dates of its last change and of its last confirmation. */
+export const toMasterCvResponse = (cv: StoredCv) => ({
+  content: toCvContentResponse(cv.content),
+  updated_at: cv.updatedAt,
+  confirmed_at: cv.confirmedAt,
+})
+
 /** JSON of a version as listed: without its content and layout. */
 export const toVersionSummaryResponse = (version: VersionSummary, outdated?: boolean) => ({
   id: version.id,
@@ -330,6 +345,7 @@ export const toConsultantResponse = (consultant: ConsultantSummary) => ({
   last_name: consultant.lastName,
   job_title: consultant.jobTitle,
   cv_updated_at: consultant.cvUpdatedAt,
+  cv_confirmed_at: consultant.cvConfirmedAt,
   active: consultant.active,
   skills: consultant.skills,
 })

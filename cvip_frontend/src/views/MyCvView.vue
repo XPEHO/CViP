@@ -1,14 +1,16 @@
 <script setup lang="ts">
-/** "My CV" page of the consultant: master CV form, save, full-screen preview of the CV as typed and to whom the CV was shared. */
-import { onMounted, ref } from 'vue'
+/** "My CV" page of the consultant: master CV form, save, confirmation that it is still accurate, full-screen preview of the CV as typed and to whom the CV was shared. */
+import { computed, onMounted, ref } from 'vue'
 import {
+  confirmMasterCv,
   getMasterCv,
   listShares,
   listVersions,
   previewMasterCvDraft,
   saveMasterCv,
 } from '@/api/cv/cv.api'
-import type { CvContent, Share, VersionSummary } from '@/api/cv/cv.api'
+import type { CvContent, MasterCv, Share, VersionSummary } from '@/api/cv/cv.api'
+import { ApiError } from '@/api/core/api-error'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import ConsultantShares from '@/components/ConsultantShares.vue'
 import CvContentForm from '@/components/CvContentForm.vue'
@@ -18,6 +20,7 @@ import TrainingSummary from '@/components/TrainingSummary.vue'
 import { useActionStatus } from '@/composables/useActionStatus'
 import { useSkillLevels } from '@/composables/useSkillLevels'
 import { useUnsavedChanges } from '@/composables/useUnsavedChanges'
+import { freshestDate, isStale } from '@/services/cv-freshness'
 import { localDate } from '@/utils/date'
 import { useSessionStore } from '@/stores/session'
 
@@ -30,16 +33,40 @@ const { labels } = useSkillLevels()
 const form = ref<HTMLFormElement | null>(null)
 const content = ref<CvContent | null>(null)
 const updatedAt = ref<string | null>(null)
+const confirmedAt = ref<string | null>(null)
 /** The CV as last loaded or saved, to tell whether the form holds unsaved changes. */
-let savedJson = ''
-const guard = useUnsavedChanges(
-  () => content.value !== null && JSON.stringify(content.value) !== savedJson,
+const savedJson = ref('')
+const dirty = computed(
+  () => content.value !== null && JSON.stringify(content.value) !== savedJson.value,
 )
+const guard = useUnsavedChanges(() => dirty.value)
+
+/** What happened last to the saved CV, a change or a confirmation, as shown in the header. */
+const freshness = computed(() => {
+  if (!updatedAt.value) return null
+  const date = freshestDate(updatedAt.value, confirmedAt.value)
+  if (date === updatedAt.value)
+    return {
+      kind: 'warning',
+      text: `Dernière mise à jour : ${new Date(date).toLocaleString('fr-FR')}`,
+    }
+  const day = new Date(date).toLocaleDateString('fr-FR')
+  return isStale(date, new Date())
+    ? { kind: 'warning', text: `Confirmé le ${day}, à revérifier` }
+    : { kind: 'success', text: `À jour, confirmé le ${day}` }
+})
 
 /** Puts a CV from the server in the form, as the saved state. */
 function setSaved(cv: CvContent): void {
   content.value = cv
-  savedJson = JSON.stringify(cv)
+  savedJson.value = JSON.stringify(cv)
+}
+
+/** Shows a master CV read from the server: its content and its dates. */
+function show(cv: MasterCv): void {
+  setSaved(cv.content)
+  updatedAt.value = cv.updated_at
+  confirmedAt.value = cv.confirmed_at
 }
 
 /** Versions shared at least once, with their shares; `null` until loaded. */
@@ -57,9 +84,7 @@ async function loadShares(): Promise<void> {
 /** Loads the master CV, then to whom it was shared. */
 async function load(): Promise<void> {
   await attempt(async () => {
-    const cv = await getMasterCv(consultantId)
-    setSaved(cv.content)
-    updatedAt.value = cv.updated_at
+    show(await getMasterCv(consultantId))
   })
   // Apart, and only after the CV: the CV stays editable even if the shares cannot be read, and a
   // loading error of the CV is not replaced by the one of the shares.
@@ -71,10 +96,30 @@ async function save(): Promise<void> {
   if (!content.value) return
   const cv = content.value
   await attempt(async () => {
-    const saved = await saveMasterCv(consultantId, cv)
-    setSaved(saved.content)
-    updatedAt.value = saved.updated_at
+    show(await saveMasterCv(consultantId, cv))
   }, 'CV enregistré.')
+}
+
+/** Shows the master CV as it is now on the server, unless something was typed meanwhile. */
+async function showCurrent(): Promise<void> {
+  if (dirty.value) return
+  const cv = await getMasterCv(consultantId)
+  // Checked again: the form stays editable while the CV is being read.
+  if (!dirty.value) show(cv)
+}
+
+/** Declares the saved CV still accurate, or shows it again if it was changed elsewhere. */
+async function confirm(): Promise<void> {
+  const read = updatedAt.value
+  if (!read) return
+  await attempt(async () => {
+    try {
+      confirmedAt.value = (await confirmMasterCv(consultantId, read)).confirmed_at
+    } catch (error) {
+      if (error instanceof ApiError && error.code === 'CV_CONFLICT') await showCurrent()
+      throw error
+    }
+  }, 'C’est noté : votre CV est à jour.')
 }
 
 /** Rendering of the CV as typed, or `null` when a field is invalid or the server refused (the page says why). */
@@ -103,9 +148,18 @@ onMounted(load)
         </p>
       </div>
       <div class="actions">
-        <span v-if="updatedAt" class="badge badge--warning">
-          Dernière mise à jour : {{ new Date(updatedAt).toLocaleString('fr-FR') }}
+        <span v-if="freshness" :class="`badge badge--${freshness.kind}`">
+          {{ freshness.text }}
         </span>
+        <button
+          v-if="content && !dirty"
+          class="btn"
+          type="button"
+          :disabled="pending"
+          @click="confirm"
+        >
+          Mon CV est à jour
+        </button>
         <CvPreviewButton
           v-if="content"
           label="Prévisualiser en HTML"

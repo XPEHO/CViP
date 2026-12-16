@@ -25,6 +25,7 @@ export interface ConsultantSummary {
   lastName: string
   jobTitle: string | null
   cvUpdatedAt: Date
+  cvConfirmedAt: Date | null
   /** `false` once the consultant was deactivated. */
   active: boolean
   /** Names of the skills of the master CV, in the order of the CV. */
@@ -37,10 +38,17 @@ export interface ConsultantFilter {
   includeInactive?: boolean
 }
 
-/** Master CV of a consultant and the date of its last change. */
+/** Master CV of a consultant, the date of its last change and the one it was last declared still accurate. */
 export interface StoredCv {
   content: CvContent
   updatedAt: Date
+  confirmedAt: Date | null
+}
+
+/** Sector of the referential as a CV uses it. */
+export interface SectorReference {
+  id: string
+  name: string
 }
 
 /** Referential identifiers of a CV to save, resolved by the service. */
@@ -54,16 +62,16 @@ export interface CvRepository {
   /** Active consultants matching `q`; the deactivated ones too with `includeInactive`. */
   listConsultants: (filter: ConsultantFilter) => Promise<ConsultantSummary[]>
   load: (consultantId: string) => Promise<StoredCv | null>
-  /**
-   * Replaces the whole content of the master CV, leaving it and its date untouched when the content is the one
-   * already stored; returns `false` if the consultant has none.
-   */
+  /** Replaces the content of the master CV, if it differs; returns `false` if the consultant has none. */
   save: (
     consultantId: string,
     content: CvContent,
     references: ResolvedReferences,
   ) => Promise<boolean>
-  findSectorIds: (names: string[]) => Promise<Map<string, string>>
+  /** Declares still accurate the master CV last changed at `updatedAt`; returns the date, `'changed'` if it was changed since, or `null` if the consultant has none. */
+  confirm: (consultantId: string, updatedAt: Date) => Promise<Date | 'changed' | null>
+  /** Sectors a consultant's CV may name, by lowercased name: the active ones and those already on it. */
+  findSectors: (consultantId: string, names: string[]) => Promise<Map<string, SectorReference>>
 }
 
 /** Distinct identifiers of the named skills, skipping the names with no identifier. */
@@ -78,51 +86,48 @@ const skillLinks = (experienceId: string, skillIds: string[]) =>
 
 /** Master CV of a consultant as read through `manager`, or `null` if the consultant has none. */
 const loadCv = async (manager: EntityManager, consultantId: string): Promise<StoredCv | null> => {
-  const [consultant, cv] = await Promise.all([
-    manager.getRepository(Consultant).findOneBy({ id: consultantId }),
-    manager.getRepository(MasterCv).findOneBy({ consultantId }),
-  ])
+  // One query after the other: `manager` may be a transaction, whose single connection takes one at a time.
+  const consultant = await manager.getRepository(Consultant).findOneBy({ id: consultantId })
+  const cv = await manager.getRepository(MasterCv).findOneBy({ consultantId })
   if (!consultant || !cv) return null
   const byCv = { where: { cvId: cv.id }, order: { position: 'ASC' as const } }
-  // The sections and their referential names are read together: a skill, level or sector name
-  // comes from a join, so the whole document takes a single round of queries.
-  const [skills, levels, languages, sectors, education, certifications, experiences] =
-    await Promise.all([
-      manager
-        .getRepository(CvSkillRow)
-        .createQueryBuilder('cs')
-        .innerJoin(Skill, 's', 's.id = cs.skill_id')
-        .select([
-          's.name AS name',
-          's.category AS category',
-          'cs.level_id AS level_id',
-          'cs.years AS years',
-        ])
-        .where('cs.cv_id = :cvId', { cvId: cv.id })
-        .orderBy('cs.position')
-        .getRawMany<{
-          name: string
-          category: string | null
-          level_id: string | null
-          years: number | null
-        }>(),
-      manager.getRepository(SkillLevel).find(),
-      manager.getRepository(CvLanguageRow).find(byCv),
-      manager
-        .getRepository(CvSectorRow)
-        .createQueryBuilder('cs')
-        .innerJoin(Sector, 's', 's.id = cs.sector_id')
-        .select('s.name_fr', 'name')
-        .where('cs.cv_id = :cvId', { cvId: cv.id })
-        .orderBy('cs.position')
-        .getRawMany<{ name: string }>(),
-      manager.getRepository(CvEducationRow).find(byCv),
-      manager.getRepository(CvCertificationRow).find(byCv),
-      manager.getRepository(CvExperienceRow).find({ ...byCv, relations: { skills: true } }),
+  const skills = await manager
+    .getRepository(CvSkillRow)
+    .createQueryBuilder('cs')
+    .innerJoin(Skill, 's', 's.id = cs.skill_id')
+    .select([
+      's.name AS name',
+      's.category AS category',
+      'cs.level_id AS level_id',
+      'cs.years AS years',
     ])
+    .where('cs.cv_id = :cvId', { cvId: cv.id })
+    .orderBy('cs.position')
+    .getRawMany<{
+      name: string
+      category: string | null
+      level_id: string | null
+      years: number | null
+    }>()
+  const levels = await manager.getRepository(SkillLevel).find()
+  const languages = await manager.getRepository(CvLanguageRow).find(byCv)
+  const sectors = await manager
+    .getRepository(CvSectorRow)
+    .createQueryBuilder('cs')
+    .innerJoin(Sector, 's', 's.id = cs.sector_id')
+    .select('s.name_fr', 'name')
+    .where('cs.cv_id = :cvId', { cvId: cv.id })
+    .orderBy('cs.position')
+    .getRawMany<{ name: string }>()
+  const education = await manager.getRepository(CvEducationRow).find(byCv)
+  const certifications = await manager.getRepository(CvCertificationRow).find(byCv)
+  const experiences = await manager
+    .getRepository(CvExperienceRow)
+    .find({ ...byCv, relations: { skills: true } })
   const levelRanks = new Map(levels.map((level) => [level.id, level.rank]))
   return {
     updatedAt: cv.updatedAt,
+    confirmedAt: cv.confirmedAt,
     content: {
       firstName: consultant.firstName,
       lastName: consultant.lastName,
@@ -173,11 +178,9 @@ const comparable = (cv: StoredCv | null) =>
 /** Thrown to roll back the transaction of a save that left the CV as it was. */
 class UnchangedCvError extends Error {}
 
-/**
- * Runs `write` on the master CV of a consultant and rolls it back if the CV then reads as it did before, since
- * the triggers move its date on any write; returns `false` if the consultant has no CV. `loadCv` must read
- * everything `write` persists, otherwise a change of the unread part alone is rolled back.
- */
+// Rolled back rather than skipped: the triggers move the date of the CV on any write. `loadCv` must
+// read everything `write` persists, otherwise a change of the unread part alone would be rolled back.
+/** Runs `write` on a master CV, keeping it only if the CV changed; returns `false` if there is no CV. */
 const writeIfChanged = async (
   dataSource: DataSource,
   consultantId: string,
@@ -220,6 +223,7 @@ export const createCvRepository = (dataSource: DataSource): CvRepository => ({
         'cv.id AS cv_id',
         'cv.job_title_fr AS job_title',
         'cv.updated_at AS cv_updated_at',
+        'cv.confirmed_at AS cv_confirmed_at',
       ])
       .orderBy('c.last_name')
       .addOrderBy('c.first_name')
@@ -241,6 +245,7 @@ export const createCvRepository = (dataSource: DataSource): CvRepository => ({
       active: boolean
       job_title: string | null
       cv_updated_at: Date
+      cv_confirmed_at: Date | null
     }[] = await query.getRawMany()
     // One query for the skills of every listed CV, rather than one per consultant.
     const skillRows: { cv_id: string; name: string }[] = rows.length
@@ -265,6 +270,7 @@ export const createCvRepository = (dataSource: DataSource): CvRepository => ({
       lastName: row.last_name,
       jobTitle: row.job_title,
       cvUpdatedAt: row.cv_updated_at,
+      cvConfirmedAt: row.cv_confirmed_at,
       active: row.active,
       skills: skillsByCv.get(row.cv_id) ?? [],
     }))
@@ -285,16 +291,16 @@ export const createCvRepository = (dataSource: DataSource): CvRepository => ({
           interestsFr: content.interests || null,
         },
       )
-      await Promise.all(
-        [
-          CvSkillRow,
-          CvLanguageRow,
-          CvSectorRow,
-          CvEducationRow,
-          CvCertificationRow,
-          CvExperienceRow,
-        ].map((entity) => manager.delete(entity, { cvId })),
-      )
+      for (const entity of [
+        CvSkillRow,
+        CvLanguageRow,
+        CvSectorRow,
+        CvEducationRow,
+        CvCertificationRow,
+        CvExperienceRow,
+      ]) {
+        await manager.delete(entity, { cvId })
+      }
       /** Inserts the rows of a section; TypeORM refuses an empty insert. */
       const insertAll = async <E extends object>(entity: new () => E, rows: object[]) => {
         if (rows.length > 0) await manager.insert(entity, rows as never)
@@ -317,18 +323,16 @@ export const createCvRepository = (dataSource: DataSource): CvRepository => ({
       )
       await insertAll(
         CvLanguageRow,
-        [...new Map(content.languages.map((l) => [l.code, l])).values()].map(
-          (language, position) => ({
-            cvId,
-            languageCode: language.code,
-            level: language.level,
-            position,
-          }),
-        ),
+        content.languages.map((language, position) => ({
+          cvId,
+          languageCode: language.code,
+          level: language.level,
+          position,
+        })),
       )
       await insertAll(
         CvSectorRow,
-        [...new Set(sectorIds)].map((sectorId, position) => ({ cvId, sectorId, position })),
+        sectorIds.map((sectorId, position) => ({ cvId, sectorId, position })),
       )
       await insertAll(
         CvEducationRow,
@@ -378,14 +382,36 @@ export const createCvRepository = (dataSource: DataSource): CvRepository => ({
       }
     }),
 
-  findSectorIds: async (names) => {
+  confirm: async (consultantId, updatedAt) => {
+    const { raw } = await dataSource
+      .createQueryBuilder()
+      .update(MasterCv)
+      .set({ confirmedAt: () => 'clock_timestamp()' })
+      .where('consultant_id = :consultantId', { consultantId })
+      // Checked by the update itself, so a save committing meanwhile is seen. To the millisecond:
+      // the caller got the date as JSON, which drops the microseconds of the column.
+      .andWhere("date_trunc('milliseconds', updated_at) = :updatedAt", { updatedAt })
+      .returning('confirmed_at')
+      .execute()
+    const [confirmed] = raw as { confirmed_at: Date }[]
+    if (confirmed) return confirmed.confirmed_at
+    const exists = await dataSource.getRepository(MasterCv).existsBy({ consultantId })
+    return exists ? 'changed' : null
+  },
+
+  findSectors: async (consultantId, names) => {
     if (names.length === 0) return new Map()
     const sectors = await dataSource
       .getRepository(Sector)
       .createQueryBuilder('s')
       .where('lower(s.name_fr) IN (:...names)', { names: names.map((n) => n.toLowerCase()) })
-      .andWhere('s.active')
+      .andWhere(
+        `(s.active OR EXISTS (
+            SELECT 1 FROM cv_sector cs JOIN master_cv cv ON cv.id = cs.cv_id
+            WHERE cs.sector_id = s.id AND cv.consultant_id = :consultantId))`,
+        { consultantId },
+      )
       .getMany()
-    return new Map(sectors.map((s) => [s.nameFr.toLowerCase(), s.id]))
+    return new Map(sectors.map((s) => [s.nameFr.toLowerCase(), { id: s.id, name: s.nameFr }]))
   },
 })
