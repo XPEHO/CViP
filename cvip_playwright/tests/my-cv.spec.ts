@@ -4,7 +4,7 @@ import { cvContent, inDays, PREVIEW_HTML, user, version } from './support/data'
 
 const ROUTES = {
   'GET /consultants/c1/cv': { json: { content: cvContent(), updated_at: inDays(-3) } },
-  'GET /consultants/c1/cv/preview': { html: PREVIEW_HTML },
+  'POST /consultants/c1/cv/preview': { html: PREVIEW_HTML },
   'GET /consultants/c1/versions': { json: [] },
   'GET /skill-levels': { json: [] },
 }
@@ -128,6 +128,39 @@ test.describe('Mon CV', () => {
     // Left open, so that the accessibility check of the fixture covers the dialog too.
     await preview.click()
     await expect(page.getByRole('button', { name: 'Fermer l’aperçu' })).toBeVisible()
+  })
+
+  test('prévisualise les modifications en cours, sans les enregistrer', async ({ page }) => {
+    const calls = await openAs(
+      page,
+      user('consultant'),
+      {
+        ...ROUTES,
+        'POST /consultants/c1/cv/preview': ({ body }) => ({
+          html: `<html lang="fr"><title>CV</title><h1>${(body as { content: { job_title: string } }).content.job_title}</h1></html>`,
+        }),
+      },
+      '/mon-cv',
+    )
+
+    await page.getByLabel('Intitulé de poste').fill('Responsable produit')
+    await page.getByRole('button', { name: 'Prévisualiser en HTML' }).click()
+
+    const frame = page.frameLocator('iframe[title="Aperçu de mon CV"]')
+    await expect(frame.getByRole('heading', { level: 1 })).toHaveText('Responsable produit')
+    expect(calls.filter((call) => call.method === 'PUT')).toEqual([])
+  })
+
+  test('ne demande pas d’aperçu tant qu’un champ obligatoire est vide', async ({ page }) => {
+    const calls = await openAs(page, user('consultant'), ROUTES, '/mon-cv')
+    const company = page.getByLabel('Entreprise ou client')
+
+    await company.fill('')
+    await page.getByRole('button', { name: 'Prévisualiser en HTML' }).click()
+
+    await expect(company).toBeFocused()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    expect(calls.filter((call) => call.path.endsWith('/cv/preview'))).toEqual([])
   })
 
   test('indique que le CV n’a encore été partagé avec personne', async ({ page }) => {

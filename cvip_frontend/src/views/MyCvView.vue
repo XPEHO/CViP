@@ -1,11 +1,11 @@
 <script setup lang="ts">
-/** "My CV" page of the consultant: master CV form, save, full-screen preview of the saved rendering and to whom the CV was shared. */
+/** "My CV" page of the consultant: master CV form, save, full-screen preview of the CV as typed and to whom the CV was shared. */
 import { onMounted, ref } from 'vue'
 import {
   getMasterCv,
   listShares,
   listVersions,
-  previewMasterCv,
+  previewMasterCvDraft,
   saveMasterCv,
 } from '@/api/cv/cv.api'
 import type { CvContent, Share, VersionSummary } from '@/api/cv/cv.api'
@@ -27,6 +27,7 @@ const { status, pending, attempt } = useActionStatus()
 const today = localDate(new Date())
 const { labels } = useSkillLevels()
 
+const form = ref<HTMLFormElement | null>(null)
 const content = ref<CvContent | null>(null)
 const updatedAt = ref<string | null>(null)
 /** The CV as last loaded or saved, to tell whether the form holds unsaved changes. */
@@ -76,11 +77,14 @@ async function save(): Promise<void> {
   }, 'CV enregistré.')
 }
 
-/** Rendering of the saved CV, or `null` when it could not be loaded (the status says why). */
+/** Rendering of the CV as typed, or `null` when a field is invalid or the server refused (the page says why). */
 async function loadPreview(): Promise<string | null> {
+  const cv = content.value
+  // The button is outside the form: without this, an incomplete entry would only fail on the server.
+  if (!cv || !form.value?.reportValidity()) return null
   let html: string | null = null
   await attempt(async () => {
-    html = await previewMasterCv(consultantId)
+    html = await previewMasterCvDraft(consultantId, cv)
   })
   return html
 }
@@ -103,6 +107,7 @@ onMounted(load)
           Dernière mise à jour : {{ new Date(updatedAt).toLocaleString('fr-FR') }}
         </span>
         <CvPreviewButton
+          v-if="content"
           label="Prévisualiser en HTML"
           title="Aperçu de mon CV"
           :load="loadPreview"
@@ -118,7 +123,7 @@ onMounted(load)
       </div>
     </header>
     <output v-if="status" :class="`message message--${status.kind}`">{{ status.text }}</output>
-    <form v-if="content" id="master-cv" class="cv-columns" @submit.prevent="save">
+    <form v-if="content" id="master-cv" ref="form" class="cv-columns" @submit.prevent="save">
       <CvContentForm v-model="content">
         <template #skills>
           <SkillSummary :skills="content.skills" :labels="labels" />

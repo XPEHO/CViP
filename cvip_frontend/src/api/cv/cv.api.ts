@@ -184,6 +184,13 @@ export const saveMasterCv = (
 export const previewMasterCv = (consultantId: string): Promise<string> =>
   requestText(`/consultants/${consultantId}/cv/preview`)
 
+/** HTML rendering of the master CV as it would be once `content` is saved; saves nothing. */
+export const previewMasterCvDraft = (consultantId: string, content: CvContent): Promise<string> =>
+  requestText(`/consultants/${consultantId}/cv/preview`, {
+    method: 'POST',
+    body: JSON.stringify({ content }),
+  })
+
 /** Versions of a consultant's CV, without their content. */
 export const listVersions = (consultantId: string): Promise<VersionSummary[]> =>
   request(`/consultants/${consultantId}/versions`)

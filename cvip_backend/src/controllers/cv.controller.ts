@@ -1,5 +1,5 @@
 /** HTTP handlers of the master CVs, the commercial versions and their shares (internal interface). */
-import type { RequestHandler } from 'express'
+import type { Request, RequestHandler } from 'express'
 import type { CvVersion } from '../entities/CvVersion.ts'
 import {
   getResyncOptions,
@@ -20,12 +20,17 @@ import type { CvService } from '../services/cv.service.ts'
 import { sendCvHtml, sendCvPdf } from '../utils/cv-response.ts'
 import { parseQueryBoolean, parseQueryString } from '../utils/validation.ts'
 
+/** Master CV content sent in the body of a request. */
+const getMasterCvContent = (req: Request) =>
+  parseCvContent((req.body as { content?: unknown } | undefined)?.content)
+
 /** HTTP handlers of the CVs, versions and shares. */
 export interface CvController {
   handleListConsultants: RequestHandler
   handleGetMasterCv: RequestHandler
   handleSaveMasterCv: RequestHandler
   handlePreviewMasterCv: RequestHandler
+  handlePreviewMasterCvDraft: RequestHandler
   handleListVersions: RequestHandler
   handleCreateVersion: RequestHandler
   handleGetVersion: RequestHandler
@@ -62,13 +67,17 @@ export const createCvController = (service: CvService): CvController => ({
   },
 
   handleSaveMasterCv: async (req, res) => {
-    const content = parseCvContent((req.body as { content?: unknown } | undefined)?.content)
-    const saved = await service.saveMasterCv(currentUser(req), getId(req), content)
+    const saved = await service.saveMasterCv(currentUser(req), getId(req), getMasterCvContent(req))
     res.json({ content: toCvContentResponse(saved.content), updated_at: saved.updatedAt })
   },
 
   handlePreviewMasterCv: async (req, res) => {
     sendCvHtml(res, await service.renderMasterCv(currentUser(req), getId(req)))
+  },
+
+  handlePreviewMasterCvDraft: async (req, res) => {
+    const content = getMasterCvContent(req)
+    sendCvHtml(res, await service.renderMasterCvDraft(currentUser(req), getId(req), content))
   },
 
   handleListVersions: async (req, res) => {

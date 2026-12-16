@@ -138,6 +138,8 @@ export interface CvService {
     content: CvContent,
   ) => Promise<{ content: CvContent; updatedAt: Date }>
   renderMasterCv: (user: AuthUser, consultantId: string) => Promise<string>
+  /** Rendering of the master CV as it would be once `content` is saved; writes nothing. */
+  renderMasterCvDraft: (user: AuthUser, consultantId: string, content: CvContent) => Promise<string>
   /** Versions of a consultant, each with whether it is outdated. */
   listVersions: (
     user: AuthUser,
@@ -208,6 +210,21 @@ export const createCvService = (
   const assertCanRead = (user: AuthUser, consultantId: string) => {
     if (!can(user, 'readAllCvs') && user.consultantId !== consultantId) throw new ForbiddenError()
   }
+  /** Throws unless the user may change the master CV of this consultant. */
+  const assertCanEditMasterCv = (user: AuthUser, consultantId: string) => {
+    // The consultant maintains their own CV; the commercial team works on versions only.
+    if (user.consultantId !== consultantId && !can(user, 'editAnyMasterCv'))
+      throw new ForbiddenError()
+  }
+  /** Identifier of each sector of the CV, in its order, or `UnknownSectorError`. */
+  const findKnownSectorIds = async (content: CvContent) => {
+    const ids = await cvs.findSectorIds(content.sectors)
+    return content.sectors.map((sector) => {
+      const id = ids.get(sector.toLowerCase())
+      if (!id) throw new UnknownSectorError(sector)
+      return id
+    })
+  }
   /** Master CV of a consultant, or `ConsultantNotFoundError`. */
   const loadCv = async (consultantId: string) => {
     const cv = await cvs.load(consultantId)
@@ -268,19 +285,12 @@ export const createCvService = (
     },
 
     saveMasterCv: async (user, consultantId, content) => {
-      // The consultant maintains their own CV; the commercial team works on versions only.
-      if (user.consultantId !== consultantId && !can(user, 'editAnyMasterCv'))
-        throw new ForbiddenError()
+      assertCanEditMasterCv(user, consultantId)
       const [skillIds, sectorIds] = await Promise.all([
         resolveSkills(content),
-        cvs.findSectorIds(content.sectors),
+        findKnownSectorIds(content),
       ])
-      const unknown = content.sectors.find((sector) => !sectorIds.has(sector.toLowerCase()))
-      if (unknown) throw new UnknownSectorError(unknown)
-      const saved = await cvs.save(consultantId, content, {
-        skillIds,
-        sectorIds: content.sectors.map((sector) => sectorIds.get(sector.toLowerCase()) ?? ''),
-      })
+      const saved = await cvs.save(consultantId, content, { skillIds, sectorIds })
       if (!saved) throw new ConsultantNotFoundError()
       // Read back: the response gives the canonical names of the referentials, as the next read will.
       return loadCv(consultantId)
@@ -290,6 +300,22 @@ export const createCvService = (
       assertCanRead(user, consultantId)
       const { content } = await loadCv(consultantId)
       return rendering.page({ content, layout: rendering.defaultLayout }, {})
+    },
+
+    renderMasterCvDraft: async (user, consultantId, content) => {
+      assertCanEditMasterCv(user, consultantId)
+      // No skill resolution here: it creates the unknown names in the referential.
+      const [saved] = await Promise.all([loadCv(consultantId), findKnownSectorIds(content)])
+      const draft: CvContent = {
+        ...content,
+        // The name belongs to the consultant record, a save does not change it.
+        firstName: saved.content.firstName,
+        lastName: saved.content.lastName,
+        // Hiding and putting forward belong to the versions, a save drops them.
+        skills: content.skills.map(({ hidden: _hidden, featured: _featured, ...skill }) => skill),
+        experiences: content.experiences.map(({ hidden: _hidden, ...experience }) => experience),
+      }
+      return rendering.page({ content: draft, layout: rendering.defaultLayout }, {})
     },
 
     listVersions: async (user, consultantId) => {

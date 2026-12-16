@@ -63,8 +63,8 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
 }
 
 /** Fetches a text resource of the API (HTML preview of a CV). */
-export async function requestText(path: string): Promise<string> {
-  return (await send(path, {})).text()
+export async function requestText(path: string, init: RequestInit = {}): Promise<string> {
+  return (await send(path, init)).text()
 }
 
 /** Fetches a file of the API (PDF of a CV). */

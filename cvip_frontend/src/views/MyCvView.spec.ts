@@ -203,20 +203,72 @@ describe('MyCvView', () => {
     expect(wrapper.get('output').text()).toBe('CV enregistré.')
   })
 
-  it('prévisualise le CV enregistré en grand, en un clic', async () => {
-    vi.mocked(cvApi.previewMasterCv).mockResolvedValue('<p>rendu</p>')
-    const wrapper = await mountPage()
-    await flushPromises()
+  describe('aperçu', () => {
+    /** Clicks the preview button and waits for what it triggers. */
+    async function preview(wrapper: Awaited<ReturnType<typeof mountPage>>) {
+      await wrapper
+        .findAll('button')
+        .find((b) => b.text().includes('Prévisualiser'))!
+        .trigger('click')
+      await flushPromises()
+    }
 
-    await wrapper
-      .findAll('button')
-      .find((b) => b.text().includes('Prévisualiser'))!
-      .trigger('click')
-    await flushPromises()
+    it('montre le CV en grand avec les modifications en cours, sans l’enregistrer', async () => {
+      vi.mocked(cvApi.previewMasterCvDraft).mockResolvedValue('<p>rendu</p>')
+      const wrapper = await mountPage()
+      await flushPromises()
 
-    expect(cvApi.previewMasterCv).toHaveBeenCalledWith('c1')
-    expect(wrapper.get('dialog.cv-dialog').attributes('open')).toBeDefined()
-    expect(wrapper.get('dialog.cv-dialog iframe').attributes('srcdoc')).toBe('<p>rendu</p>')
+      await wrapper.get('#job-title').setValue('Architecte')
+      await preview(wrapper)
+
+      expect(cvApi.previewMasterCvDraft).toHaveBeenCalledWith(
+        'c1',
+        expect.objectContaining({ job_title: 'Architecte' }),
+      )
+      expect(cvApi.saveMasterCv).not.toHaveBeenCalled()
+      expect(wrapper.get('dialog.cv-dialog').attributes('open')).toBeDefined()
+      expect(wrapper.get('dialog.cv-dialog iframe').attributes('srcdoc')).toBe('<p>rendu</p>')
+    })
+
+    it('ne demande pas d’aperçu tant qu’un champ obligatoire est vide', async () => {
+      vi.mocked(cvApi.getMasterCv).mockResolvedValue({
+        content: {
+          ...structuredClone(CONTENT),
+          experiences: [
+            {
+              kind: 'mission',
+              company: '',
+              title: 'Tech lead',
+              start_date: '2024-01-01',
+              end_date: null,
+              description: '',
+              skills: [],
+            },
+          ],
+        },
+        updated_at: '2027-01-05T10:00:00Z',
+      })
+      const wrapper = await mountPage()
+      await flushPromises()
+
+      await preview(wrapper)
+
+      expect(cvApi.previewMasterCvDraft).not.toHaveBeenCalled()
+      expect(wrapper.get('dialog.cv-dialog').attributes('open')).toBeUndefined()
+    })
+
+    it('affiche l’erreur du serveur et n’ouvre rien', async () => {
+      vi.mocked(cvApi.previewMasterCvDraft).mockRejectedValue(
+        new ApiError('CV_SECTOR_UNKNOWN', 400, 'Secteur inconnu.'),
+      )
+      const wrapper = await mountPage()
+      await flushPromises()
+
+      await preview(wrapper)
+
+      expect(wrapper.get('output').text()).toBe('Secteur inconnu.')
+      expect(wrapper.get('dialog.cv-dialog').attributes('open')).toBeUndefined()
+    })
   })
 
   it('affiche l’erreur de chargement et ne propose pas d’enregistrer', async () => {

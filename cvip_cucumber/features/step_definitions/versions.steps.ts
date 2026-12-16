@@ -24,9 +24,13 @@ function contentOf(world: CvipWorld): VersionContent {
 const valuesOf = (world: CvipWorld, table: DataTable): string[] =>
   table.raw().map(([value]) => world.fill(value ?? ''))
 
-Then('la version a pour titre {string}', function (this: CvipWorld, title: string) {
+/** Checks the job title of the CV in the last response. */
+function assertJobTitle(this: CvipWorld, title: string): void {
   assert.equal(contentOf(this).job_title, this.fill(title))
-})
+}
+
+Then('la version a pour titre {string}', assertJobTitle)
+Then('le CV a pour titre {string}', assertJobTitle)
 
 Then(
   'les compétences mises en avant de la version sont :',

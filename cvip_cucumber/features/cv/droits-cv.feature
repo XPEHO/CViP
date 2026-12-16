@@ -73,3 +73,40 @@ Fonctionnalité: Droits sur les CV et les versions
       """
     Alors je reçois le statut 200
     Et aucune compétence du CV n’est mise en avant
+
+  Scénario: Un consultant prévisualise son CV en cours de saisie sans l'enregistrer
+    Soit je suis connecté en tant que "consultant"
+    Quand je lis "/auth/me"
+    Et je mémorise la réponse sous le nom "moi"
+    Et j’envoie une requête PUT sur "/consultants/{item:moi.consultant_id}/cv" avec le corps :
+      """
+      { "content": { "job_title": "Intitulé enregistré", "summary": "", "skills": [], "experiences": [], "sectors": [], "interests": "" } }
+      """
+    Alors je reçois le statut 200
+    Quand j’envoie une requête POST sur "/consultants/{item:moi.consultant_id}/cv/preview" avec le corps :
+      """
+      { "content": { "job_title": "Intitulé en cours de saisie", "summary": "", "skills": [], "experiences": [], "sectors": [], "interests": "" } }
+      """
+    Alors je reçois le statut 200
+    Et la réponse contient le texte "Intitulé en cours de saisie"
+    Quand je lis "/consultants/{item:moi.consultant_id}/cv"
+    Alors le CV a pour titre "Intitulé enregistré"
+
+  Scénario: L'aperçu d'un contenu de CV maître est réservé à qui peut l'enregistrer, et valide ce contenu
+    Soit je suis connecté en tant que "commercial"
+    Quand j’envoie une requête POST sur "/consultants/{item:cible.consultant_id}/cv/preview" avec le corps :
+      """
+      { "content": { "summary": "", "skills": [], "experiences": [], "sectors": [], "interests": "" } }
+      """
+    Alors je reçois l’erreur "FORBIDDEN" avec le statut 403
+    Quand je suis connecté en tant qu’administrateur
+    Et j’envoie une requête POST sur "/consultants/{item:cible.consultant_id}/cv/preview" avec le corps :
+      """
+      { "content": { "summary": "", "skills": [], "experiences": [], "sectors": ["{tag} Secteur inexistant"], "interests": "" } }
+      """
+    Alors je reçois l’erreur "CV_SECTOR_UNKNOWN" avec le statut 400
+    Quand j’envoie une requête POST sur "/consultants/{item:cible.consultant_id}/cv/preview" avec le corps :
+      """
+      { "content": { "summary": "", "skills": [], "experiences": [{ "company": "" }], "sectors": [], "interests": "" } }
+      """
+    Alors je reçois l’erreur "VALIDATION_ERROR" avec le statut 400

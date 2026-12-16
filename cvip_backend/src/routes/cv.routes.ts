@@ -19,6 +19,7 @@ export const createCvRouters = (service: CvService) => {
     .get('/consultants/:id/cv', controller.handleGetMasterCv)
     .put('/consultants/:id/cv', controller.handleSaveMasterCv)
     .get('/consultants/:id/cv/preview', controller.handlePreviewMasterCv)
+    .post('/consultants/:id/cv/preview', controller.handlePreviewMasterCvDraft)
     .get('/consultants/:id/versions', controller.handleListVersions)
     .post('/consultants/:id/versions', controller.handleCreateVersion)
     .get('/versions/:id', controller.handleGetVersion)
