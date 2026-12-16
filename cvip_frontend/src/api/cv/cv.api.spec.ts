@@ -95,6 +95,17 @@ describe('cv.api', () => {
     expect(requestBlob).toHaveBeenCalledWith('/versions/v1/pdf')
   })
 
+  it('demande le rendu d’un contenu de CV maître non enregistré', async () => {
+    const content = { first_name: 'Camille' } as api.CvContent
+
+    expect(await api.previewMasterCvDraft('c1', content)).toBe('<p>cv</p>')
+
+    expect(requestText).toHaveBeenCalledWith('/consultants/c1/cv/preview', {
+      method: 'POST',
+      body: JSON.stringify({ content }),
+    })
+  })
+
   it('compose l’adresse publique d’un lien sur l’origine de la page', () => {
     expect(api.publicLinkUrl('/p/abc')).toBe(`${globalThis.location.origin}/api/p/abc`)
   })

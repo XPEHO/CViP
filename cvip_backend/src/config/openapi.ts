@@ -934,6 +934,18 @@ const domainPaths: Json = {
       parameters: [idParam],
       responses: { 200: html('Page du CV'), 404: missing('CONSULTANT_NOT_FOUND') },
     }),
+    post: withAccess('own-cv', {
+      tags: ['CV'],
+      summary: 'Rendu HTML d’un contenu de CV maître non enregistré',
+      description: `Réservé au consultant lui-même et aux ${rolesOf('editAnyMasterCv')}. N’écrit rien : ni CV, ni compétence du référentiel. Nom et prénom sont ceux de la fiche du consultant.`,
+      parameters: [idParam],
+      requestBody: { required: true, ...json(ref('MasterCvInput')) },
+      responses: {
+        200: html('Page du CV tel qu’il serait une fois enregistré'),
+        400: errorResponse('`VALIDATION_ERROR`, `CV_SECTOR_UNKNOWN`'),
+        404: missing('CONSULTANT_NOT_FOUND'),
+      },
+    }),
   },
   '/consultants/{id}/versions': {
     get: withAccess('own-cv', {

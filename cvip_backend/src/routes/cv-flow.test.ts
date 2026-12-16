@@ -726,6 +726,56 @@ describe('CV maître, version et partage', () => {
   })
 })
 
+describe('aperçu du CV maître en cours de saisie', () => {
+  const draft = {
+    first_name: 'Nom',
+    last_name: 'Usurpé',
+    job_title: 'Architecte en cours de saisie',
+    summary: '',
+    interests: '',
+    skills: [{ name: 'Compétence jamais enregistrée' }],
+    experiences: [],
+    sectors: [],
+  }
+
+  test('rend le contenu envoyé sans rien écrire : ni CV, ni référentiel, ni écart des versions', async () => {
+    const consultantId = await insertConsultant(database, 'brouillon@example.com')
+    await createAccount(database, 'brouillon@example.com', ['consultant'], consultantId)
+    const owner = await signIn(api, 'brouillon@example.com')
+    const before = await owner.get(`/consultants/${consultantId}/cv`)
+    const version = await sales.post(`/consultants/${consultantId}/versions`, { name: 'AO' })
+
+    const preview = await owner.post(`/consultants/${consultantId}/cv/preview`, { content: draft })
+
+    assert.equal(preview.status, 200, JSON.stringify(preview.body))
+    assert.match(preview.body, /Architecte en cours de saisie/)
+    assert.match(preview.body, new RegExp(before.body.content.last_name))
+    assert.doesNotMatch(preview.body, /Usurpé/)
+    assert.deepEqual((await owner.get(`/consultants/${consultantId}/cv`)).body, before.body)
+    const skills = await database.pool.query(
+      `SELECT 1 FROM skill WHERE name = 'Compétence jamais enregistrée'`,
+    )
+    assert.equal(skills.rowCount, 0)
+    assert.equal((await sales.get(`/versions/${version.body.id}`)).body.outdated, false)
+  })
+
+  test('refuse sans droit d’écriture, sans session, et un contenu invalide', async () => {
+    const consultantId = await insertConsultant(database, 'brouillon-refus@example.com')
+    const path = `/consultants/${consultantId}/cv/preview`
+    assert.equal((await api.post(path, { content: draft })).status, 401)
+    assert.equal((await sales.post(path, { content: draft })).body.code, 'FORBIDDEN')
+    assert.equal((await admin.post(path, {})).body.code, 'VALIDATION_ERROR')
+    assert.equal(
+      (await admin.post(path, { content: { ...draft, experiences: [{ company: '' }] } })).body.code,
+      'VALIDATION_ERROR',
+    )
+    assert.equal(
+      (await admin.post(path, { content: { ...draft, sectors: ['Spatial'] } })).body.code,
+      'CV_SECTOR_UNKNOWN',
+    )
+  })
+})
+
 describe('lien personnel du client', () => {
   test('5 mots de passe faux bloquent le lien pour l’adresse qui les fait, seulement', async () => {
     const { links } = await shareNewVersion('blocage')

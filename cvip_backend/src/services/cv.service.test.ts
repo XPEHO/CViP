@@ -97,6 +97,8 @@ const setup = (
     views: [] as unknown[],
     updated: [] as unknown[],
     pages: [] as unknown[],
+    documents: [] as unknown[],
+    resolved: [] as string[],
     pdfs: [] as unknown[],
     listed: [] as unknown[],
   }
@@ -157,7 +159,8 @@ const setup = (
   } as unknown as VersionRepository
   const rendering: CvRendering = {
     defaultLayout: LAYOUT,
-    page: async (_document, options) => {
+    page: async (document, options) => {
+      calls.documents.push(document)
       calls.pages.push(options)
       return '<html>'
     },
@@ -169,7 +172,10 @@ const setup = (
   }
   let tokens = 0
   const service = createCvService(cvs, versions, {
-    resolveSkill: async (name) => `skill-${name}`,
+    resolveSkill: async (name) => {
+      calls.resolved.push(name)
+      return `skill-${name}`
+    },
     rendering,
     crypto: {
       generateToken: () => `token${++tokens}`,
@@ -240,6 +246,71 @@ describe('enregistrement du CV maître', () => {
       UnknownSectorError,
     )
     assert.deepEqual(calls.saved, [])
+  })
+})
+
+describe('aperçu du CV maître en cours de saisie', () => {
+  const master = { ...content(), firstName: 'Camille', lastName: 'Exemple' }
+  const draft = {
+    ...content(['Compétence inédite'], ['banque']),
+    firstName: 'Autre',
+    lastName: 'Personne',
+    jobTitle: 'Architecte',
+  }
+
+  test('rend le contenu reçu, sous le nom de la fiche du consultant', async () => {
+    const { service, calls } = setup({ sectors: ['Banque'], master })
+    await service.renderMasterCvDraft(userWith(['consultant'], 'c1'), 'c1', draft)
+    assert.deepEqual(calls.documents, [
+      {
+        content: {
+          ...draft,
+          firstName: 'Camille',
+          lastName: 'Exemple',
+          skills: [{ name: 'Compétence inédite' }],
+        },
+        layout: LAYOUT,
+      },
+    ])
+  })
+
+  test('n’enregistre rien et ne crée aucune compétence dans le référentiel', async () => {
+    const { service, calls } = setup({ sectors: ['Banque'] })
+    await service.renderMasterCvDraft(userWith(['admin']), 'c1', draft)
+    assert.deepEqual(calls.saved, [])
+    assert.deepEqual(calls.resolved, [])
+  })
+
+  test('ignore le masquage et la mise en avant, comme l’enregistrement', async () => {
+    const { service, calls } = setup()
+    const experience = { company: 'Client fictif', skills: [] }
+    await service.renderMasterCvDraft(userWith(['admin']), 'c1', {
+      ...content(),
+      skills: [
+        { name: 'Vue.js', hidden: true },
+        { name: 'Docker', featured: true },
+      ],
+      experiences: [{ ...experience, hidden: true }],
+    } as unknown as CvContent)
+    const [document] = calls.documents as { content: CvContent }[]
+    assert.deepEqual(document?.content.skills, [{ name: 'Vue.js' }, { name: 'Docker' }])
+    assert.deepEqual(document?.content.experiences, [experience])
+  })
+
+  test('un secteur inconnu est refusé, comme à l’enregistrement', async () => {
+    const { service, calls } = setup({ sectors: ['Banque'] })
+    await assert.rejects(
+      service.renderMasterCvDraft(userWith(['admin']), 'c1', content([], ['Spatial'])),
+      UnknownSectorError,
+    )
+    assert.deepEqual(calls.documents, [])
+  })
+
+  test('réservé à qui peut enregistrer le CV : ni un commercial, ni un autre consultant', async () => {
+    const { service, calls } = setup({ sectors: ['Banque'] })
+    for (const user of [userWith(['commercial']), userWith(['consultant'], 'c2')])
+      await assert.rejects(service.renderMasterCvDraft(user, 'c1', draft), ForbiddenError)
+    assert.deepEqual(calls.documents, [])
   })
 })
 
