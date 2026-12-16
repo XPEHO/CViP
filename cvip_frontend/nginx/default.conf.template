@@ -1,6 +1,18 @@
+# Evaluated on the final $uri, after try_files: index.html served in place of a missing asset must
+# not be cached as immutable. An empty value adds no header, so the backend decides for /api/.
+map $uri $cache_control {
+    ~^/api/    "";
+    ~^/assets/ "public, max-age=31536000, immutable";
+    default    "no-cache";
+}
+
 server {
     listen 8080;
     root /usr/share/nginx/html;
+
+    # Kept at server level: a single add_header in a location would drop every header inherited
+    # from here, security headers included.
+    add_header Cache-Control $cache_control;
 
     # The 1 MB default is too low for file uploads: nginx would answer its own 413 before the
     # request reaches the backend. Align this value with the real backend limit.
