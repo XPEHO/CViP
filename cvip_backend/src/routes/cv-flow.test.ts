@@ -691,6 +691,86 @@ describe('CV maître, version et partage', () => {
     assert.equal(locked.body.code, 'VERSION_LOCKED')
   })
 
+  test('enregistrer le CV maître sans rien changer ne change ni sa date ni l’écart de ses versions', async () => {
+    const consultantId = await insertConsultant(database, 'inchange@example.com')
+    const path = `/consultants/${consultantId}/cv`
+    const initial = {
+      job_title: 'Développeuse',
+      years_of_experience: 5,
+      summary: 'Synthèse **fictive**.',
+      ai_expertise: 'Revue de code assistée.',
+      skills: [
+        { name: 'Inchange-Vue', level: 3, years: 2 },
+        { name: 'Inchange-Node', level: null, years: null },
+      ],
+      languages: [{ code: 'en', level: 'B2' }],
+      education: [{ degree: 'Master', school: 'École fictive', year: 2018 }],
+      certifications: [
+        {
+          title: 'Certification fictive',
+          organization: null,
+          obtained_on: '2022-03-01',
+          expires_on: null,
+        },
+      ],
+      experiences: [
+        {
+          company: 'Alpha',
+          title: 'Développeuse',
+          start_date: '2023-01-01',
+          end_date: null,
+          description: 'Portail.',
+          skills: ['Inchange-Vue', 'Inchange-Node'],
+        },
+        {
+          kind: 'previous',
+          company: 'Beta',
+          title: 'Stagiaire',
+          start_date: '2018-01-01',
+          end_date: '2018-06-30',
+          description: '',
+          skills: [],
+        },
+      ],
+      sectors: ['Banque'],
+      interests: 'Randonnée',
+    }
+    assert.equal((await admin.put(path, { content: initial })).status, 200)
+    const created = await sales.post(`/consultants/${consultantId}/versions`, { name: 'AO' })
+    const versionPath = `/versions/${created.body.id}`
+    const before = (await admin.get(path)).body
+    assert.equal((await sales.get(versionPath)).body.outdated, false)
+
+    // As read, then as first typed: both give the stored CV back.
+    for (const content of [before.content, initial]) {
+      const saved = await admin.put(path, { content })
+      assert.equal(saved.status, 200, JSON.stringify(saved.body))
+      assert.deepEqual(saved.body, before)
+      assert.equal((await sales.get(versionPath)).body.outdated, false)
+    }
+
+    // A change in any part of the document counts, down to the order of a section.
+    const { content } = before
+    const changes = [
+      { summary: 'Autre synthèse.' },
+      { skills: [{ ...content.skills[0], years: 3 }, content.skills[1]] },
+      { skills: [...content.skills].reverse() },
+      { languages: [{ code: 'en', level: 'C1' }] },
+      { education: [] },
+      { certifications: [{ ...content.certifications[0], expires_on: '2030-03-01' }] },
+      { experiences: [{ ...content.experiences[0], skills: ['Inchange-Vue'] }] },
+      { sectors: [] },
+    ]
+    for (const change of changes) {
+      // Back to the initial CV, and a version copied from it: each change is judged on its own.
+      assert.equal((await admin.put(path, { content: initial })).status, 200)
+      assert.equal((await sales.post(`${versionPath}/resync`, {})).body.outdated, false)
+      const saved = await admin.put(path, { content: { ...content, ...change } })
+      assert.equal(saved.status, 200, JSON.stringify(saved.body))
+      assert.equal((await sales.get(versionPath)).body.outdated, true, JSON.stringify(change))
+    }
+  })
+
   test('une version enregistre le format de son document et refuse un format qu’elle ne lit pas', async () => {
     const { versionId, links } = await shareNewVersion('format')
     const stored = await database.pool.query<{ document_format: number }>(
