@@ -3,7 +3,9 @@ import { openAs } from './support/api'
 import { inDays, PREVIEW_HTML, user, version } from './support/data'
 
 const ROUTES = {
-  'GET /consultants/c1/cv': { json: { content: version().content, updated_at: inDays(-3) } },
+  'GET /consultants/c1/cv': {
+    json: { content: version().content, updated_at: inDays(-3), consultant_active: true },
+  },
   'GET /consultants/c1/versions': {
     json: [
       version({ outdated: true }),
@@ -60,6 +62,27 @@ test.describe('versions d’un consultant', () => {
 
     await expect(page).toHaveURL(/\/versions\/v9$/)
     expect(calls.find((call) => call.method === 'POST')?.body).toEqual({ name: 'AO Banque 2027' })
+  })
+
+  test('un consultant désactivé est signalé et ne reçoit plus de nouvelle version', async ({
+    page,
+  }) => {
+    await openAs(
+      page,
+      user('commercial'),
+      {
+        ...ROUTES,
+        'GET /consultants/c1/cv': {
+          json: { content: version().content, updated_at: inDays(-3), consultant_active: false },
+        },
+      },
+      '/consultants/c1',
+    )
+
+    await expect(page.getByText('Consultant désactivé')).toBeVisible()
+    await expect(page.getByRole('link', { name: 'AO fictif — Client exemple' })).toBeVisible()
+    await expect(page.getByLabel('Nouvelle version')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Créer à partir du CV maître' })).toHaveCount(0)
   })
 
   test('affiche le rendu du CV maître en grand, en un clic', async ({ page }) => {

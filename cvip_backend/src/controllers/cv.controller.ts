@@ -9,8 +9,8 @@ import {
   getVersionUpdate,
   parseCvContent,
   toConsultantResponse,
-  toMasterCvResponse,
   toIssuedShareResponse,
+  toMasterCvResponse,
   toShareResponse,
   toVersionResponse,
   toVersionSummaryResponse,
@@ -101,8 +101,11 @@ export const createCvController = (service: CvService): CvController => ({
   },
 
   handleGetVersion: async (req, res) => {
-    const { version, outdated } = await service.getVersion(currentUser(req), getId(req))
-    res.json(toVersionResponse(version, outdated))
+    const { version, outdated, consultantActive } = await service.getVersion(
+      currentUser(req),
+      getId(req),
+    )
+    res.json(toVersionResponse(version, outdated, consultantActive))
   },
 
   handleUpdateVersion: async (req, res) => {

@@ -148,7 +148,11 @@ export interface CvService {
     consultantId: string,
   ) => Promise<(VersionListItem & { outdated: boolean })[]>
   createVersion: (user: AuthUser, consultantId: string, name: string) => Promise<CvVersion>
-  getVersion: (user: AuthUser, id: string) => Promise<{ version: CvVersion; outdated: boolean }>
+  /** A version, whether it is outdated and whether its consultant is still active (no write is accepted otherwise). */
+  getVersion: (
+    user: AuthUser,
+    id: string,
+  ) => Promise<{ version: CvVersion; outdated: boolean; consultantActive: boolean }>
   updateVersion: (
     user: AuthUser,
     id: string,
@@ -367,6 +371,7 @@ export const createCvService = (
       return {
         version,
         outdated: isOutdated(master, { ...version, skills: version.content.skills }),
+        consultantActive: master.consultantActive,
       }
     },
 

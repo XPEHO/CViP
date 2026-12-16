@@ -550,6 +550,10 @@ Fonctionnalité: Versions commerciales et partage au client
     Quand je reprends la session "commercial"
     Et je lis "/versions/{id:version}"
     Alors je reçois le statut 200
+    Et le champ "consultant_active" vaut "false"
+    Quand je lis "/consultants/{item:cible.consultant_id}/cv"
+    Alors je reçois le statut 200
+    Et le champ "consultant_active" vaut "false"
     Quand j’envoie une requête PATCH sur "/versions/{id:version}" avec le corps :
       """
       { "name": "{tag} Autre nom" }
@@ -569,7 +573,11 @@ Fonctionnalité: Versions commerciales et partage au client
       """
     Alors je reçois le statut 200
     Quand je reprends la session "commercial"
-    Et j’envoie une requête PATCH sur "/versions/{id:version}" avec le corps :
+    Et je lis "/versions/{id:version}"
+    Alors le champ "consultant_active" vaut "true"
+    Quand je lis "/consultants/{item:cible.consultant_id}/cv"
+    Alors le champ "consultant_active" vaut "true"
+    Quand j’envoie une requête PATCH sur "/versions/{id:version}" avec le corps :
       """
       { "name": "{tag} Autre nom" }
       """

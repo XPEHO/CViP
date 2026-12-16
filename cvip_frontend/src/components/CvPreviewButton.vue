@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /** Button that loads a CV rendering and shows it in a modal dialog over the whole screen, in one click. */
 import { nextTick, ref } from 'vue'
+import { keyboardScrollable } from '@/utils/preview-html'
 
 const props = defineProps<{
   /** Text of the button. */
@@ -43,7 +44,7 @@ function close(): void {
       v-if="html !== null"
       class="cv-dialog__frame"
       :title="title"
-      :srcdoc="html"
+      :srcdoc="keyboardScrollable(html)"
       sandbox=""
     />
   </dialog>

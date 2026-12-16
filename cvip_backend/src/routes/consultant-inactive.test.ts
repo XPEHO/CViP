@@ -137,6 +137,24 @@ describe('versions d’un consultant désactivé', () => {
     assert.equal((await sales.get(`/versions/${shared.versionId}/preview`)).status, 200)
   })
 
+  test('la version et le CV maître disent si le consultant est désactivé', async () => {
+    const leaving = await createConsultant('etat-sortant')
+    const shared = await shareVersion(sales, leaving.consultantId, 'etat-sortant')
+    const flags = async () => {
+      const version = await sales.get(`/versions/${shared.versionId}`)
+      const cv = await sales.get(`/consultants/${leaving.consultantId}/cv`)
+      assert.equal(version.status, 200)
+      assert.equal(cv.status, 200)
+      return [version.body.consultant_active, cv.body.consultant_active]
+    }
+
+    assert.deepEqual(await flags(), [true, true])
+    await setActive(leaving.userId, false)
+    assert.deepEqual(await flags(), [false, false])
+    await setActive(leaving.userId, true)
+    assert.deepEqual(await flags(), [true, true])
+  })
+
   test('partager une version disparue est refusé comme version introuvable', async () => {
     const { AppDataSource } = await import('../db/data-source.ts')
     const { createVersionRepository } = await import('../repositories/version.repository.ts')

@@ -119,6 +119,8 @@ export interface VersionSummary {
 
 /** Commercial version of a CV. */
 export interface CvVersion extends VersionSummary {
+  /** Only given when a version is read: `false` once its consultant was deactivated, no write is accepted then. */
+  consultant_active?: boolean
   content: CvContent
   layout: CvLayout
 }
@@ -170,6 +172,8 @@ export interface MasterCv {
   content: CvContent
   updated_at: string
   confirmed_at: string | null
+  /** `false` once the consultant was deactivated: their versions no longer accept any write. */
+  consultant_active?: boolean
 }
 
 /** Consultants, filtered by name or skill. */

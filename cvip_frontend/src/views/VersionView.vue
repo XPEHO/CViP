@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** Commercial version editor: title, summary and AI expertise rewritten, sections and entries shown or hidden, order, skill categories put forward, anonymization, resynchronization with the master CV, preview and sharing; a sent or archived version is read-only except its name and status. */
+/** Commercial version editor: title, summary and AI expertise rewritten, sections and entries shown or hidden, order, skill categories put forward, anonymization, resynchronization with the master CV, preview and sharing; a sent or archived version is read-only except its name and status, the version of a deactivated consultant is read-only altogether. */
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import {
@@ -43,6 +43,10 @@ const canEdit = computed(() => session.can('writeVersions'))
 const { status, pending, attempt } = useActionStatus()
 
 const version = ref<CvVersion | null>(null)
+// Kept apart from the version: only its reading says it, the responses of the writes replace it without.
+const consultantInactive = ref(false)
+/** Whether the version takes changes from this user: they write versions and its consultant is still active. */
+const canWrite = computed(() => canEdit.value && !consultantInactive.value)
 const preview = ref<string | null>(null)
 const shares = ref<Share[]>([])
 const issued = ref<IssuedLink[]>([])
@@ -60,6 +64,7 @@ async function load(): Promise<void> {
       listShares(props.id),
     ])
     version.value = loaded
+    consultantInactive.value = loaded.consultant_active === false
     savedStatus.value = loaded.status
     preview.value = html
     shares.value = list
@@ -282,9 +287,9 @@ onMounted(load)
         <p class="page-header__subtitle">{{ version.name }}</p>
       </div>
       <div class="actions">
-        <button v-if="canEdit" class="btn" type="button" @click="duplicate">Dupliquer</button>
+        <button v-if="canWrite" class="btn" type="button" @click="duplicate">Dupliquer</button>
         <button
-          v-if="canEdit && !locked"
+          v-if="canWrite && !locked"
           id="resync-open"
           class="btn"
           type="button"
@@ -300,7 +305,7 @@ onMounted(load)
         />
         <button class="btn" type="button" @click="downloadPdf">Exporter en PDF</button>
         <button
-          v-if="canEdit"
+          v-if="canWrite"
           id="version-save"
           class="btn btn--primary"
           type="submit"
@@ -312,7 +317,15 @@ onMounted(load)
       </div>
     </header>
     <output v-if="status" :class="`message message--${status.kind}`">{{ status.text }}</output>
-    <p v-if="version.outdated" class="alert">
+    <p v-if="consultantInactive" class="alert">
+      <strong>Consultant désactivé</strong> : cette version reste lisible, mais elle ne se modifie,
+      ne se duplique ni ne se partage plus, et ses liens sont coupés.
+      <template v-if="canEdit"
+        >Les RH ou un administrateur peuvent rouvrir ces actions par la réactivation de son compte ;
+        les liens coupés le restent.</template
+      >
+    </p>
+    <p v-if="version.outdated && !consultantInactive" class="alert">
       <strong>Le CV maître a changé</strong> depuis cette version (elle reste figée).
       <template v-if="canEdit && locked"
         >Elle est figée : dupliquez-la pour envoyer une version à jour, le client garde celle qu’il
@@ -322,7 +335,7 @@ onMounted(load)
         >« Resynchroniser » reprend ses changements en gardant vos choix.</template
       >
     </p>
-    <p v-if="locked" class="alert locked-notice">
+    <p v-if="locked && !consultantInactive" class="alert locked-notice">
       <template v-if="archived">
         <strong>Version archivée</strong> : ses liens sont coupés et elle ne se partage plus. Seul
         son nom se modifie.
@@ -391,7 +404,7 @@ onMounted(load)
     </ConfirmDialog>
 
     <form id="version-form" class="editor" @submit.prevent="submit">
-      <fieldset class="card" :disabled="!canEdit">
+      <fieldset class="card" :disabled="!canWrite">
         <legend>Version</legend>
         <div class="field">
           <label for="name">Nom de la version</label>
@@ -407,7 +420,7 @@ onMounted(load)
           >
             <option v-for="s in statusOptions" :key="s" :value="s">{{ STATUS_LABELS[s] }}</option>
           </select>
-          <p v-if="!archived" id="status-hint" class="hint">
+          <p v-if="!archived && !consultantInactive" id="status-hint" class="hint">
             « Envoyée » et « Archivée » sont définitives : la version ne se modifie plus et ne
             revient pas en brouillon ; pour la corriger, on la duplique. « Archivée » coupe aussi
             ses liens.
@@ -415,7 +428,7 @@ onMounted(load)
         </div>
       </fieldset>
 
-      <fieldset class="card" :disabled="!canEdit || locked">
+      <fieldset class="card" :disabled="!canWrite || locked">
         <legend>Contenu adapté</legend>
         <div class="field">
           <label for="job-title">Titre affiché</label>
@@ -493,7 +506,7 @@ onMounted(load)
         </ul>
       </fieldset>
 
-      <fieldset class="card" :disabled="!canEdit || locked">
+      <fieldset class="card" :disabled="!canWrite || locked">
         <legend>Présentation</legend>
         <div class="check">
           <input id="anonymized" v-model="version.layout.anonymized" type="checkbox" />
@@ -538,6 +551,7 @@ onMounted(load)
       :issued="issued"
       :can-edit="canEdit"
       :archived="archived"
+      :consultant-inactive="consultantInactive"
       @create="share"
       @revoke-recipient="revoke('recipient', $event)"
       @revoke-share="revoke('share', $event)"

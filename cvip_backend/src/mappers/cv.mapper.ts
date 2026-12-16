@@ -311,11 +311,12 @@ export const toCvLayoutResponse = (layout: CvLayout) => ({
   anonymized: layout.anonymized,
 })
 
-/** Master CV as JSON, with the dates of its last change and of its last confirmation. */
+/** Master CV as JSON, with the dates of its last change and of its last confirmation, and whether its consultant is still active. */
 export const toMasterCvResponse = (cv: StoredCv) => ({
   content: toCvContentResponse(cv.content),
   updated_at: cv.updatedAt,
   confirmed_at: cv.confirmedAt,
+  consultant_active: cv.consultantActive,
 })
 
 /** JSON of a version as listed: without its content and layout. */
@@ -331,9 +332,14 @@ export const toVersionSummaryResponse = (version: VersionSummary, outdated?: boo
   updated_at: version.updatedAt,
 })
 
-/** JSON of a version, with its content and layout. */
-export const toVersionResponse = (version: CvVersion, outdated?: boolean) => ({
+/** JSON of a version, with its content and layout; `outdated` and `consultant_active` only where they were computed. */
+export const toVersionResponse = (
+  version: CvVersion,
+  outdated?: boolean,
+  consultantActive?: boolean,
+) => ({
   ...toVersionSummaryResponse(version, outdated),
+  consultant_active: consultantActive,
   content: toCvContentResponse(version.content),
   layout: toCvLayoutResponse(version.layout),
 })

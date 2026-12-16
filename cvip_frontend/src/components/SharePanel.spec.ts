@@ -32,7 +32,13 @@ const SHARE: Share = {
 
 /** Mounts the panel, attached to the document so that focus can be checked. */
 function mountPanel(
-  props: { shares?: Share[]; issued?: IssuedLink[]; canEdit?: boolean; archived?: boolean } = {},
+  props: {
+    shares?: Share[]
+    issued?: IssuedLink[]
+    canEdit?: boolean
+    archived?: boolean
+    consultantInactive?: boolean
+  } = {},
 ) {
   return mount(SharePanel, {
     props: { shares: [], issued: [], canEdit: true, ...props },
@@ -77,6 +83,23 @@ describe('SharePanel', () => {
     expect(wrapper.get('.share__archived').text()).toContain('ne se partage plus')
     expect(wrapper.get('.share__sent').text()).toContain('Révoqué')
   })
+
+  it.each([false, true])(
+    'la version d’un consultant désactivé n’a plus de formulaire de partage (archivée : %s)',
+    (archived) => {
+      const wrapper = mountPanel({
+        archived,
+        consultantInactive: true,
+        shares: [{ ...SHARE, revoked_at: '2027-02-01T00:00:00Z' }],
+      })
+
+      expect(wrapper.find('form').exists()).toBe(false)
+      expect(wrapper.find('.share__archived').exists()).toBe(false)
+      expect(wrapper.get('.share__inactive').text()).toContain('Le consultant est désactivé')
+      expect(wrapper.get('.share__inactive').text()).toContain('ne se partage plus')
+      expect(wrapper.get('.share__sent').text()).toContain('Révoqué')
+    },
+  )
 
   it('ajoute et retire des destinataires', async () => {
     const wrapper = mountPanel()

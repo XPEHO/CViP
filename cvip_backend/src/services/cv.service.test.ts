@@ -116,7 +116,11 @@ const setup = (
       calls.listed.push(filter)
       return []
     },
-    load: async () => ({ content: options.master ?? content(), updatedAt: NOW }),
+    load: async () => ({
+      content: options.master ?? content(),
+      updatedAt: NOW,
+      consultantActive: consultant.active,
+    }),
     save: async (_id: string, _content: CvContent, references: unknown) => {
       calls.saved.push(references)
       return true
@@ -762,6 +766,19 @@ describe('écart d’une version avec le CV maître', () => {
 
     assert.equal(fresh.outdated, false)
     assert.equal(changed.outdated, true)
+  })
+})
+
+describe('état du consultant d’une version', () => {
+  test('la lecture d’une version dit si son consultant est encore actif', async () => {
+    for (const consultantActive of [true, false]) {
+      const stored = { ...version, content: content() } as CvVersion
+      const read = await setup({ version: stored, consultantActive }).service.getVersion(
+        userWith(['commercial']),
+        'v1',
+      )
+      assert.equal(read.consultantActive, consultantActive)
+    }
   })
 })
 

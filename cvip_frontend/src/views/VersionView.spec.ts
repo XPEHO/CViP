@@ -359,6 +359,68 @@ describe('VersionView', () => {
     })
   })
 
+  describe('consultant désactivé', () => {
+    it.each(['draft', 'ready', 'sent', 'archived'] as const)(
+      'une version %s passe en lecture seule, sans action d’écriture',
+      async (status) => {
+        vi.mocked(cvApi.getVersion).mockImplementation(async () =>
+          version({ status, outdated: true, consultant_active: false }),
+        )
+
+        const { wrapper } = await mountPage()
+
+        expect(wrapper.findAll('fieldset.card[disabled]')).toHaveLength(3)
+        expect(wrapper.findAll('.actions > button').map((b) => b.text())).toEqual([
+          'Prévisualiser en HTML',
+          'Exporter en PDF',
+        ])
+        expect(wrapper.find('#status-hint').exists()).toBe(false)
+        expect(wrapper.find('.share__new form').exists()).toBe(false)
+        expect(wrapper.get('.share__inactive').text()).toContain('ne se partage plus')
+      },
+    )
+
+    it('l’explique à la place des messages qui proposent de dupliquer ou de resynchroniser', async () => {
+      vi.mocked(cvApi.getVersion).mockImplementation(async () =>
+        version({ status: 'sent', outdated: true, consultant_active: false }),
+      )
+
+      const { wrapper } = await mountPage()
+
+      const alerts = wrapper.findAll('.alert')
+      expect(alerts).toHaveLength(1)
+      expect(alerts[0]!.text()).toContain('Consultant désactivé')
+      expect(alerts[0]!.text()).toContain('ne se modifie, ne se duplique ni ne se partage plus')
+      expect(alerts[0]!.text()).toContain('réactivation de son compte')
+      expect(wrapper.text()).not.toContain('dupliquez-la')
+      expect(wrapper.text()).not.toContain('Dupliquez-la')
+    })
+
+    it('l’explique aussi à qui ne peut que lire, sans parler de réactivation', async () => {
+      vi.mocked(cvApi.getVersion).mockImplementation(async () =>
+        version({ consultant_active: false }),
+      )
+
+      const { wrapper } = await mountPage(false)
+
+      expect(wrapper.get('.alert').text()).toContain('Consultant désactivé')
+      expect(wrapper.get('.alert').text()).not.toContain('réactivation')
+      expect(wrapper.find('.share__inactive').exists()).toBe(false)
+    })
+
+    it('un consultant actif ne change rien à la page', async () => {
+      vi.mocked(cvApi.getVersion).mockImplementation(async () =>
+        version({ consultant_active: true }),
+      )
+
+      const { wrapper } = await mountPage()
+
+      expect(wrapper.text()).not.toContain('Consultant désactivé')
+      expect(wrapper.find('#version-save').exists()).toBe(true)
+      expect(wrapper.find('.share__new form').exists()).toBe(true)
+    })
+  })
+
   it('archiver un brouillon sans lien actif le dit dans la confirmation', async () => {
     const { wrapper } = await mountPage()
 

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /** Isolated preview of a rendered CV (HTML produced by the server, shown in a sandboxed frame). */
 import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { keyboardScrollable } from '@/utils/preview-html'
 
 defineProps<{
   /** HTML page of the CV; nothing is shown while it is `null`. */
@@ -40,7 +41,7 @@ onBeforeUnmount(() => {
     class="cv-preview"
     :class="{ 'cv-preview--focused': focused }"
     :title="title"
-    :srcdoc="html"
+    :srcdoc="keyboardScrollable(html)"
     sandbox=""
   />
 </template>

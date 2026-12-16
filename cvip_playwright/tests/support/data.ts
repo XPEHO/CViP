@@ -94,6 +94,7 @@ export function version(overrides: Record<string, unknown> = {}) {
       anonymized: false,
     },
     outdated: false,
+    consultant_active: true,
     updated_at: inDays(0),
     ...overrides,
   }
