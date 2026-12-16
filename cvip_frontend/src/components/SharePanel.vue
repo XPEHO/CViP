@@ -13,6 +13,8 @@ const props = defineProps<{
   canEdit: boolean
   /** Archived version: its links are cut and it can no longer be shared. */
   archived?: boolean
+  /** Version of a deactivated consultant: it can no longer be shared. */
+  consultantInactive?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -63,7 +65,11 @@ async function copy(text: string): Promise<void> {
 <template>
   <section class="share">
     <div class="share__new">
-      <section v-if="canEdit && archived" class="card share__archived">
+      <section v-if="canEdit && consultantInactive" class="card share__inactive">
+        <h2>Nouveau partage</h2>
+        <p>Le consultant est désactivé : cette version ne se partage plus.</p>
+      </section>
+      <section v-else-if="canEdit && archived" class="card share__archived">
         <h2>Nouveau partage</h2>
         <p>
           Cette version est archivée : ses liens sont coupés et elle ne se partage plus.

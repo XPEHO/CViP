@@ -564,6 +564,38 @@ test.describe('version envoyée ou archivée', () => {
     await expectNoA11yViolations(page)
   })
 
+  for (const status of ['draft', 'sent', 'archived'] as const) {
+    test(`la version (${status}) d’un consultant désactivé le dit et ne propose aucune écriture`, async ({
+      page,
+    }) => {
+      await openAs(
+        page,
+        user('commercial'),
+        {
+          ...ROUTES,
+          'GET /versions/v1': {
+            json: version({ status, outdated: true, consultant_active: false }),
+          },
+          'GET /versions/v1/shares': { json: [] },
+        },
+        '/versions/v1',
+      )
+
+      await expect(page.getByText('Consultant désactivé')).toBeVisible()
+      await expect(page.getByText(/dupliquez-la/i)).toHaveCount(0)
+      for (const name of ['Dupliquer', 'Resynchroniser', 'Enregistrer', 'Générer les liens']) {
+        await expect(page.getByRole('button', { name })).toHaveCount(0)
+      }
+      for (const label of ['Nom de la version', 'Statut', 'Titre affiché']) {
+        await expect(page.getByLabel(label, { exact: true })).toBeDisabled()
+      }
+      await expect(page.getByLabel('Anonymiser (initiales, sans photo)')).toBeDisabled()
+      await expect(page.getByText('Le consultant est désactivé')).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Exporter en PDF' })).toBeVisible()
+      await expectNoA11yViolations(page)
+    })
+  }
+
   test('un brouillon enregistre toujours son contenu', async ({ page }) => {
     const calls = await openAs(
       page,

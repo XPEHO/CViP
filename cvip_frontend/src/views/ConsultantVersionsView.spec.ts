@@ -81,9 +81,28 @@ describe('ConsultantVersionsView', () => {
       content: MASTER,
       updated_at: '2027-01-01T00:00:00Z',
       confirmed_at: null,
+      consultant_active: true,
     })
     vi.mocked(cvApi.listVersions).mockResolvedValue(VERSIONS)
   })
+
+  it.each([true, false])(
+    'un consultant désactivé est signalé et ne reçoit plus de version (droit d’écrire : %s)',
+    async (canWrite) => {
+      vi.mocked(cvApi.getMasterCv).mockResolvedValue({
+        content: MASTER,
+        updated_at: '2027-01-01T00:00:00Z',
+        confirmed_at: null,
+        consultant_active: false,
+      })
+
+      const { wrapper } = await mountPage(canWrite)
+
+      expect(wrapper.find('form').exists()).toBe(false)
+      expect(wrapper.get('.alert').text()).toContain('Consultant désactivé')
+      expect(wrapper.findAll('tbody tr')).toHaveLength(2)
+    },
+  )
 
   it('affiche le consultant et ses versions avec leur statut et l’écart avec le CV maître', async () => {
     const { wrapper } = await mountPage()

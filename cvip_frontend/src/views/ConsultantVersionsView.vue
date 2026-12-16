@@ -22,6 +22,7 @@ const session = useSessionStore()
 const { status, attempt } = useActionStatus()
 
 const master = ref<CvContent | null>(null)
+const consultantInactive = ref(false)
 const versions = ref<VersionSummary[]>([])
 const name = ref('')
 
@@ -30,6 +31,7 @@ async function load(): Promise<void> {
   await attempt(async () => {
     const [cv, list] = await Promise.all([getMasterCv(props.id), listVersions(props.id)])
     master.value = cv.content
+    consultantInactive.value = cv.consultant_active === false
     versions.value = list
   })
 }
@@ -68,6 +70,11 @@ onMounted(load)
     </header>
     <output v-if="status" :class="`message message--${status.kind}`">{{ status.text }}</output>
 
+    <p v-if="consultantInactive" class="alert">
+      <strong>Consultant désactivé</strong> : ses versions restent lisibles, mais aucune ne se crée,
+      ne se modifie, ne se duplique ni ne se partage.
+    </p>
+
     <h2>Versions commerciales</h2>
     <DataTable caption="Versions du CV">
       <template #head>
@@ -95,7 +102,11 @@ onMounted(load)
         <td colspan="3">Aucune version pour l'instant.</td>
       </tr>
     </DataTable>
-    <form v-if="session.can('writeVersions')" class="card actions create" @submit.prevent="create">
+    <form
+      v-if="session.can('writeVersions') && !consultantInactive"
+      class="card actions create"
+      @submit.prevent="create"
+    >
       <label for="version-name">Nouvelle version</label>
       <input
         id="version-name"

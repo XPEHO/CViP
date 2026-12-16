@@ -31,6 +31,17 @@ describe('CvPreviewButton', () => {
     expect(frame.attributes('sandbox')).toBe('')
   })
 
+  it('rend le document focalisable, pour le faire défiler au clavier', async () => {
+    const wrapper = mountButton(() => Promise.resolve('<html><body><p>CV</p></body></html>'))
+
+    await wrapper.get('button').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('dialog iframe').attributes('srcdoc')).toBe(
+      '<html><body tabindex="0"><p>CV</p></body></html>',
+    )
+  })
+
   it('se referme et rend le focus au bouton', async () => {
     const wrapper = mountButton(() => Promise.resolve('<p>CV</p>'))
     const button = wrapper.get('button')

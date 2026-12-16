@@ -38,11 +38,12 @@ export interface ConsultantFilter {
   includeInactive?: boolean
 }
 
-/** Master CV of a consultant, the date of its last change and the one it was last declared still accurate. */
+/** Master CV of a consultant, the dates of its last change and last confirmation, and whether the consultant is still active. */
 export interface StoredCv {
   content: CvContent
   updatedAt: Date
   confirmedAt: Date | null
+  consultantActive: boolean
 }
 
 /** Sector of the referential as a CV uses it. */
@@ -128,6 +129,7 @@ const loadCv = async (manager: EntityManager, consultantId: string): Promise<Sto
   return {
     updatedAt: cv.updatedAt,
     confirmedAt: cv.confirmedAt,
+    consultantActive: consultant.active,
     content: {
       firstName: consultant.firstName,
       lastName: consultant.lastName,

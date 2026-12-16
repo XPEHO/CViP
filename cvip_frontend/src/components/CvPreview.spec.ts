@@ -20,6 +20,15 @@ describe('CvPreview', () => {
     expect(frame.attributes('sandbox')).toBe('')
   })
 
+  it('rend le document focalisable, pour y entrer et le faire défiler au clavier', () => {
+    const html = '<!doctype html><html><body><p>CV</p></body></html>'
+    const wrapper = mount(CvPreview, { props: { html, title: 'Aperçu du CV' } })
+
+    expect(wrapper.get('iframe').attributes('srcdoc')).toBe(
+      '<!doctype html><html><body tabindex="0"><p>CV</p></body></html>',
+    )
+  })
+
   it('montre le focus quand il entre dans le cadre, et le retire quand il en sort', async () => {
     vi.useFakeTimers()
     const wrapper = mount(CvPreview, {

@@ -585,6 +585,10 @@ const schemas: Json = {
       content: ref('CvContent'),
       updated_at: date,
       confirmed_at: { ...date, nullable: true },
+      consultant_active: {
+        type: 'boolean',
+        description: 'Faux une fois le consultant désactivé : ses versions ne s’écrivent plus',
+      },
     },
   },
   MasterCvInput: {
@@ -626,7 +630,18 @@ const schemas: Json = {
   Version: {
     allOf: [
       ref('VersionSummary'),
-      { type: 'object', properties: { content: ref('CvContent'), layout: ref('CvLayout') } },
+      {
+        type: 'object',
+        properties: {
+          content: ref('CvContent'),
+          layout: ref('CvLayout'),
+          consultant_active: {
+            type: 'boolean',
+            description:
+              'Donné par `GET /versions/{id}` : faux une fois le consultant désactivé, la version se lit mais ne se modifie, ne se duplique ni ne se partage plus',
+          },
+        },
+      },
     ],
   },
   VersionCreate: { type: 'object', required: ['name'], properties: { name: { type: 'string' } } },
