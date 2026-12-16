@@ -184,6 +184,36 @@ Fonctionnalité: Versions commerciales et partage au client
     Alors je reçois le statut 200
     Et la synthèse de la version vaut "Synthèse du CV maître."
 
+  Scénario: Seul un enregistrement qui change le CV maître met ses versions en écart
+    Soit je garde cette session sous le nom "commercial"
+    Et je suis connecté en tant qu’administrateur
+    Et j’envoie une requête PUT sur "/consultants/{item:cible.consultant_id}/cv" avec le corps :
+      """
+      { "content": { "summary": "Synthèse du CV maître.", "skills": [], "experiences": [], "sectors": [], "interests": "" } }
+      """
+    Alors je reçois le statut 200
+    Soit je garde cette session sous le nom "administrateur"
+    Et je reprends la session "commercial"
+    Et l'élément "version-ecart" est créé sur "/consultants/{item:cible.consultant_id}/versions" avec le corps :
+      """
+      { "name": "{tag} AO écart" }
+      """
+    Quand je reprends la session "administrateur"
+    Et j’envoie une requête PUT sur "/consultants/{item:cible.consultant_id}/cv" avec le corps :
+      """
+      { "content": { "summary": "Synthèse du CV maître.", "skills": [], "experiences": [], "sectors": [], "interests": "" } }
+      """
+    Alors je reçois le statut 200
+    Quand je lis "/versions/{id:version-ecart}"
+    Alors la version n’est plus en écart avec le CV maître
+    Quand j’envoie une requête PUT sur "/consultants/{item:cible.consultant_id}/cv" avec le corps :
+      """
+      { "content": { "summary": "Synthèse modifiée.", "skills": [], "experiences": [], "sectors": [], "interests": "" } }
+      """
+    Alors je reçois le statut 200
+    Quand je lis "/versions/{id:version-ecart}"
+    Alors la version est en écart avec le CV maître
+
   Scénario: Une resynchronisation refuse une option inconnue et une version envoyée, et un manager ne resynchronise pas
     Quand j’envoie une requête POST sur "/versions/{id:version}/resync" avec le corps :
       """
