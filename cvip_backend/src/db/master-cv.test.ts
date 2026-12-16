@@ -159,3 +159,37 @@ test(
     assert.ok(updated_at > new Date('2000-01-02'))
   }),
 )
+
+test('la date du CV maître est celle de l’écriture, pas du début de la transaction', async () => {
+  const other = await database.pool.connect()
+  try {
+    const {
+      rows: [consultant],
+    } = await client.query(
+      `INSERT INTO consultant (first_name, last_name, email)
+       VALUES ('Grace', 'Hopper', 'grace@example.com') RETURNING id`,
+    )
+    const {
+      rows: [cv],
+    } = await client.query('INSERT INTO master_cv (consultant_id) VALUES ($1) RETURNING id', [
+      consultant.id,
+    ])
+    await client.query('BEGIN')
+    await client.query('SELECT now()')
+    await other.query(`UPDATE master_cv SET summary_fr = 'Première' WHERE id = $1`, [cv.id])
+    const {
+      rows: [first],
+    } = await other.query('SELECT updated_at::text AS at FROM master_cv WHERE id = $1', [cv.id])
+    await client.query(`UPDATE master_cv SET summary_fr = 'Seconde' WHERE id = $1`, [cv.id])
+    await client.query('COMMIT')
+
+    const { rows } = await other.query(
+      'SELECT updated_at > $2::timestamptz AS later FROM master_cv WHERE id = $1',
+      [cv.id, first.at],
+    )
+    assert.deepEqual(rows, [{ later: true }])
+  } finally {
+    await client.query('ROLLBACK')
+    other.release()
+  }
+})

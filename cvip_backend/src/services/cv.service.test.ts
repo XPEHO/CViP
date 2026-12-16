@@ -8,7 +8,12 @@ import type { CvRepository } from '../repositories/cv.repository.ts'
 import type { RecipientAccess, VersionRepository } from '../repositories/version.repository.ts'
 import { ForbiddenError } from './auth.errors.ts'
 import type { AuthUser } from './auth.service.ts'
-import { ConsultantInactiveError, UnknownSectorError, VersionLockedError } from './cv.errors.ts'
+import {
+  ConsultantInactiveError,
+  CvConflictError,
+  UnknownSectorError,
+  VersionLockedError,
+} from './cv.errors.ts'
 import { createCvService } from './cv.service.ts'
 import type { CvRendering } from './cv.service.ts'
 
@@ -27,6 +32,7 @@ const content = (skills: string[] = [], sectors: string[] = []) =>
     firstName: 'Camille',
     lastName: 'Exemple',
     skills: skills.map((name) => ({ name })),
+    languages: [],
     experiences: [],
     sectors,
   }) as unknown as CvContent
@@ -101,6 +107,7 @@ const setup = (
     resolved: [] as string[],
     pdfs: [] as unknown[],
     listed: [] as unknown[],
+    confirmed: [] as string[],
   }
   const consultant = { active: options.consultantActive ?? true }
   const consultantOnWrite = { active: options.consultantActiveOnWrite ?? consultant.active }
@@ -114,8 +121,14 @@ const setup = (
       calls.saved.push(references)
       return true
     },
-    findSectorIds: async () =>
-      new Map((options.sectors ?? []).map((name) => [name.toLowerCase(), `id-${name}`])),
+    findSectors: async () =>
+      new Map(
+        (options.sectors ?? []).map((name) => [name.toLowerCase(), { id: `id-${name}`, name }]),
+      ),
+    confirm: async (id: string, updatedAt: Date) => {
+      calls.confirmed.push(id)
+      return updatedAt.getTime() === NOW.getTime() ? NOW : 'changed'
+    },
   } as unknown as CvRepository
   const versions = {
     findById: async () => options.version ?? version,
@@ -265,6 +278,7 @@ describe('aperçu du CV maître en cours de saisie', () => {
       {
         content: {
           ...draft,
+          sectors: ['Banque'],
           firstName: 'Camille',
           lastName: 'Exemple',
           skills: [{ name: 'Compétence inédite' }],
@@ -297,6 +311,24 @@ describe('aperçu du CV maître en cours de saisie', () => {
     assert.deepEqual(document?.content.experiences, [experience])
   })
 
+  test('montre les langues et les secteurs tels que l’enregistrement les garde', async () => {
+    const { service, calls } = setup({ sectors: ['Banque', 'Assurance'] })
+    await service.renderMasterCvDraft(userWith(['admin']), 'c1', {
+      ...content([], ['banque', 'Assurance', 'BANQUE']),
+      languages: [
+        { code: 'en', level: 'B2' },
+        { code: 'de', level: 'A2' },
+        { code: 'en', level: 'C1' },
+      ],
+    } as unknown as CvContent)
+    const [document] = calls.documents as { content: CvContent }[]
+    assert.deepEqual(document?.content.sectors, ['Banque', 'Assurance'])
+    assert.deepEqual(document?.content.languages, [
+      { code: 'en', level: 'C1' },
+      { code: 'de', level: 'A2' },
+    ])
+  })
+
   test('un secteur inconnu est refusé, comme à l’enregistrement', async () => {
     const { service, calls } = setup({ sectors: ['Banque'] })
     await assert.rejects(
@@ -311,6 +343,29 @@ describe('aperçu du CV maître en cours de saisie', () => {
     for (const user of [userWith(['commercial']), userWith(['consultant'], 'c2')])
       await assert.rejects(service.renderMasterCvDraft(user, 'c1', draft), ForbiddenError)
     assert.deepEqual(calls.documents, [])
+  })
+})
+
+describe('confirmation du CV maître', () => {
+  test('rend la date de confirmation', async () => {
+    const { service, calls } = setup()
+    assert.equal(await service.confirmMasterCv(userWith(['consultant'], 'c1'), 'c1', NOW), NOW)
+    assert.deepEqual(calls.confirmed, ['c1'])
+  })
+
+  test('refusée quand le CV a changé depuis qu’il a été lu', async () => {
+    const { service } = setup()
+    await assert.rejects(
+      service.confirmMasterCv(userWith(['consultant'], 'c1'), 'c1', new Date(0)),
+      CvConflictError,
+    )
+  })
+
+  test('réservée à qui peut enregistrer le CV : ni un commercial, ni un autre consultant', async () => {
+    const { service, calls } = setup()
+    for (const user of [userWith(['commercial']), userWith(['consultant'], 'c2')])
+      await assert.rejects(service.confirmMasterCv(user, 'c1', NOW), ForbiddenError)
+    assert.deepEqual(calls.confirmed, [])
   })
 })
 

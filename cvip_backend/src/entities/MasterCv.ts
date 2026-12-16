@@ -41,6 +41,9 @@ export class MasterCv {
   // Maintained by the `touch_master_cv` trigger: any section change moves it.
   @Column({ name: 'updated_at', type: 'timestamptz', insert: false, update: false })
   updatedAt!: Date
+
+  @Column({ name: 'confirmed_at', type: 'timestamptz', nullable: true })
+  confirmedAt!: Date | null
 }
 
 /** Skill of a CV with its level and years of practice (table `cv_skill`). */

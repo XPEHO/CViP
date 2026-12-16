@@ -10,6 +10,9 @@ export class UnknownSectorError extends Error {
   }
 }
 
+/** The master CV changed since the caller read it. */
+export class CvConflictError extends Error {}
+
 /** No version with this identifier. */
 export class VersionNotFoundError extends Error {}
 

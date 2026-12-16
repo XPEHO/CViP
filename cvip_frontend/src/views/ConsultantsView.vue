@@ -8,7 +8,7 @@ import DataTable from '@/components/DataTable.vue'
 import SkillBadges from '@/components/SkillBadges.vue'
 import { RouteName } from '@/router/route-name'
 import { useActionStatus } from '@/composables/useActionStatus'
-import { ageLabel, isStale } from '@/services/cv-freshness'
+import { ageLabel, freshestDate, isStale } from '@/services/cv-freshness'
 
 const q = ref('')
 const consultants = ref<ConsultantSummary[]>([])
@@ -16,12 +16,22 @@ const { status, attempt } = useActionStatus()
 const onlyStale = ref(false)
 const now = new Date()
 
-const stale = computed(() => consultants.value.filter((c) => isStale(c.cv_updated_at, now)))
+/** Date from which the freshness of a consultant's CV counts. */
+const freshAt = (consultant: ConsultantSummary) =>
+  freshestDate(consultant.cv_updated_at, consultant.cv_confirmed_at)
+const stale = computed(() => consultants.value.filter((c) => isStale(freshAt(c), now)))
 const shown = computed(() => (onlyStale.value ? stale.value : consultants.value))
 
 /** Two-letter initials of a consultant, shown in the avatar. */
 function initials(consultant: ConsultantSummary): string {
   return `${consultant.first_name.charAt(0)}${consultant.last_name.charAt(0)}`.toUpperCase()
+}
+
+/** Tooltip of the freshness badge: what happened last to the CV, and when. */
+function freshnessTitle(consultant: ConsultantSummary): string {
+  const date = freshAt(consultant)
+  const label = date === consultant.cv_updated_at ? 'Mis à jour le' : 'Confirmé à jour le'
+  return `${label} ${new Date(date).toLocaleDateString('fr-FR')}`
 }
 
 /** Loads the consultants matching the search. */
@@ -76,10 +86,10 @@ onMounted(search)
         <td>
           <span
             class="badge"
-            :class="isStale(consultant.cv_updated_at, now) ? 'badge--warning' : 'badge--success'"
-            :title="`Mis à jour le ${new Date(consultant.cv_updated_at).toLocaleDateString('fr-FR')}`"
+            :class="isStale(freshAt(consultant), now) ? 'badge--warning' : 'badge--success'"
+            :title="freshnessTitle(consultant)"
           >
-            {{ ageLabel(consultant.cv_updated_at, now) }}
+            {{ ageLabel(freshAt(consultant), now) }}
           </span>
         </td>
         <td class="versions-cell">

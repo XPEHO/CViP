@@ -25,6 +25,7 @@ import {
   ShareNotFoundError,
   ShareRecipientNotFoundError,
   UnknownSectorError,
+  CvConflictError,
   ConsultantInactiveError,
   VersionLockedError,
   VersionNotFoundError,
@@ -72,6 +73,11 @@ const CODES: [ErrorClass, ErrorCode, string][] = [
   [UserDuplicateError, 'USER_DUPLICATE', 'Un compte utilise déjà cet e-mail.'],
   [ConsultantNotFoundError, 'CONSULTANT_NOT_FOUND', 'Consultant introuvable.'],
   [UnknownSectorError, 'CV_SECTOR_UNKNOWN', ''],
+  [
+    CvConflictError,
+    'CV_CONFLICT',
+    'Ce CV a été modifié depuis que vous l’avez ouvert. Relisez-le avant de continuer.',
+  ],
   [SkillDisabledError, 'SKILL_DISABLED', ''],
   [VersionNotFoundError, 'VERSION_NOT_FOUND', 'Version introuvable.'],
   [

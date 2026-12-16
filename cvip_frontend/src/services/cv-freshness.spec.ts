@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ageLabel, isStale } from './cv-freshness'
+import { ageLabel, freshestDate, isStale } from './cv-freshness'
 
 const NOW = new Date('2026-11-27T12:00:00Z')
 
@@ -13,6 +13,16 @@ describe('ageLabel', () => {
     ['2025-09-27T12:00:00Z', 'Il y a 14 mois'],
   ])('%s → %s', (date, expected) => {
     expect(ageLabel(date, NOW)).toBe(expected)
+  })
+})
+
+describe('freshestDate', () => {
+  it.each([
+    ['2026-03-01T12:00:00Z', null, '2026-03-01T12:00:00Z'],
+    ['2026-03-01T12:00:00Z', '2026-11-20T12:00:00Z', '2026-11-20T12:00:00Z'],
+    ['2026-11-25T12:00:00Z', '2026-11-20T12:00:00Z', '2026-11-25T12:00:00Z'],
+  ])('modifié le %s, confirmé le %s → %s', (updated, confirmed, expected) => {
+    expect(freshestDate(updated, confirmed)).toBe(expected)
   })
 })
 

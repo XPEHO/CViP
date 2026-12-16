@@ -80,6 +80,7 @@ describe('ConsultantVersionsView', () => {
     vi.mocked(cvApi.getMasterCv).mockResolvedValue({
       content: MASTER,
       updated_at: '2027-01-01T00:00:00Z',
+      confirmed_at: null,
     })
     vi.mocked(cvApi.listVersions).mockResolvedValue(VERSIONS)
   })

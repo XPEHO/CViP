@@ -22,6 +22,13 @@ export function ageLabel(date: string, now: Date): string {
   return `Il y a ${days} ${days === 1 ? 'jour' : 'jours'}`
 }
 
+/** Most recent of the dates at which a CV was changed or declared still accurate. */
+export function freshestDate(updatedAt: string, confirmedAt: string | null): string {
+  return confirmedAt !== null && Date.parse(confirmedAt) > Date.parse(updatedAt)
+    ? confirmedAt
+    : updatedAt
+}
+
 /** Whether the date is at least `months` months old. */
 export function isStale(date: string, now: Date, months: number = STALE_AFTER_MONTHS): boolean {
   return monthsBetween(new Date(date), now) >= months
