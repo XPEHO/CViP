@@ -23,8 +23,8 @@ const GAP_SECTIONS: Record<CvSectionId, DiffSectionId[]> = {
 
 /** Differences to draw under the row of these sections. */
 const gapsOf = (ids: CvSectionId[]): DiffSection[] => {
-  const wanted = ids.flatMap((id) => GAP_SECTIONS[id])
-  return props.gaps.filter(({ section }) => wanted.includes(section))
+  const wanted = new Set(ids.flatMap((id) => GAP_SECTIONS[id]))
+  return props.gaps.filter(({ section }) => wanted.has(section))
 }
 
 /** Order of the sections in the layout. */

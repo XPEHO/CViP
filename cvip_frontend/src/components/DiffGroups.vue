@@ -12,12 +12,9 @@ defineProps<{ gaps: DiffSection[]; labelled: boolean }>()
     <div v-for="{ section, entries } in gaps" :key="section">
       <p v-if="labelled" class="groups__label">{{ DIFF_SECTION_LABELS[section] }}</p>
       <ul class="groups__entries">
-        <VersionDiffEntry
-          v-for="(entry, i) in entries"
-          :key="`${entry.name}-${i}`"
-          :section="section"
-          :entry="entry"
-        />
+        <li v-for="(entry, i) in entries" :key="`${entry.name}-${i}`">
+          <VersionDiffEntry :section="section" :entry="entry" />
+        </li>
       </ul>
     </div>
   </div>

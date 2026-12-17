@@ -10,14 +10,14 @@ defineProps<{ section: DiffSectionId; entry: DiffEntry }>()
 </script>
 
 <template>
-  <li :class="['entry', 'gap-box', `gap-box--${entry.kind}`]">
+  <div :class="['entry', 'gap-box', `gap-box--${entry.kind}`]">
     <strong v-if="entryLabel(section, entry.name)" class="entry__name">{{
       entryLabel(section, entry.name)
     }}</strong>
     <DiffTag :kind="entry.kind" />
     <DiffChanges v-if="entry.changes?.length" :changes="entry.changes" />
     <DiffDetails v-if="entry.details?.length" :details="entry.details" />
-  </li>
+  </div>
 </template>
 
 <style scoped lang="scss">

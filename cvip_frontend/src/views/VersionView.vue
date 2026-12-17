@@ -621,12 +621,9 @@ onMounted(load)
           <DiffGapLine v-if="experienceGap(experience)" :entry="experienceGap(experience)!" />
         </div>
         <ul class="ghosts">
-          <VersionDiffEntry
-            v-for="entry in added('experiences')"
-            :key="entry.name"
-            section="experiences"
-            :entry="entry"
-          />
+          <li v-for="entry in added('experiences')" :key="entry.name">
+            <VersionDiffEntry section="experiences" :entry="entry" />
+          </li>
         </ul>
         <p id="skills-label" class="group-label">Compétences affichées</p>
         <p id="featured-hint" class="hint featured-hint">
@@ -658,12 +655,9 @@ onMounted(load)
             <label :for="`skill-featured-${i}`" class="skill__featured">Mettre en avant</label>
             <DiffGapLine v-if="skillGap(skill)" :entry="skillGap(skill)!" />
           </li>
-          <VersionDiffEntry
-            v-for="entry in added('skills')"
-            :key="entry.name"
-            section="skills"
-            :entry="entry"
-          />
+          <li v-for="entry in added('skills')" :key="entry.name">
+            <VersionDiffEntry section="skills" :entry="entry" />
+          </li>
         </ul>
       </fieldset>
 
