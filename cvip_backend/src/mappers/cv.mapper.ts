@@ -251,6 +251,16 @@ export const getVersionUpdate = (
   return update
 }
 
+/** Unsaved content and layout of a version to preview, each optional and validated as when saved. */
+export const getVersionDraft = (req: Request): { content?: CvContent; layout?: CvLayout } => {
+  const body = object(req.body ?? {}, 'body')
+  rejectUnknownKeys(body, ['content', 'layout'])
+  const draft: ReturnType<typeof getVersionDraft> = {}
+  if (body.content !== undefined) draft.content = parseVersionContent(body.content)
+  if (body.layout !== undefined) draft.layout = parseCvLayout(body.layout)
+  return draft
+}
+
 /** Options of a resynchronization: whether the master title, summary and AI expertise replace the version's. */
 export const getResyncOptions = (req: Request): { includeTexts: boolean } => {
   const body = object(req.body ?? {}, 'body')

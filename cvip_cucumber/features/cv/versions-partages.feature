@@ -58,6 +58,34 @@ Fonctionnalité: Versions commerciales et partage au client
     Et la réponse contient le texte "Tech lead Vue"
     Et la réponse contient le texte "Spécialiste PostgreSQL"
 
+  Scénario: L'aperçu d'une version montre les modifications non enregistrées sans rien écrire
+    Quand j’envoie une requête PATCH sur "/versions/{id:version}" avec le corps :
+      """
+      { "content": {
+          "first_name": "Camille", "last_name": "{tag}", "job_title": "Titre enregistré", "years_of_experience": 8,
+          "summary": "", "skills": [], "languages": [], "education": [], "certifications": [],
+          "experiences": [], "sectors": [], "interests": ""
+        } }
+      """
+    Alors je reçois le statut 200
+    Quand j’envoie une requête POST sur "/versions/{id:version}/preview" avec le corps :
+      """
+      { "content": {
+          "first_name": "Camille", "last_name": "{tag}", "job_title": "Titre en cours de saisie", "years_of_experience": 8,
+          "summary": "", "skills": [], "languages": [], "education": [], "certifications": [],
+          "experiences": [], "sectors": [], "interests": ""
+        } }
+      """
+    Alors je reçois le statut 200
+    Et la réponse contient le texte "Titre en cours de saisie"
+    Quand j’envoie une requête POST sur "/versions/{id:version}/preview" avec le corps :
+      """
+      { "name": "Autre" }
+      """
+    Alors je reçois le statut 400
+    Quand je lis "/versions/{id:version}"
+    Alors la version a pour titre "Titre enregistré"
+
   Scénario: Une version porte l'expertise IA, le type des expériences et les catégories en tuiles
     # The category of a skill comes from the referential, through the master CV the version copies.
     Soit je garde cette session sous le nom "commercial"

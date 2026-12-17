@@ -239,13 +239,14 @@ describe('MyCvView', () => {
       expect(wrapper.get('.page-header .badge').classes()).toContain('badge--success')
     })
 
-    it('ne se propose pas tant que des modifications ne sont pas enregistrées', async () => {
+    it('reste affiché mais désactivé tant que des modifications ne sont pas enregistrées', async () => {
       const wrapper = await mountPage()
       await flushPromises()
+      expect(button(wrapper)!.attributes('disabled')).toBeUndefined()
 
       await wrapper.get('#job-title').setValue('Architecte')
 
-      expect(button(wrapper)).toBeUndefined()
+      expect(button(wrapper)!.attributes('disabled')).toBeDefined()
     })
 
     it('redonne la date de modification quand elle est postérieure à la confirmation', async () => {

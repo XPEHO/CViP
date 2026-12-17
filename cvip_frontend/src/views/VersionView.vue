@@ -11,6 +11,7 @@ import {
   getVersionDiff,
   listShares,
   previewVersion,
+  previewVersionDraft,
   resyncVersion,
   revokeRecipient,
   revokeShare,
@@ -228,8 +229,28 @@ function moveExperience(index: number, delta: number): void {
   content.experiences = moveItem(content.experiences, index, delta)
 }
 
-/** Rendering of the saved version, already loaded for the preview beside the editor. */
-const savedPreview = (): Promise<string | null> => Promise.resolve(preview.value)
+/** Whether the preview beside the editor shows changes not saved yet. */
+const previewIsDraft = ref(false)
+
+/** Rendering of the version with the changes being typed, or of the saved one when it takes none; `null` on failure. */
+async function draftPreview(): Promise<string | null> {
+  if (!version.value) return null
+  if (!canWrite.value || locked.value) return preview.value
+  const { content, layout } = version.value
+  let html: string | null = null
+  await attempt(async () => {
+    html = await previewVersionDraft(props.id, { content, layout })
+  })
+  return html
+}
+
+/** Refreshes the preview beside the editor with the changes being typed. */
+async function refreshPreview(): Promise<void> {
+  const html = await draftPreview()
+  if (html === null) return
+  preview.value = html
+  previewIsDraft.value = canWrite.value && !locked.value
+}
 
 /** Status as saved, not as being edited: a sent or archived version keeps what the client received. */
 const savedStatus = ref<VersionStatus | null>(null)
@@ -273,6 +294,7 @@ async function save(): Promise<void> {
       invalidateDiff()
       const [, html] = await Promise.all([loadDiff(), previewVersion(props.id)])
       preview.value = html
+      previewIsDraft.value = false
       // Archiving revoked the links in the same operation.
       if (archiveNow) shares.value = await listShares(props.id)
     },
@@ -334,6 +356,7 @@ async function resync(): Promise<void> {
     invalidateDiff()
     const [, html] = await Promise.all([loadDiff(), previewVersion(props.id)])
     preview.value = html
+    previewIsDraft.value = false
   })
   if (!done) return
   const label = removed.length > 1 ? 'Catégories retirées' : 'Catégorie retirée'
@@ -404,7 +427,7 @@ onMounted(load)
         <CvPreviewButton
           label="Prévisualiser en HTML"
           title="Aperçu de la version en grand"
-          :load="savedPreview"
+          :load="draftPreview"
         />
         <button class="btn" type="button" @click="downloadPdf">Exporter en PDF</button>
         <button
@@ -701,7 +724,22 @@ onMounted(load)
     </form>
 
     <div class="preview">
-      <p class="preview__label">Aperçu</p>
+      <div class="preview__head">
+        <p class="preview__label">Aperçu</p>
+        <button
+          v-if="canWrite && !locked"
+          class="btn btn--small"
+          type="button"
+          :disabled="pending"
+          @click="refreshPreview"
+        >
+          Actualiser l’aperçu
+        </button>
+      </div>
+      <output v-if="previewIsDraft" class="preview__note">
+        Aperçu non enregistré : il montre vos modifications en cours, qui ne sont enregistrées
+        qu’après « Enregistrer ».
+      </output>
       <CvPreview :html="preview" title="Aperçu de la version" />
     </div>
 
@@ -774,8 +812,22 @@ onMounted(load)
     grid-column: 1;
   }
 
-  &__label {
+  &__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
     margin: 0 0 0.5rem;
+  }
+
+  &__note {
+    display: block;
+    margin: 0 0 0.5rem;
+    font-size: 0.875rem;
+  }
+
+  &__label {
+    margin: 0;
     color: var(--color-muted);
     font-size: 0.75rem;
     font-weight: 700;

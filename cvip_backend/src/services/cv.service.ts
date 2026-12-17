@@ -169,6 +169,12 @@ export interface CvService {
   /** What the master CV has that a version lacks or has differently, section by section; nothing is written. */
   diffVersion: (user: AuthUser, id: string) => Promise<DiffSection[]>
   renderVersion: (user: AuthUser, id: string) => Promise<string>
+  /** Rendering of a version as it would be once `draft` is saved; writes nothing, and a locked version shows what it holds. */
+  renderVersionDraft: (
+    user: AuthUser,
+    id: string,
+    draft: { content?: CvContent; layout?: CvLayout },
+  ) => Promise<string>
   versionPdf: (user: AuthUser, id: string) => Promise<{ pdf: Uint8Array; version: CvVersion }>
   createShare: (
     user: AuthUser,
@@ -446,6 +452,28 @@ export const createCvService = (
       const version = await loadVersion(user, id)
       const { content, layout } = version
       return rendering.page({ content, layout }, await contactOf(version.createdBy))
+    },
+
+    renderVersionDraft: async (user, id, draft) => {
+      const stored = await loadVersion(user, id)
+      const { active } = await versions.consultantState(stored.consultantId)
+      // No write is accepted on these versions, so there is no draft to show.
+      const editable = active && !isLocked(stored)
+      const categories = new Map(
+        stored.content.skills.map((skill) => [skill.name.toLowerCase(), skill.category]),
+      )
+      const content =
+        editable && draft.content
+          ? {
+              ...draft.content,
+              skills: draft.content.skills.map((skill) => ({
+                ...skill,
+                category: categories.get(skill.name.toLowerCase()) ?? null,
+              })),
+            }
+          : stored.content
+      const layout = (editable && draft.layout) || stored.layout
+      return rendering.page({ content, layout }, await contactOf(stored.createdBy))
     },
 
     versionPdf: async (user, id) => {

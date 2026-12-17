@@ -617,6 +617,67 @@ describe('version envoyée ou archivée', () => {
   })
 })
 
+describe('aperçu d’une version non enregistrée', () => {
+  const commercial = userWith(['commercial'])
+  const draftContent = {
+    ...content(['Vue.js']),
+    skills: [{ name: 'Vue.js', category: 'Forgée' }],
+  } as unknown as CvContent
+  const draftLayout: CvLayout = { ...LAYOUT, anonymized: true }
+  const stored = {
+    ...version,
+    content: {
+      ...content(),
+      skills: [{ name: 'vue.js', category: 'Frameworks' }],
+    } as unknown as CvContent,
+  } as CvVersion
+
+  test('rend le brouillon sans rien écrire, la catégorie venant de la version enregistrée', async () => {
+    const { service, calls } = setup({ version: stored })
+    const html = await service.renderVersionDraft(commercial, 'v1', {
+      content: draftContent,
+      layout: draftLayout,
+    })
+    assert.equal(html, '<html>')
+    assert.deepEqual(calls.documents, [
+      {
+        content: { ...draftContent, skills: [{ name: 'Vue.js', category: 'Frameworks' }] },
+        layout: draftLayout,
+      },
+    ])
+    assert.deepEqual([calls.updated, calls.created, calls.resolved], [[], [], []])
+  })
+
+  test('sans contenu ni mise en page, rend la version enregistrée', async () => {
+    const { service, calls } = setup({ version: stored })
+    await service.renderVersionDraft(commercial, 'v1', {})
+    assert.deepEqual(calls.documents, [{ content: stored.content, layout: LAYOUT }])
+  })
+
+  test('mêmes droits de lecture que l’aperçu enregistré', async () => {
+    const { service } = setup()
+    await service.renderVersionDraft(userWith(['consultant'], 'c1'), 'v1', {})
+    await assert.rejects(
+      service.renderVersionDraft(userWith(['consultant'], 'c2'), 'v1', {}),
+      ForbiddenError,
+    )
+  })
+
+  test('une version envoyée ou d’un consultant désactivé rend ses valeurs enregistrées', async () => {
+    for (const options of [
+      { version: { ...stored, status: 'sent' } as CvVersion },
+      { version: stored, consultantActive: false },
+    ]) {
+      const { service, calls } = setup(options)
+      await service.renderVersionDraft(commercial, 'v1', {
+        content: draftContent,
+        layout: draftLayout,
+      })
+      assert.deepEqual(calls.documents, [{ content: stored.content, layout: LAYOUT }])
+    }
+  })
+})
+
 describe('consultant désactivé', () => {
   const commercial = userWith(['commercial'])
   const share = {

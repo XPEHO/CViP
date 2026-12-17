@@ -549,6 +549,65 @@ describe('VersionView', () => {
     expect(cvApi.previewVersion).toHaveBeenCalledTimes(2)
   })
 
+  it('actualise l’aperçu avec les modifications non enregistrées et le dit', async () => {
+    vi.mocked(cvApi.previewVersionDraft).mockResolvedValue('<p>brouillon</p>')
+    const { wrapper } = await mountPage()
+    expect(wrapper.text()).not.toContain('Aperçu non enregistré')
+
+    await wrapper.get('#summary').setValue('Synthèse en cours.')
+    const refresh = wrapper.findAll('button').find((b) => b.text() === 'Actualiser l’aperçu')!
+    await refresh.trigger('click')
+    await flushPromises()
+
+    const [id, draft] = vi.mocked(cvApi.previewVersionDraft).mock.calls[0]!
+    expect(id).toBe('v1')
+    expect(draft.content.summary).toBe('Synthèse en cours.')
+    expect(wrapper.get('iframe').attributes('srcdoc')).toBe('<p>brouillon</p>')
+    expect(wrapper.get('.preview__note').text()).toContain('Aperçu non enregistré')
+    expect(cvApi.updateVersion).not.toHaveBeenCalled()
+  })
+
+  it('« Prévisualiser en HTML » montre les modifications en cours', async () => {
+    vi.mocked(cvApi.previewVersionDraft).mockResolvedValue('<p>grand brouillon</p>')
+    HTMLDialogElement.prototype.showModal = vi.fn<() => void>()
+    const { wrapper } = await mountPage()
+
+    await wrapper.get('#summary').setValue('Synthèse en cours.')
+    await wrapper
+      .findAll('button')
+      .find((b) => b.text() === 'Prévisualiser en HTML')!
+      .trigger('click')
+    await flushPromises()
+
+    expect(cvApi.previewVersionDraft).toHaveBeenCalledOnce()
+    expect(wrapper.get('dialog iframe').attributes('srcdoc')).toBe('<p>grand brouillon</p>')
+  })
+
+  it('affiche l’erreur de la route d’aperçu sans casser la page', async () => {
+    vi.mocked(cvApi.previewVersionDraft).mockRejectedValue(
+      new ApiError('VALIDATION_ERROR', 400, 'Contenu invalide'),
+    )
+    const { wrapper } = await mountPage()
+
+    await wrapper
+      .findAll('button')
+      .find((b) => b.text() === 'Actualiser l’aperçu')!
+      .trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('output').text()).toContain('Contenu invalide')
+    expect(wrapper.get('iframe').attributes('srcdoc')).toBe('<p>rendu</p>')
+    expect(wrapper.find('.preview__note').exists()).toBe(false)
+  })
+
+  it('une version envoyée garde son aperçu enregistré, sans appel de brouillon', async () => {
+    vi.mocked(cvApi.getVersion).mockImplementation(async () => version({ status: 'sent' }))
+    const { wrapper } = await mountPage()
+
+    expect(wrapper.findAll('button').some((b) => b.text() === 'Actualiser l’aperçu')).toBe(false)
+    expect(cvApi.previewVersionDraft).not.toHaveBeenCalled()
+  })
+
   it('réécrit le titre, met en avant une compétence et réordonne les expériences', async () => {
     const second = { ...CONTENT.experiences[0]!, company: 'Client B', title: 'Tech lead' }
     vi.mocked(cvApi.getVersion).mockImplementation(async () => {

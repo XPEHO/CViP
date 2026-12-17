@@ -135,14 +135,19 @@ test.describe('Mon CV', () => {
     await expect(page.getByText(/À jour, confirmé le/)).toBeHidden()
   })
 
-  test('ne propose pas de déclarer à jour un CV en cours de modification', async ({ page }) => {
+  test('désactive « Mon CV est à jour » pendant la modification sans déplacer l’en-tête', async ({
+    page,
+  }) => {
     await openAs(page, user('consultant'), ROUTES, '/mon-cv')
     const button = page.getByRole('button', { name: 'Mon CV est à jour' })
-    await expect(button).toBeVisible()
+    const field = page.getByLabel('Intitulé de poste')
+    await expect(button).toBeEnabled()
+    const before = (await field.boundingBox())?.y
 
     await page.getByLabel('Intitulé de poste').fill('Responsable produit')
 
-    await expect(button).toBeHidden()
+    await expect(button).toBeDisabled()
+    expect((await field.boundingBox())?.y).toBe(before)
   })
 
   test('saisit l’expertise IA et classe une expérience comme antérieure', async ({ page }) => {
