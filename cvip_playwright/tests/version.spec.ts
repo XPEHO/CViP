@@ -119,12 +119,14 @@ test.describe('éditeur de version', () => {
       },
       '/versions/v1',
     )
-    await expect(page.getByText('« Resynchroniser » reprend ses changements')).toBeVisible()
+    await expect(
+      page.getByText('« Reporter dans cette version » reprend ses changements'),
+    ).toBeVisible()
     const categories = page.getByRole('list', { name: 'Catégories mises en avant' })
     await expect(categories.getByRole('checkbox')).toHaveCount(1)
 
-    await page.getByRole('button', { name: 'Resynchroniser', exact: true }).click()
-    const dialog = page.getByRole('dialog', { name: 'Resynchroniser avec le CV maître ?' })
+    await page.getByRole('button', { name: 'Reporter dans cette version', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'Reporter les écarts dans cette version ?' })
     await expect(dialog).toBeVisible()
     await expect(dialog).toContainText('Elle garde vos choix')
     await expect(dialog.getByRole('button', { name: 'Annuler' })).toBeFocused()
@@ -134,13 +136,67 @@ test.describe('éditeur de version', () => {
         name: 'Reprendre aussi le titre, la synthèse et l’expertise IA du CV maître',
       })
       .check()
-    await dialog.getByRole('button', { name: 'Resynchroniser' }).click()
+    await dialog.getByRole('button', { name: 'Reporter dans cette version' }).click()
 
     await expect(page.getByRole('status')).toHaveText('Version resynchronisée avec le CV maître.')
     await expect(dialog).toBeHidden()
     await expect(page.getByText('Le CV maître a changé')).toBeHidden()
     await expect(categories.getByRole('checkbox', { name: 'Data' })).toBeVisible()
     expect(calls.find((call) => call.method === 'POST')?.body).toEqual({ include_texts: true })
+  })
+
+  test('les écarts avec le CV maître se lisent dans les champs de la version', async ({ page }) => {
+    await openAs(
+      page,
+      user('commercial'),
+      {
+        ...ROUTES,
+        'GET /versions/v1': { json: version({ outdated: true, status: 'ready' }) },
+        'GET /versions/v1/diff': {
+          json: {
+            sections: [
+              {
+                section: 'summary',
+                entries: [
+                  {
+                    kind: 'modified',
+                    name: 'summary',
+                    changes: [{ field: 'summary', before: 'Réécrite', after: 'Du maître' }],
+                  },
+                ],
+              },
+              { section: 'skills', entries: [{ kind: 'added', name: 'Rust' }] },
+              { section: 'sectors', entries: [{ kind: 'removed', name: 'Banque' }] },
+            ],
+          },
+        },
+      },
+      '/versions/v1',
+    )
+
+    // The differences are hidden until asked for.
+    await expect(page.getByText('Modifié dans le CV maître')).toBeHidden()
+    await page.getByRole('button', { name: 'Afficher les écarts' }).click()
+
+    // Each kind is a word and a sign, not only a colour.
+    await expect(page.getByText('Modifié dans le CV maître')).toBeVisible()
+    await expect(page.getByText('Du maître')).toBeVisible()
+    await expect(page.getByText('Repris seulement si la case')).toBeVisible()
+    const skills = page.getByRole('list', { name: 'Compétences affichées' })
+    await expect(skills.getByText('Rust')).toBeVisible()
+    await expect(skills.getByText('Ajouté au CV maître')).toBeVisible()
+    // A section the editor does not edit is drawn under its row of the section list.
+    const sectors = page.getByRole('listitem').filter({ hasText: /Secteurs d.activité/ })
+    await expect(sectors.getByText('Banque')).toBeVisible()
+    await expect(sectors.getByText('Supprimé du CV maître')).toBeVisible()
+    await expectNoA11yViolations(page)
+
+    await page.getByRole('button', { name: 'Masquer les écarts' }).click()
+
+    await expect(page.getByText('Modifié dans le CV maître')).toBeHidden()
+    await expect(skills.getByText('Rust')).toBeHidden()
+    await expect(sectors.getByText('Banque')).toBeHidden()
+    await expect(page.getByRole('button', { name: 'Afficher les écarts' })).toBeVisible()
   })
 
   test('une version envoyée ne se resynchronise pas : la duplication est proposée', async ({
@@ -155,7 +211,7 @@ test.describe('éditeur de version', () => {
 
     await expect(page.getByText('Le CV maître a changé')).toBeVisible()
     await expect(page.getByText(/dupliquez-la pour envoyer une version à jour/)).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Resynchroniser' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Reporter dans cette version' })).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'Dupliquer' })).toBeVisible()
   })
 
@@ -165,7 +221,7 @@ test.describe('éditeur de version', () => {
       user('commercial'),
       {
         ...ROUTES,
-        'GET /versions/v1': { json: version({ status: 'draft' }) },
+        'GET /versions/v1': { json: version({ status: 'draft', outdated: true }) },
         'POST /versions/v1/resync': {
           json: {
             ...version({ status: 'draft' }),
@@ -176,8 +232,11 @@ test.describe('éditeur de version', () => {
       '/versions/v1',
     )
 
-    await page.getByRole('button', { name: 'Resynchroniser', exact: true }).click()
-    await page.getByRole('dialog').getByRole('button', { name: 'Resynchroniser' }).click()
+    await page.getByRole('button', { name: 'Reporter dans cette version', exact: true }).click()
+    await page
+      .getByRole('dialog')
+      .getByRole('button', { name: 'Reporter dans cette version' })
+      .click()
 
     await expect(page.getByRole('status')).toHaveText(
       'Version resynchronisée avec le CV maître. Catégories retirées des tuiles : DevOps, Cloud.',
@@ -190,10 +249,13 @@ test.describe('éditeur de version', () => {
     const calls = await openAs(
       page,
       user('commercial'),
-      { ...ROUTES, 'GET /versions/v1': { json: version({ status: 'draft' }) } },
+      {
+        ...ROUTES,
+        'GET /versions/v1': { json: version({ status: 'draft', outdated: true }) },
+      },
       '/versions/v1',
     )
-    const open = page.getByRole('button', { name: 'Resynchroniser', exact: true })
+    const open = page.getByRole('button', { name: 'Reporter dans cette version', exact: true })
 
     await open.click()
     await expect(page.getByRole('dialog')).toBeVisible()
@@ -214,10 +276,10 @@ test.describe('éditeur de version', () => {
       },
       '/versions/v1',
     )
-    const section = page.getByRole('listitem').filter({ hasText: "Secteurs d'activité" })
+    const section = page.getByRole('listitem').filter({ hasText: 'Secteurs d’activité' })
     await expect(section.getByText('Affichée')).toBeVisible()
 
-    await section.getByRole('checkbox', { name: "Secteurs d'activité" }).uncheck()
+    await section.getByRole('checkbox', { name: 'Secteurs d’activité' }).uncheck()
     await expect(section.getByText('Masquée')).toBeVisible()
     await page.getByLabel('Nom de la version').fill('AO fictif renommé')
     await page.getByRole('button', { name: 'Enregistrer' }).click()
@@ -370,7 +432,7 @@ test.describe('éditeur de version', () => {
     await expect(page.getByLabel('Nom de la version')).toBeDisabled()
     await expect(page.getByRole('button', { name: 'Enregistrer' })).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'Dupliquer' })).toHaveCount(0)
-    await expect(page.getByRole('button', { name: 'Resynchroniser' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Reporter dans cette version' })).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'Exporter en PDF' })).toBeVisible()
   })
 })
@@ -474,7 +536,7 @@ test.describe('version envoyée ou archivée', () => {
     await expect(status).toBeEnabled()
     await expect(status.getByRole('option')).toHaveText(['Envoyée', 'Archivée'])
     await expect(page.getByRole('button', { name: 'Dupliquer' })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Resynchroniser' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Reporter dans cette version' })).toHaveCount(0)
     // Sharing to other recipients stays possible.
     await expect(page.getByRole('button', { name: 'Générer les liens' })).toBeVisible()
     await expectNoA11yViolations(page)
@@ -583,7 +645,12 @@ test.describe('version envoyée ou archivée', () => {
 
       await expect(page.getByText('Consultant désactivé')).toBeVisible()
       await expect(page.getByText(/dupliquez-la/i)).toHaveCount(0)
-      for (const name of ['Dupliquer', 'Resynchroniser', 'Enregistrer', 'Générer les liens']) {
+      for (const name of [
+        'Dupliquer',
+        'Reporter dans cette version',
+        'Enregistrer',
+        'Générer les liens',
+      ]) {
         await expect(page.getByRole('button', { name })).toHaveCount(0)
       }
       for (const label of ['Nom de la version', 'Statut', 'Titre affiché']) {

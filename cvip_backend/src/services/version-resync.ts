@@ -7,10 +7,10 @@ export interface ResyncResult extends CvDocument {
 }
 
 /** Matching key of a name or company: case and surrounding spaces ignored. */
-const nameKey = (text: string) => text.trim().toLowerCase()
+export const nameKey = (text: string) => text.trim().toLowerCase()
 
 /** Matching key of an experience: the master CV gives no identifier, so kind, company and start date stand for one. */
-const experienceKey = (experience: CvExperience) =>
+export const experienceKey = (experience: CvExperience) =>
   `${experience.kind}|${nameKey(experience.company)}|${experience.startDate}`
 
 /** Master skills, with the masking and putting forward of the same skill in the version. */

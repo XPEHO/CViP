@@ -745,6 +745,33 @@ describe('resynchronisation d’une version', () => {
   })
 })
 
+describe('détail des écarts d’une version', () => {
+  /** CV with every list the comparison reads. */
+  const complete = () => ({ ...content(), education: [], certifications: [] })
+
+  test('liste ce que le CV maître a de différent de la version, sans rien écrire', async () => {
+    const stored = { ...version, content: { ...complete(), summary: 'Réécrite' } } as CvVersion
+    const master = { ...complete(), summary: 'Maître' } as CvContent
+    const { service, calls } = setup({ version: stored, master })
+
+    const sections = await service.diffVersion(userWith(['commercial']), 'v1')
+
+    assert.deepEqual(
+      sections.map((section) => section.section),
+      ['summary'],
+    )
+    assert.deepEqual(calls.updated, [])
+  })
+
+  test('un consultant ne lit que les écarts de ses propres versions', async () => {
+    const { service } = setup()
+    await assert.rejects(
+      service.diffVersion(userWith(['consultant'], 'autre'), 'v1'),
+      ForbiddenError,
+    )
+  })
+})
+
 describe('écart d’une version avec le CV maître', () => {
   test('une catégorie changée dans le référentiel depuis la copie met la version en écart', async () => {
     const copied = { name: 'Node', category: null, level: null, years: null }

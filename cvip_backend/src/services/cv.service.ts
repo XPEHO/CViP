@@ -31,6 +31,7 @@ import {
   VersionNotFoundError,
 } from './cv.errors.ts'
 import { can } from './permissions.ts'
+import { diffVersion, type DiffSection } from './version-diff.ts'
 import { isOutdated, resyncVersion } from './version-resync.ts'
 
 /** Rendering of the CVs (HTML page, PDF and password page) and layout given to a new version. */
@@ -165,6 +166,8 @@ export interface CvService {
     id: string,
     options: { includeTexts?: boolean },
   ) => Promise<{ version: CvVersion; outdated: boolean; removedCategories: string[] }>
+  /** What the master CV has that a version lacks or has differently, section by section; nothing is written. */
+  diffVersion: (user: AuthUser, id: string) => Promise<DiffSection[]>
   renderVersion: (user: AuthUser, id: string) => Promise<string>
   versionPdf: (user: AuthUser, id: string) => Promise<{ pdf: Uint8Array; version: CvVersion }>
   createShare: (
@@ -431,6 +434,12 @@ export const createCvService = (
       if (!version) throw new VersionNotFoundError()
       const outdated = isOutdated(master, { ...version, skills: version.content.skills })
       return { version, outdated, removedCategories }
+    },
+
+    diffVersion: async (user, id) => {
+      const version = await loadVersion(user, id)
+      const master = await loadCv(version.consultantId)
+      return diffVersion(master.content, version.content)
     },
 
     renderVersion: async (user, id) => {

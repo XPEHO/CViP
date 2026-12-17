@@ -28,8 +28,8 @@ export const SECTION_LABELS: Record<CvSectionId, string> = {
   languages: 'Langues',
   education: 'Formation',
   certifications: 'Certifications',
-  sectors: "Secteurs d'activité",
-  interests: "Centres d'intérêt",
+  sectors: 'Secteurs d’activité',
+  interests: 'Centres d’intérêt',
 }
 
 /** Skill of a CV (level 1 to 5); its category comes from the skills referential. */
@@ -238,6 +238,77 @@ export const duplicateVersion = (id: string): Promise<CvVersion> =>
 export interface ResyncedVersion extends CvVersion {
   removed_featured_categories: string[]
 }
+
+/** Whether the master CV has an item the version lacks, has it differently, or no longer has it. */
+export type DiffKind = 'added' | 'modified' | 'removed'
+
+/** Section a difference falls in. */
+export type DiffSectionId =
+  | 'identity'
+  | 'jobTitle'
+  | 'summary'
+  | 'aiExpertise'
+  | 'skills'
+  | 'languages'
+  | 'education'
+  | 'certifications'
+  | 'experiences'
+  | 'sectors'
+  | 'interests'
+
+/** Field of an item or of a single-valued section that a difference concerns (mirror of the backend's `DiffField`). */
+export type DiffField =
+  | 'firstName'
+  | 'lastName'
+  | 'yearsOfExperience'
+  | 'photoUrl'
+  | 'jobTitle'
+  | 'summary'
+  | 'aiExpertise'
+  | 'interests'
+  | 'category'
+  | 'level'
+  | 'years'
+  | 'school'
+  | 'year'
+  | 'organization'
+  | 'obtainedOn'
+  | 'expiresOn'
+  | 'title'
+  | 'endDate'
+  | 'description'
+  | 'skills'
+
+/** One field that differs: the value of the version, then the value of the master CV. */
+export interface DiffChange {
+  field: DiffField
+  before: string | null
+  after: string | null
+}
+
+/** One filled field of an added or removed item. */
+export interface DiffDetail {
+  field: DiffField
+  value: string
+}
+
+/** One item that differs, named unless it is the single value of its section: `changes` when it is modified, `details` when it is added or removed. */
+export interface DiffEntry {
+  kind: DiffKind
+  name?: string
+  changes?: DiffChange[]
+  details?: DiffDetail[]
+}
+
+/** Differences of one section. */
+export interface DiffSection {
+  section: DiffSectionId
+  entries: DiffEntry[]
+}
+
+/** Differences between a version and the master CV, the master CV being the source. */
+export const getVersionDiff = (id: string): Promise<DiffSection[]> =>
+  request<{ sections: DiffSection[] }>(`/versions/${id}/diff`).then(({ sections }) => sections)
 
 /** Resynchronizes a version with the master CV; `include_texts` also takes back its title, summary and AI expertise. */
 export const resyncVersion = (
