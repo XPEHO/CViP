@@ -214,6 +214,34 @@ Fonctionnalité: Versions commerciales et partage au client
     Quand je lis "/versions/{id:version-ecart}"
     Alors la version est en écart avec le CV maître
 
+  Scénario: Le détail des écarts d'une version prend le CV maître pour source, sans rien écrire
+    Soit je garde cette session sous le nom "commercial"
+    Et je suis connecté en tant qu’administrateur
+    Et j’envoie une requête PUT sur "/consultants/{item:cible.consultant_id}/cv" avec le corps :
+      """
+      { "content": { "summary": "Synthèse du CV maître.", "skills": [], "experiences": [], "sectors": [], "interests": "" } }
+      """
+    Alors je reçois le statut 200
+    Soit je garde cette session sous le nom "administrateur"
+    Et je reprends la session "commercial"
+    Et l'élément "version-detail" est créé sur "/consultants/{item:cible.consultant_id}/versions" avec le corps :
+      """
+      { "name": "{tag} AO détail" }
+      """
+    Quand je reprends la session "administrateur"
+    Et j’envoie une requête PUT sur "/consultants/{item:cible.consultant_id}/cv" avec le corps :
+      """
+      { "content": { "summary": "Synthèse modifiée.", "skills": [], "experiences": [], "sectors": [], "interests": "" } }
+      """
+    Alors je reçois le statut 200
+    Quand je lis "/versions/{id:version-detail}/diff"
+    Alors je reçois le statut 200
+    Et la rubrique "summary" des écarts a un élément "modified" où la version a "Synthèse du CV maître." et le CV maître "Synthèse modifiée."
+    Quand je lis "/versions/{id:version-detail}"
+    Alors la version est en écart avec le CV maître
+    Quand je lis "/versions/00000000-0000-4000-8000-000000000000/diff"
+    Alors je reçois l’erreur "VERSION_NOT_FOUND" avec le statut 404
+
   Scénario: Déclarer le CV maître à jour ne met aucune version en écart, et se réserve à qui peut l'enregistrer
     Soit l'élément "version-confirmee" est créé sur "/consultants/{item:cible.consultant_id}/versions" avec le corps :
       """

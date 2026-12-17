@@ -472,6 +472,18 @@ describe('CV maître, version et partage', () => {
     assert.equal(outdated.body.outdated, true)
     // The version keeps its own rewritten title.
     assert.equal(outdated.body.content.job_title, 'Tech lead Vue')
+    // The detail of the gap takes the master CV as the source: the version holds its rewritten title.
+    const gap = await sales.get(`/versions/${version.body.id}/diff`)
+    assert.equal(gap.status, 200, JSON.stringify(gap.body))
+    const titles = (gap.body.sections as { section: string; entries: unknown[] }[]).find(
+      (section) => section.section === 'jobTitle',
+    )
+    assert.deepEqual(titles?.entries, [
+      {
+        kind: 'modified',
+        changes: [{ field: 'jobTitle', before: 'Tech lead Vue', after: 'Architecte' }],
+      },
+    ])
 
     // The list shows the versions without their content.
     const list = await consultant.get(`/consultants/${consultantId}/versions`)

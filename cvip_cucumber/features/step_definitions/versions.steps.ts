@@ -104,3 +104,25 @@ Then(
     assert.equal(body?.outdated, state === 'est')
   },
 )
+
+/** Differences returned by the last response: sections, each with its entries. */
+interface VersionDiffBody {
+  sections: {
+    section: string
+    entries: {
+      kind: string
+      changes?: { field: string; before: string | null; after: string | null }[]
+    }[]
+  }[]
+}
+
+Then(
+  'la rubrique {string} des écarts a un élément {string} où la version a {string} et le CV maître {string}',
+  function (this: CvipWorld, section: string, kind: string, before: string, after: string) {
+    const body = this.response.body as VersionDiffBody
+    const entry = body.sections.find((s) => s.section === section)?.entries[0]
+    assert.equal(entry?.kind, kind, JSON.stringify(body))
+    assert.equal(entry?.changes?.[0]?.before, this.fill(before))
+    assert.equal(entry?.changes?.[0]?.after, this.fill(after))
+  },
+)

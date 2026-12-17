@@ -2,8 +2,30 @@
 /** Sections of a version, in the order of the CV: each one shown or hidden, moved up or down as the template allows. */
 import { computed } from 'vue'
 import { SECTION_LABELS } from '@/api/cv/cv.api'
-import type { CvSectionId } from '@/api/cv/cv.api'
+import type { CvSectionId, DiffSection, DiffSectionId } from '@/api/cv/cv.api'
+import DiffGroups from '@/components/DiffGroups.vue'
 import { moveItem, toggleItem } from '@/services/list'
+
+const props = withDefaults(defineProps<{ gaps?: DiffSection[] }>(), { gaps: () => [] })
+
+/** Sections of the differences that fall under a section of the CV; the identity falls under the profile, and the ones the editor itself shows as fields have none here. */
+const GAP_SECTIONS: Record<CvSectionId, DiffSectionId[]> = {
+  summary: ['identity'],
+  experience: [],
+  skills: [],
+  aiExpertise: [],
+  languages: ['languages'],
+  education: ['education'],
+  certifications: ['certifications'],
+  sectors: ['sectors'],
+  interests: ['interests'],
+}
+
+/** Differences to draw under the row of these sections. */
+const gapsOf = (ids: CvSectionId[]): DiffSection[] => {
+  const wanted = ids.flatMap((id) => GAP_SECTIONS[id])
+  return props.gaps.filter(({ section }) => wanted.includes(section))
+}
 
 /** Order of the sections in the layout. */
 const order = defineModel<CvSectionId[]>('order', { required: true })
@@ -73,6 +95,7 @@ function move(index: number, delta: number): void {
       <span class="badge" :class="{ 'badge--success': isShown('summary') }">
         {{ isShown('summary') ? 'Affichée' : 'Masquée' }}
       </span>
+      <DiffGroups v-if="gapsOf(['summary']).length" :gaps="gapsOf(['summary'])" labelled />
     </li>
     <li v-for="(row, i) in rows" :key="row.label" class="check check--boxed">
       <template v-if="row.kind === 'section'">
@@ -117,6 +140,11 @@ function move(index: number, delta: number): void {
       >
         ↓
       </button>
+      <DiffGroups
+        v-if="gapsOf(row.kind === 'section' ? [row.id] : row.ids).length"
+        :gaps="gapsOf(row.kind === 'section' ? [row.id] : row.ids)"
+        :labelled="row.kind === 'training'"
+      />
     </li>
   </ol>
 </template>

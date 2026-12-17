@@ -10,6 +10,7 @@ import { USER_ROLES } from '../entities/roles.ts'
 import { CLIENT_LIMITS, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from '../mappers/client.mapper.ts'
 import { MAX_SHARE_RECIPIENTS } from '../mappers/cv.mapper.ts'
 import { CAPABILITIES, PERMISSIONS } from '../services/permissions.ts'
+import { DIFF_FIELDS, DIFF_KINDS, DIFF_SECTION_IDS } from '../services/version-diff.ts'
 import type { Capability } from '../services/permissions.ts'
 import type { ReferentialDomain } from '../utils/api-error.ts'
 import { PHONE_RE } from '../utils/validation.ts'
@@ -655,6 +656,50 @@ const schemas: Json = {
       },
     },
   },
+  VersionDiff: {
+    type: 'object',
+    required: ['sections'],
+    properties: {
+      sections: array({
+        type: 'object',
+        required: ['section', 'entries'],
+        properties: {
+          section: { type: 'string', enum: [...DIFF_SECTION_IDS] },
+          entries: array({
+            type: 'object',
+            required: ['kind', 'name'],
+            properties: {
+              kind: { type: 'string', enum: [...DIFF_KINDS] },
+              name: {
+                type: 'string',
+                description: 'Absent pour la valeur unique d’une rubrique (titre, synthèse…)',
+              },
+              details: {
+                ...array({
+                  type: 'object',
+                  required: ['field', 'value'],
+                  properties: {
+                    field: { type: 'string', enum: [...DIFF_FIELDS] },
+                    value: { type: 'string' },
+                  },
+                }),
+                description: 'Champs renseignés d’un élément ajouté ou supprimé',
+              },
+              changes: array({
+                type: 'object',
+                required: ['field', 'before', 'after'],
+                properties: {
+                  field: { type: 'string', enum: [...DIFF_FIELDS] },
+                  before: { type: ['string', 'null'] },
+                  after: { type: ['string', 'null'] },
+                },
+              }),
+            },
+          }),
+        },
+      }),
+    },
+  },
   ResyncedVersion: {
     allOf: [
       ref('Version'),
@@ -1048,6 +1093,19 @@ const domainPaths: Json = {
         201: { description: 'Copie', ...json(ref('Version')) },
         404: missing('VERSION_NOT_FOUND'),
         409: conflict(['CONSULTANT_INACTIVE']),
+      },
+    }),
+  },
+  '/versions/{id}/diff': {
+    get: withAccess('own-cv', {
+      tags: ['Versions'],
+      summary: 'Écarts de la version avec le CV maître, rubrique par rubrique',
+      description:
+        'Le CV maître est la source : « added » = le maître l’a et pas la version, « removed » = la version l’a encore et pas le maître, « modified » = les deux l’ont, avec `before` (version) et `after` (maître). Le masquage, la mise en avant et la mise en page de la version ne comptent pas. Liste vide : la version est à jour. Rien n’est écrit.',
+      parameters: [idParam],
+      responses: {
+        200: { description: 'Écarts', ...json(ref('VersionDiff')) },
+        404: missing('VERSION_NOT_FOUND'),
       },
     }),
   },

@@ -8,6 +8,7 @@ import {
   createShare,
   duplicateVersion,
   getVersion,
+  getVersionDiff,
   listShares,
   previewVersion,
   resyncVersion,
@@ -17,8 +18,12 @@ import {
   versionPdf,
 } from '@/api/cv/cv.api'
 import type {
+  CvExperience,
   CvSkill,
   CvVersion,
+  DiffEntry,
+  DiffSection,
+  DiffSectionId,
   IssuedLink,
   NewShare,
   Share,
@@ -29,6 +34,9 @@ import CvPreview from '@/components/CvPreview.vue'
 import CvPreviewButton from '@/components/CvPreviewButton.vue'
 import SectionOrder from '@/components/SectionOrder.vue'
 import SharePanel from '@/components/SharePanel.vue'
+import DiffGapLine from '@/components/DiffGapLine.vue'
+import MasterTextGap from '@/components/MasterTextGap.vue'
+import VersionDiffEntry from '@/components/VersionDiffEntry.vue'
 import { useActionStatus } from '@/composables/useActionStatus'
 import { RouteName } from '@/router/route-name'
 import { moveItem, toggleItem } from '@/services/list'
@@ -50,10 +58,108 @@ const canWrite = computed(() => canEdit.value && !consultantInactive.value)
 const preview = ref<string | null>(null)
 const shares = ref<Share[]>([])
 const issued = ref<IssuedLink[]>([])
+const diff = ref<DiffSection[]>([])
+// Whether the differences with the master CV are drawn in the editor.
+const diffShown = ref(false)
 const resyncAsked = ref(false)
 const resyncTexts = ref(false)
 
 const STATUSES = Object.keys(STATUS_LABELS) as VersionStatus[]
+
+/** Whether `diff` holds the differences of the version as it is now. */
+let diffFresh = false
+
+/** Forgets the differences: the version changed, they are read again when next shown. */
+function invalidateDiff(): void {
+  diff.value = []
+  diffFresh = false
+}
+
+/** Reads the differences with the master CV, only when they are shown, out of date and the version is outdated. */
+async function loadDiff(): Promise<void> {
+  if (!diffShown.value || diffFresh || !version.value?.outdated) return
+  try {
+    diff.value = await getVersionDiff(props.id)
+    diffFresh = true
+  } catch {
+    // The notice already says the master CV changed; the detail is a help, so its failure leaves the page usable.
+  }
+}
+
+/** Shows or hides the differences, reading them the first time they are shown. */
+async function toggleDiff(): Promise<void> {
+  diffShown.value = !diffShown.value
+  await loadDiff()
+}
+
+/** Rewritten texts, which a report takes from the master CV only when asked to. */
+const TEXT_SECTIONS = ['jobTitle', 'summary', 'aiExpertise'] as const
+
+/** Sections whose differences are drawn beside the fields of the editor. */
+const INLINE_SECTIONS: ReadonlySet<DiffSectionId> = new Set([
+  ...TEXT_SECTIONS,
+  'experiences',
+  'skills',
+])
+
+/** Entries of each section of the differences, none while they are hidden. */
+const entriesBySection = computed(
+  () => new Map(diffShown.value ? diff.value.map((s) => [s.section, s.entries]) : []),
+)
+
+/** Entries of a section of the differences. */
+const entriesOf = (section: DiffSectionId): DiffEntry[] => entriesBySection.value.get(section) ?? []
+
+/** Matching key of an item of the version: case and surrounding spaces ignored. */
+const gapKey = (section: DiffSectionId, name: string): string =>
+  `${section}|${name.trim().toLowerCase()}`
+
+/** Gaps of the items the version holds (changed or dropped from the master CV), by section and name. */
+const gapsByName = computed(() => {
+  const gaps = new Map<string, DiffEntry>()
+  for (const [section, entries] of entriesBySection.value)
+    for (const entry of entries)
+      if (entry.kind !== 'added' && entry.name !== undefined)
+        gaps.set(gapKey(section, entry.name), entry)
+  return gaps
+})
+
+/** Value the master CV holds for a rewritten text, when it differs from the version's. */
+const masterText = (
+  section: DiffSectionId,
+): { before: string | null; after: string | null } | null =>
+  entriesOf(section)[0]?.changes?.[0] ?? null
+
+/** First rewritten text whose master value differs: the only one to carry the note about the texts option. */
+const firstTextGap = computed(() => TEXT_SECTIONS.find((section) => masterText(section)))
+
+/** Classes of the frame around a rewritten text the master CV changed. */
+const textFrame = (section: DiffSectionId): string[] =>
+  masterText(section) ? ['gap-box', 'gap-box--modified'] : []
+
+/** Entries the master CV has that the version lacks. */
+const added = (section: DiffSectionId): DiffEntry[] =>
+  entriesOf(section).filter((entry) => entry.kind === 'added')
+
+/** Gap of an item of the version, found by its name: dropped from the master CV, or changed there. */
+const gapOf = (section: DiffSectionId, name: string): DiffEntry | undefined =>
+  gapsByName.value.get(gapKey(section, name))
+
+/** Classes of the box that tints an item by how the master CV differs for it, none when it does not. */
+const gapClass = (entry: DiffEntry | undefined): string[] =>
+  entry ? ['gap-box', `gap-box--${entry.kind}`] : []
+
+/** Gap of a skill of the version, found by its name. */
+const skillGap = (skill: CvSkill): DiffEntry | undefined => gapOf('skills', skill.name)
+
+/** Gap of an experience of the version, named as the differences name it. */
+const experienceGap = (experience: CvExperience): DiffEntry | undefined =>
+  gapOf('experiences', `${experience.company} (${experience.start_date})`)
+
+/** Sections the editor does not show: their differences are listed apart. */
+const otherGaps = computed(() =>
+  diffShown.value ? diff.value.filter((s) => !INLINE_SECTIONS.has(s.section)) : [],
+)
 
 /** Loads the version, its preview and its shares, together. */
 async function load(): Promise<void> {
@@ -64,6 +170,8 @@ async function load(): Promise<void> {
       listShares(props.id),
     ])
     version.value = loaded
+    invalidateDiff()
+    await loadDiff()
     consultantInactive.value = loaded.consultant_active === false
     savedStatus.value = loaded.status
     preview.value = html
@@ -159,9 +267,12 @@ async function save(): Promise<void> {
   const archiveNow = archiving.value
   await attempt(
     async () => {
-      version.value = await updateVersion(props.id, values)
+      const { outdated } = version.value ?? {}
+      version.value = { ...(await updateVersion(props.id, values)), outdated }
       savedStatus.value = version.value.status
-      preview.value = await previewVersion(props.id)
+      invalidateDiff()
+      const [, html] = await Promise.all([loadDiff(), previewVersion(props.id)])
+      preview.value = html
       // Archiving revoked the links in the same operation.
       if (archiveNow) shares.value = await listShares(props.id)
     },
@@ -220,7 +331,9 @@ async function resync(): Promise<void> {
     removed = lost
     version.value = resynced
     savedStatus.value = resynced.status
-    preview.value = await previewVersion(props.id)
+    invalidateDiff()
+    const [, html] = await Promise.all([loadDiff(), previewVersion(props.id)])
+    preview.value = html
   })
   if (!done) return
   const label = removed.length > 1 ? 'Catégories retirées' : 'Catégorie retirée'
@@ -288,16 +401,6 @@ onMounted(load)
       </div>
       <div class="actions">
         <button v-if="canWrite" class="btn" type="button" @click="duplicate">Dupliquer</button>
-        <button
-          v-if="canWrite && !locked"
-          id="resync-open"
-          class="btn"
-          type="button"
-          :disabled="pending"
-          @click="askResync"
-        >
-          Resynchroniser
-        </button>
         <CvPreviewButton
           label="Prévisualiser en HTML"
           title="Aperçu de la version en grand"
@@ -325,16 +428,33 @@ onMounted(load)
         les liens coupés le restent.</template
       >
     </p>
-    <p v-if="version.outdated && !consultantInactive" class="alert">
-      <strong>Le CV maître a changé</strong> depuis cette version (elle reste figée).
-      <template v-if="canEdit && locked"
-        >Elle est figée : dupliquez-la pour envoyer une version à jour, le client garde celle qu’il
-        a reçue.</template
-      >
-      <template v-else-if="canEdit"
-        >« Resynchroniser » reprend ses changements en gardant vos choix.</template
-      >
-    </p>
+    <div v-if="version.outdated && !consultantInactive" class="alert alert--actions">
+      <p class="alert__text">
+        <strong>Le CV maître a changé</strong> depuis cette version (elle reste figée).
+        <template v-if="canEdit && locked"
+          >Elle est figée : dupliquez-la pour envoyer une version à jour, le client garde celle
+          qu’il a reçue.</template
+        >
+        <template v-else-if="canEdit"
+          >« Reporter dans cette version » reprend ses changements en gardant vos choix.</template
+        >
+      </p>
+      <div class="alert__actions">
+        <button id="diff-toggle" class="btn" type="button" @click="toggleDiff">
+          {{ diffShown ? 'Masquer les écarts' : 'Afficher les écarts' }}
+        </button>
+        <button
+          v-if="canWrite && !locked"
+          id="resync-open"
+          class="btn btn--warning"
+          type="button"
+          :disabled="pending"
+          @click="askResync"
+        >
+          Reporter dans cette version
+        </button>
+      </div>
+    </div>
     <p v-if="locked && !consultantInactive" class="alert locked-notice">
       <template v-if="archived">
         <strong>Version archivée</strong> : ses liens sont coupés et elle ne se partage plus. Seul
@@ -354,8 +474,8 @@ onMounted(load)
     </p>
     <ConfirmDialog
       :open="resyncAsked"
-      title="Resynchroniser avec le CV maître ?"
-      confirm-label="Resynchroniser"
+      title="Reporter les écarts dans cette version ?"
+      confirm-label="Reporter dans cette version"
       cancel-label="Annuler"
       @confirm="resync"
       @cancel="closeResync"
@@ -430,23 +550,44 @@ onMounted(load)
 
       <fieldset class="card" :disabled="!canWrite || locked">
         <legend>Contenu adapté</legend>
-        <div class="field">
-          <label for="job-title">Titre affiché</label>
-          <input id="job-title" v-model="version.content.job_title" type="text" />
+        <div :class="textFrame('jobTitle')">
+          <div class="field">
+            <label for="job-title">Titre affiché</label>
+            <input id="job-title" v-model="version.content.job_title" type="text" />
+          </div>
+          <MasterTextGap
+            v-if="masterText('jobTitle')"
+            v-bind="masterText('jobTitle')!"
+            :note="firstTextGap === 'jobTitle'"
+          />
         </div>
-        <div class="field">
-          <label for="summary">Synthèse</label>
-          <textarea id="summary" v-model="version.content.summary" rows="6" />
+        <div :class="textFrame('summary')">
+          <div class="field">
+            <label for="summary">Synthèse</label>
+            <textarea id="summary" v-model="version.content.summary" rows="6" />
+          </div>
+          <MasterTextGap
+            v-if="masterText('summary')"
+            v-bind="masterText('summary')!"
+            :note="firstTextGap === 'summary'"
+          />
         </div>
-        <div class="field">
-          <label for="ai-expertise">Expertise IA</label>
-          <textarea id="ai-expertise" v-model="version.content.ai_expertise" rows="4" />
+        <div :class="textFrame('aiExpertise')">
+          <div class="field">
+            <label for="ai-expertise">Expertise IA</label>
+            <textarea id="ai-expertise" v-model="version.content.ai_expertise" rows="4" />
+          </div>
+          <MasterTextGap
+            v-if="masterText('aiExpertise')"
+            v-bind="masterText('aiExpertise')!"
+            :note="firstTextGap === 'aiExpertise'"
+          />
         </div>
         <p class="group-label">Expériences affichées</p>
         <div
           v-for="(experience, i) in version.content.experiences"
           :key="`e${i}`"
-          class="check check--boxed experience"
+          :class="['check check--boxed experience', gapClass(experienceGap(experience))]"
         >
           <input
             :id="`exp-${i}`"
@@ -477,14 +618,27 @@ onMounted(load)
           >
             ↓
           </button>
+          <DiffGapLine v-if="experienceGap(experience)" :entry="experienceGap(experience)!" />
         </div>
+        <ul class="ghosts">
+          <VersionDiffEntry
+            v-for="entry in added('experiences')"
+            :key="entry.name"
+            section="experiences"
+            :entry="entry"
+          />
+        </ul>
         <p id="skills-label" class="group-label">Compétences affichées</p>
         <p id="featured-hint" class="hint featured-hint">
           Les compétences mises en avant ({{ MAX_FEATURED_SKILLS }} au plus) sont nommées sous le
           titre du CV et passent en tête.
         </p>
         <ul class="skills" aria-labelledby="skills-label">
-          <li v-for="(skill, i) in version.content.skills" :key="`s${i}`" class="skill">
+          <li
+            v-for="(skill, i) in version.content.skills"
+            :key="`s${i}`"
+            :class="['skill', gapClass(skillGap(skill))]"
+          >
             <input
               :id="`skill-${i}`"
               type="checkbox"
@@ -502,7 +656,14 @@ onMounted(load)
               @change="skill.featured = !skill.featured"
             />
             <label :for="`skill-featured-${i}`" class="skill__featured">Mettre en avant</label>
+            <DiffGapLine v-if="skillGap(skill)" :entry="skillGap(skill)!" />
           </li>
+          <VersionDiffEntry
+            v-for="entry in added('skills')"
+            :key="entry.name"
+            section="skills"
+            :entry="entry"
+          />
         </ul>
       </fieldset>
 
@@ -537,7 +698,11 @@ onMounted(load)
           </li>
         </ul>
         <p class="group-label">Rubriques (ordre d'affichage)</p>
-        <SectionOrder v-model:order="version.layout.order" v-model:hidden="version.layout.hidden" />
+        <SectionOrder
+          v-model:order="version.layout.order"
+          v-model:hidden="version.layout.hidden"
+          :gaps="otherGaps"
+        />
       </fieldset>
     </form>
 
@@ -580,6 +745,26 @@ onMounted(load)
   @media (width <= 60rem) {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+// Notice and its buttons: the text first, the buttons beside it or under it on a narrow screen.
+.alert--actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.alert__text {
+  flex: 1 1 20rem;
+  margin: 0;
+}
+
+.alert__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
 }
 
 .editor {
@@ -625,6 +810,23 @@ onMounted(load)
 // Label stretched so the move buttons line up from one experience to the next.
 .experience label {
   flex: 1;
+}
+
+.ghosts {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+// Item the master CV no longer has: struck through, and named so by its tag.
+.experience.gap-box--removed label,
+.skill.gap-box--removed .skill__name {
+  text-decoration: line-through;
+}
+
+// A skill keeps its separator as a dashed line when it is boxed.
+.skill.gap-box {
+  border-bottom: 1px dashed var(--gap-line);
 }
 
 .experience__kind {

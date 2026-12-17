@@ -39,6 +39,7 @@ export interface CvController {
   handleUpdateVersion: RequestHandler
   handleDuplicateVersion: RequestHandler
   handleResyncVersion: RequestHandler
+  handleDiffVersion: RequestHandler
   handlePreviewVersion: RequestHandler
   handleVersionPdf: RequestHandler
   handleCreateShare: RequestHandler
@@ -116,6 +117,10 @@ export const createCvController = (service: CvService): CvController => ({
   handleDuplicateVersion: async (req, res) => {
     const version = await service.duplicateVersion(currentUser(req), getId(req))
     res.status(201).json(toVersionResponse(version))
+  },
+
+  handleDiffVersion: async (req, res) => {
+    res.json({ sections: await service.diffVersion(currentUser(req), getId(req)) })
   },
 
   handleResyncVersion: async (req, res) => {

@@ -162,7 +162,7 @@ describe('VersionView', () => {
       .mockResolvedValueOnce('<p>rendu</p>')
       .mockResolvedValue('<p>à jour</p>')
     const { wrapper } = await mountPage()
-    expect(wrapper.get('.alert').text()).toContain('Resynchroniser')
+    expect(wrapper.get('.alert').text()).toContain('Reporter dans cette version')
 
     await wrapper.get('#resync-open').trigger('click')
     const dialog = wrapper.get('dialog.confirm')
@@ -171,7 +171,7 @@ describe('VersionView', () => {
     await wrapper.get('#resync-texts').setValue(true)
     await dialog
       .findAll('button')
-      .find((b) => b.text() === 'Resynchroniser')!
+      .find((b) => b.text() === 'Reporter dans cette version')!
       .trigger('click')
     await flushPromises()
 
@@ -186,7 +186,74 @@ describe('VersionView', () => {
     )
   })
 
-  it('annule la resynchronisation sans rien changer et rend le focus au bouton', async () => {
+  it('dessine les écarts avec le CV maître dans les champs de la version', async () => {
+    vi.mocked(cvApi.getVersion).mockImplementation(async () =>
+      version({
+        outdated: true,
+        layout: { ...version().layout, order: ['summary', 'experience', 'skills', 'sectors'] },
+      }),
+    )
+    vi.mocked(cvApi.getVersionDiff).mockResolvedValue([
+      {
+        section: 'summary',
+        entries: [
+          {
+            kind: 'modified',
+            name: 'summary',
+            changes: [{ field: 'summary', before: 'Profil fictif.', after: 'Profil du maître.' }],
+          },
+        ],
+      },
+      { section: 'skills', entries: [{ kind: 'added', name: 'Kafka' }] },
+      { section: 'experiences', entries: [{ kind: 'removed', name: 'Client A (2020-01-01)' }] },
+      { section: 'sectors', entries: [{ kind: 'added', name: 'Banque' }] },
+    ])
+    const { wrapper } = await mountPage()
+
+    // Hidden, and not even read, until asked for.
+    expect(cvApi.getVersionDiff).not.toHaveBeenCalled()
+    expect(wrapper.find('.gap').exists()).toBe(false)
+    expect(wrapper.get('#diff-toggle').text()).toBe('Afficher les écarts')
+
+    await wrapper.get('#diff-toggle').trigger('click')
+    await flushPromises()
+
+    expect(cvApi.getVersionDiff).toHaveBeenCalledWith('v1')
+
+    expect(wrapper.get('.gap').text()).toContain('du maître')
+    expect(wrapper.get('.gap').text()).toContain('Modifié dans le CV maître')
+    expect(wrapper.get('.skills .gap-box--added').text()).toContain('Kafka')
+    expect(wrapper.get('.skills .gap-box--added').text()).toContain('Ajouté au CV maître')
+    expect(wrapper.get('.experience.gap-box--removed').text()).toContain('Supprimé du CV maître')
+    // A section the editor does not edit is drawn under its row of the section list.
+    expect(wrapper.get('.sections .gap-box--added').text()).toContain('Banque')
+
+    await wrapper.get('#diff-toggle').trigger('click')
+
+    expect(wrapper.find('.gap').exists()).toBe(false)
+    expect(wrapper.find('.skills .gap-box--added').exists()).toBe(false)
+    expect(wrapper.find('.sections .gap-box').exists()).toBe(false)
+    expect(wrapper.get('#diff-toggle').text()).toBe('Afficher les écarts')
+  })
+
+  it('ne demande pas les écarts d’une version à jour', async () => {
+    const { wrapper } = await mountPage()
+
+    expect(cvApi.getVersionDiff).not.toHaveBeenCalled()
+    expect(wrapper.find('#diff-toggle').exists()).toBe(false)
+  })
+
+  it('propose d’afficher les écarts même quand la version est figée, sans « Reporter »', async () => {
+    vi.mocked(cvApi.getVersion).mockImplementation(async () =>
+      version({ status: 'sent', outdated: true }),
+    )
+    const { wrapper } = await mountPage()
+    expect(wrapper.find('#diff-toggle').exists()).toBe(true)
+    expect(wrapper.find('#resync-open').exists()).toBe(false)
+  })
+
+  it('annule le report sans rien changer et rend le focus au bouton', async () => {
+    vi.mocked(cvApi.getVersion).mockImplementation(async () => version({ outdated: true }))
     const { wrapper } = await mountPage()
 
     await wrapper.get('#resync-open').trigger('click')
@@ -243,7 +310,7 @@ describe('VersionView', () => {
       expect(wrapper.find('#status').attributes('disabled')).toBeUndefined()
       const labels = wrapper.findAll('.actions > button').map((b) => b.text())
       expect(labels).toContain('Dupliquer')
-      expect(labels).not.toContain('Resynchroniser')
+      expect(labels).not.toContain('Reporter dans cette version')
       // Sharing to other recipients and revoking stay possible.
       expect(wrapper.find('.share__new form').exists()).toBe(true)
       expect(wrapper.find('button[aria-label^="Révoquer"]').exists()).toBe(true)
