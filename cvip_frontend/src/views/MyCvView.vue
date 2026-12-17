@@ -151,11 +151,12 @@ onMounted(load)
         <span v-if="freshness" :class="`badge badge--${freshness.kind}`">
           {{ freshness.text }}
         </span>
+        <!-- Disabled rather than removed while editing, so the header does not reflow as you type. -->
         <button
-          v-if="content && !dirty"
+          v-if="content"
           class="btn"
           type="button"
-          :disabled="pending"
+          :disabled="pending || dirty"
           @click="confirm"
         >
           Mon CV est à jour

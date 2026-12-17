@@ -321,6 +321,13 @@ export const resyncVersion = (
 export const previewVersion = (id: string): Promise<string> =>
   requestText(`/versions/${id}/preview`)
 
+/** HTML rendering of a version as it would be once `draft` is saved; saves nothing. */
+export const previewVersionDraft = (
+  id: string,
+  draft: Pick<CvVersion, 'content' | 'layout'>,
+): Promise<string> =>
+  requestText(`/versions/${id}/preview`, { method: 'POST', body: JSON.stringify(draft) })
+
 /** PDF of a version. */
 export const versionPdf = (id: string): Promise<Blob> => requestBlob(`/versions/${id}/pdf`)
 

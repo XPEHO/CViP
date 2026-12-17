@@ -869,6 +869,56 @@ describe('aperçu du CV maître en cours de saisie', () => {
   })
 })
 
+describe('aperçu d’une version en cours de saisie', () => {
+  /** A version of a new consultant, with its stored content. */
+  const newVersion = async (email: string) => {
+    const consultantId = await insertConsultant(database, email)
+    const created = await sales.post(`/consultants/${consultantId}/versions`, { name: 'AO' })
+    return { consultantId, id: created.body.id as string, content: created.body.content }
+  }
+
+  test('rend les modifications envoyées sans rien écrire', async () => {
+    const { id, content } = await newVersion('apercu-version@example.com')
+    const before = await sales.get(`/versions/${id}`)
+
+    const preview = await sales.post(`/versions/${id}/preview`, {
+      content: { ...content, job_title: 'Titre en cours de saisie' },
+      layout: { ...before.body.layout, anonymized: true },
+    })
+
+    assert.equal(preview.status, 200, JSON.stringify(preview.body))
+    assert.match(preview.body, /Titre en cours de saisie/)
+    assert.doesNotMatch(preview.body, new RegExp(content.last_name))
+    assert.deepEqual((await sales.get(`/versions/${id}`)).body, before.body)
+  })
+
+  test('refuse sans session, un contenu invalide et un champ inconnu ; 404 si la version n’existe pas', async () => {
+    const { id, content } = await newVersion('apercu-version-refus@example.com')
+    const path = `/versions/${id}/preview`
+    assert.equal((await api.post(path, {})).status, 401)
+    assert.equal(
+      (await sales.post(path, { content: { ...content, experiences: [{ company: '' }] } })).body
+        .code,
+      'VALIDATION_ERROR',
+    )
+    assert.equal((await sales.post(path, { name: 'Autre' })).body.code, 'VALIDATION_ERROR')
+    const missing = await sales.post('/versions/00000000-0000-4000-8000-000000000000/preview', {})
+    assert.equal(missing.body.code, 'VERSION_NOT_FOUND')
+  })
+
+  test('une version envoyée se prévisualise avec ses valeurs enregistrées', async () => {
+    const { id, content } = await newVersion('apercu-version-envoyee@example.com')
+    assert.equal((await sales.patch(`/versions/${id}`, { status: 'sent' })).status, 200)
+
+    const preview = await sales.post(`/versions/${id}/preview`, {
+      content: { ...content, job_title: 'Titre ignoré' },
+    })
+
+    assert.equal(preview.status, 200, JSON.stringify(preview.body))
+    assert.doesNotMatch(preview.body, /Titre ignoré/)
+  })
+})
+
 describe('CV maître confirmé à jour', () => {
   test('la confirmation est datée à part : ni la date de modification ni l’écart des versions ne bougent', async () => {
     const consultantId = await insertConsultant(database, 'confirme@example.com')

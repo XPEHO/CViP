@@ -1132,6 +1132,25 @@ const domainPaths: Json = {
       parameters: [idParam],
       responses: { 200: html('Page du CV'), 404: missing('VERSION_NOT_FOUND') },
     }),
+    post: withAccess('own-cv', {
+      tags: ['Versions'],
+      summary: 'Rendu HTML d’une version avec des modifications non enregistrées',
+      description:
+        'Corps : `content` et/ou `layout`, validés comme à l’enregistrement ; ce qui manque vient de la version enregistrée. N’écrit rien. La catégorie des compétences est celle de la version enregistrée. Une version envoyée ou archivée, ou d’un consultant désactivé, ne change plus : sa page est celle de ses valeurs enregistrées.',
+      parameters: [idParam],
+      requestBody: {
+        required: true,
+        ...json({
+          type: 'object',
+          properties: { content: ref('CvContent'), layout: ref('CvLayout') },
+        }),
+      },
+      responses: {
+        200: html('Page du CV tel qu’il serait une fois enregistré'),
+        400: validation,
+        404: missing('VERSION_NOT_FOUND'),
+      },
+    }),
   },
   '/versions/{id}/pdf': {
     get: withAccess('own-cv', {

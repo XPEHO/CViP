@@ -95,6 +95,20 @@ describe('cv.api', () => {
     expect(requestBlob).toHaveBeenCalledWith('/versions/v1/pdf')
   })
 
+  it('demande le rendu d’une version avec ses modifications non enregistrées', async () => {
+    const draft = { content: { first_name: 'Camille' }, layout: { order: [] } } as unknown as Pick<
+      api.CvVersion,
+      'content' | 'layout'
+    >
+
+    await api.previewVersionDraft('v1', draft)
+
+    expect(requestText).toHaveBeenCalledWith('/versions/v1/preview', {
+      method: 'POST',
+      body: JSON.stringify(draft),
+    })
+  })
+
   it('demande le rendu d’un contenu de CV maître non enregistré', async () => {
     const content = { first_name: 'Camille' } as api.CvContent
 

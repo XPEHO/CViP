@@ -5,6 +5,7 @@ import {
   getReadCvDate,
   getResyncOptions,
   getShareRequest,
+  getVersionDraft,
   getVersionName,
   getVersionUpdate,
   parseCvContent,
@@ -41,6 +42,7 @@ export interface CvController {
   handleResyncVersion: RequestHandler
   handleDiffVersion: RequestHandler
   handlePreviewVersion: RequestHandler
+  handlePreviewVersionDraft: RequestHandler
   handleVersionPdf: RequestHandler
   handleCreateShare: RequestHandler
   handleListShares: RequestHandler
@@ -137,6 +139,11 @@ export const createCvController = (service: CvService): CvController => ({
 
   handlePreviewVersion: async (req, res) => {
     sendCvHtml(res, await service.renderVersion(currentUser(req), getId(req)))
+  },
+
+  handlePreviewVersionDraft: async (req, res) => {
+    const draft = getVersionDraft(req)
+    sendCvHtml(res, await service.renderVersionDraft(currentUser(req), getId(req), draft))
   },
 
   handleVersionPdf: async (req, res) => {

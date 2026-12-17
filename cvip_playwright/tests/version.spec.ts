@@ -34,6 +34,7 @@ const SHARES = [
 const ROUTES = {
   'GET /versions/v1': { json: version({ status: 'ready' }) },
   'GET /versions/v1/preview': { html: PREVIEW_HTML },
+  'POST /versions/v1/preview': { html: PREVIEW_HTML },
   'GET /versions/v1/shares': { json: SHARES },
 }
 
@@ -70,11 +71,8 @@ test.describe('éditeur de version', () => {
     const preview = page.locator('iframe[title="Aperçu de la version"]')
     await expect(preview).toBeVisible()
 
-    // The last control of the editor comes right before the preview in the tab order.
-    await page
-      .getByRole('button', { name: /^Descendre / })
-      .last()
-      .focus()
+    // The refresh button sits right before the preview in the tab order.
+    await page.getByRole('button', { name: 'Actualiser l’aperçu' }).focus()
     await page.keyboard.press('Tab')
 
     await expect(preview).toBeFocused()
@@ -368,6 +366,53 @@ test.describe('éditeur de version', () => {
     // Left open, so that the accessibility check of the fixture covers the dialog too.
     await page.getByRole('button', { name: 'Prévisualiser en HTML' }).click()
     await expect(page.getByRole('button', { name: 'Fermer l’aperçu' })).toBeVisible()
+  })
+
+  test('l’aperçu montre les modifications non enregistrées et le dit', async ({ page }) => {
+    const calls = await openAs(
+      page,
+      user('commercial'),
+      {
+        ...ROUTES,
+        'POST /versions/v1/preview': { html: '<html><body><p>Brouillon rendu</p></body></html>' },
+      },
+      '/versions/v1',
+    )
+    await expect(page.getByText('Aperçu non enregistré')).toHaveCount(0)
+
+    await page.getByLabel('Titre affiché').fill('Titre en cours de saisie')
+    await page.getByRole('button', { name: 'Actualiser l’aperçu' }).click()
+
+    const note = page.getByText('Aperçu non enregistré')
+    await expect(note).toBeVisible()
+    await expect(note).toContainText('Enregistrer')
+    const sent = calls.find((call) => call.method === 'POST')?.body as {
+      content: { job_title: string }
+    }
+    expect(sent.content.job_title).toBe('Titre en cours de saisie')
+    expect(calls.some((call) => call.method === 'PATCH')).toBe(false)
+    await expectNoA11yViolations(page)
+  })
+
+  test('une erreur de l’aperçu s’affiche sans casser la page', async ({ page }) => {
+    await openAs(
+      page,
+      user('commercial'),
+      {
+        ...ROUTES,
+        'POST /versions/v1/preview': {
+          status: 400,
+          json: { code: 'VALIDATION_ERROR', message: 'Contenu invalide.' },
+        },
+      },
+      '/versions/v1',
+    )
+
+    await page.getByRole('button', { name: 'Actualiser l’aperçu' }).click()
+
+    await expect(page.getByRole('status')).toHaveText('Contenu invalide.')
+    await expect(page.locator('iframe[title="Aperçu de la version"]')).toBeVisible()
+    await expect(page.getByText('Aperçu non enregistré')).toHaveCount(0)
   })
 
   test('adapte le titre, la synthèse, les compétences en avant et l’ordre des expériences', async ({
