@@ -8,6 +8,12 @@ Toujours se référer au cahier des charges inclus dans le repo avant toute conc
 
 Il fait foi pour les règles métier, le périmètre fonctionnel et la terminologie. En cas d'ambiguïté ou de contradiction entre une demande et le cahier des charges, le signaler avant d'agir.
 
+## Maquettes
+
+Avant de créer ou modifier un écran, lire [doc/maquettes/README.md](doc/maquettes/README.md) et le code de cet écran dans `doc/maquettes/prototype/`. Le prototype fait foi pour l'apparence, les textes et le comportement ; le cahier des charges pour les règles métier. Son code est un modèle, pas une source à copier. À la fin, comparer l'écran livré au prototype, sur ordinateur et sur téléphone, et signaler les écarts.
+
+Pour démarrer la refonte d'un écran, le développeur lance `/refonte-ecran <écran>`.
+
 ## Projet
 
 CViP : gestion des CV des consultants d'une ESN (CV maître, versions commerciales, partage par lien sécurisé) et des clients, projets et missions. Dépôt **public** ; les CV sont des données personnelles (RGPD).
