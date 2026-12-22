@@ -2,10 +2,28 @@
 
 Maquettes des écrans de l'application. Base : artefact claude.ai « CVthèque XPEHO – maquettes » (version du 2026-10-26), révisée le 2026-11-18 pour couvrir les écarts avec le cahier des charges.
 
+- `prototype/` : prototype cliquable de la refonte, **référence actuelle pour l'interface** (voir ci-dessous).
 - `captures/` : rendu PNG de chaque écran (1440 px de large, page entière).
 - `sources/` : fichiers HTML (styles inline) et `canvas.json` (disposition du canevas). Ils s'ouvrent directement dans un navigateur ; la référence à `support.js` (runtime de l'outil de design, non fourni) peut être ignorée.
 
 Le [cahier des charges](../Cahier%20des%20charges%20–%20Application%20de%20gestion%20de%20CV%20(ESN).md) reste la référence fonctionnelle : en cas d'écart, il fait foi.
+
+## Prototype de la refonte, 2026-12-22 (CVIP-141)
+
+Validé le 2026-12-22, il **remplace les captures et les sources** : en cas de différence entre elles et lui, suivre le prototype pour l'apparence, les textes et le comportement. Pour les règles métier, le cahier des charges fait foi.
+
+Pour l'ouvrir : `prototype/index.html` dans un navigateur, avec un accès à Internet (polices et icônes). Le menu « Vous êtes » change de rôle, « Plan des écrans » ouvre directement un écran ou une fenêtre, « Voir sur téléphone » montre la version mobile, « Recommencer » remet les données de départ. Toutes les données sont fictives.
+
+| Fichier | Contenu |
+| --- | --- |
+| `cv.js`, `cv.css` | Feuille du CV, éditeur de version, « Mon CV », Parcours, Compétences, Formations et langues, Profil |
+| `screens.js` | Consultants, appels d'offres, missions, clients et projets, partages, comptes, référentiels, réglages, pages du client externe |
+| `nav.js` | Barre latérale, recherche, accueil de chaque rôle et ses tâches « À traiter » |
+| `modals.js` | Fenêtres et confirmations, avec leurs textes |
+| `data.js` | Données fictives |
+| `core.js`, `style.css` | État, glisser-déposer, champs, styles communs |
+
+Ce code est un modèle à regarder, pas à reprendre : l'application est en Vue 3, TypeScript et SCSS. Certains écrans dessinés ne sont pas dans le MVP (appels d'offres, journal, comparaison…) : le périmètre est celui des tickets Jira.
 
 ## Révision du 2026-12-22 (CVIP-122)
 
