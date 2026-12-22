@@ -1,14 +1,13 @@
 <script setup lang="ts">
-/** Application mark: the icon of the application followed by the name of the application and of the company. */
+/** Application mark: the logo of the application followed by the name of the application and of the company. */
 
 // A bound URL: the compiler would turn a literal `src` into a module import, and this file is served as is from `public/`.
-const logoUrl = '/cvip-icon.svg'
+const logoUrl = '/cvip-logo.svg'
 </script>
 
 <template>
   <span class="brand">
-    <!-- Decorative: the name next to the icon already says it. -->
-    <img class="brand__logo" :src="logoUrl" alt="" width="40" height="40" />
+    <img class="brand__logo" :src="logoUrl" alt="CViP" width="68" height="40" />
     <span class="brand__name">
       <!-- The space keeps the two words apart when the name is read out or copied. -->
       <b>CVthèque</b> <span>XPEHO</span>
@@ -20,13 +19,13 @@ const logoUrl = '/cvip-icon.svg'
 .brand {
   display: inline-flex;
   align-items: center;
-  gap: 0.625rem;
+  gap: 0.875rem;
   color: var(--color-text);
 
   &__logo {
     flex: none;
-    width: 2.5rem;
-    height: 2.5rem;
+    width: 4.25rem;
+    height: auto;
   }
 
   &__name {

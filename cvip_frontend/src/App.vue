@@ -24,7 +24,7 @@ const folded = useStoredFlag('cvip.sidebar-folded')
 const foldLabel = computed(() => (folded.value ? 'Déplier le menu' : 'Replier le menu'))
 
 // A bound URL: the compiler would turn a literal `src` into a module import, and this file is served as is from `public/`.
-const logoUrl = '/cvip-icon.svg'
+const logoUrl = '/cvip-logo-dark.svg'
 
 /** Navigation of the signed-in user, read from the access rules of the routes; empty until their password is their own. */
 const navigation = computed(() => {
@@ -86,8 +86,7 @@ const accountActions = computed<MenuAction[]>(() => [
     <!-- Two frames, one displayed at a time: the side bar on a computer, the top and bottom bars on a phone. -->
     <header v-if="session.user" class="sidebar">
       <RouterLink :to="{ name: RouteName.Home }" class="brand" aria-label="CViP, accueil">
-        <img :src="logoUrl" alt="" width="32" height="32" />
-        <span class="sidebar__text">CViP</span>
+        <img :src="logoUrl" alt="" width="52" height="31" />
       </RouterLink>
       <nav v-if="entries.length" class="sidebar__nav" aria-label="Navigation principale">
         <template v-for="(group, i) in navigation" :key="i">
@@ -125,8 +124,7 @@ const accountActions = computed<MenuAction[]>(() => [
     </header>
     <header v-if="session.user" class="topbar">
       <RouterLink :to="{ name: RouteName.Home }" class="brand" aria-label="CViP, accueil">
-        <img :src="logoUrl" alt="" width="32" height="32" />
-        <span>CViP</span>
+        <img :src="logoUrl" alt="" width="52" height="31" />
       </RouterLink>
       <ActionMenu label="Mon compte" :actions="accountActions" button-class="topbar__user">
         <PersonAvatar :name="userName" size="small" />
@@ -219,22 +217,14 @@ $phone: 56.25rem;
 
 .brand {
   display: inline-flex;
-  align-items: center;
-  gap: 0.625rem;
-  padding: 0.375rem 0.375rem 0.75rem;
-  color: var(--color-on-nav-strong);
-  font-size: 1.0625rem;
-  font-weight: 800;
-  text-decoration: none;
-
-  &:hover {
-    color: var(--color-on-nav-strong);
-  }
+  align-self: flex-start;
+  // The logo starts on the same line as the icons of the menu.
+  padding: 0.5rem 0.6875rem 0.75rem;
 
   img {
     flex: none;
-    border-radius: 0.4375rem;
-    box-shadow: 0 0 0 1px var(--color-nav-line);
+    width: 3.25rem;
+    height: auto;
   }
 }
 
@@ -390,7 +380,12 @@ $phone: 56.25rem;
   }
 
   .brand {
+    align-self: center;
     padding-inline: 0;
+
+    img {
+      width: 2.75rem;
+    }
   }
 
   .sidebar__nav a {
@@ -423,7 +418,8 @@ $phone: 56.25rem;
   }
 
   .brand {
-    padding: 0.5rem 0;
+    align-self: center;
+    padding: 0.375rem 0;
   }
 
   :deep(.topbar__user) {

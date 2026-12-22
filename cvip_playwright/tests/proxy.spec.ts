@@ -120,7 +120,7 @@ test.describe('en-têtes de sécurité', () => {
     const assets = [...html.matchAll(/"(\/assets\/[^"]+)"/g)].map((match) => match[1] ?? '')
     expect(assets.length).toBeGreaterThan(0)
 
-    for (const path of [...assets, '/favicon.ico', '/cvip-icon.svg']) {
+    for (const path of [...assets, '/favicon.ico', '/cvip-icon.svg', '/cvip-logo.svg']) {
       const response = await request.get(path)
 
       expect(response.status(), path).toBe(200)

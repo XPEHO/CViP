@@ -114,6 +114,9 @@ describe('App', () => {
 
     const header = wrapper.get('header')
     expect(header.get('a').attributes('aria-label')).toBe('CViP, accueil')
+    expect(header.get('a img').attributes('src')).toBe('/cvip-logo-dark.svg')
+    // The mark stands for the name: no text repeats it.
+    expect(header.get('a').text()).toBe('')
     const nav = header.get('nav').text()
     expect(nav).toContain('Mon CV')
     expect(nav).toContain('Mes compétences')
