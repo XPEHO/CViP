@@ -16,6 +16,7 @@ vi.mock('@/api/core/http-client', () => ({
 const USER: SessionUser = {
   id: 'u1',
   email: 'camille@example.org',
+  name: null,
   roles: ['consultant'],
   consultant_id: 'c1',
   must_change_password: false,

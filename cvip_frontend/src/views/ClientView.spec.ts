@@ -63,6 +63,7 @@ async function mountPage(
   useSessionStore().user = {
     id: 'u1',
     email: 'sophie@example.org',
+    name: null,
     roles: ['commercial'],
     consultant_id: null,
     must_change_password: false,
@@ -255,7 +256,7 @@ describe('ClientView', () => {
     const wrapper = await mountPage()
     await wrapper.get('button[aria-label="Supprimer Sam Fictif"]').trigger('click')
     expect(clientsApi.removeClientContact).not.toHaveBeenCalled()
-    await wrapper.get('dialog .btn--danger').trigger('click')
+    await wrapper.get('dialog .btn--destructive').trigger('click')
     await flushPromises()
 
     expect(clientsApi.removeClientContact).toHaveBeenCalledWith('c1', 'p2')
@@ -334,7 +335,7 @@ describe('ClientView', () => {
     )
     const wrapper = await mountPage()
     await wrapper.get('button[aria-label="Supprimer Sam Fictif"]').trigger('click')
-    await wrapper.get('dialog .btn--danger').trigger('click')
+    await wrapper.get('dialog .btn--destructive').trigger('click')
     await flushPromises()
 
     expect(wrapper.get('output').text()).toBe('Client introuvable.')

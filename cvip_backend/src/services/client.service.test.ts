@@ -22,6 +22,7 @@ import { createClientService } from './client.service.ts'
 const userWith = (roles: UserRole[], id = `user-${roles.join('-')}`): AuthUser => ({
   id,
   email: 'user@example.com',
+  name: null,
   roles,
   consultantId: null,
   mustChangePassword: false,

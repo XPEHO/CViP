@@ -73,7 +73,7 @@ describe('CertificationsReferentialView', () => {
     await wrapper.get('button[aria-label="Fusionner PSM I"]').trigger('click')
     await wrapper.get('#merge-target').setValue('c1')
     await wrapper.get('.merge form').trigger('submit')
-    await wrapper.get('dialog .btn--danger').trigger('click')
+    await wrapper.get('dialog .btn--destructive').trigger('click')
     await flushPromises()
 
     expect(api.merge).toHaveBeenCalledWith('c3', 'c1')

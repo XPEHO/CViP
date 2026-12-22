@@ -1,9 +1,9 @@
 /** Guard of a form with unsaved changes: asks before leaving the page, and before closing the tab. */
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
 import { useSessionStore } from '@/stores/session'
 
-/** Guard of a page whose changes are lost when leaving it: `asking` opens the confirmation dialog, `stay` or `leave` answers it. */
+/** Guard of a page whose changes are lost when leaving it: `asking` opens the confirmation dialog, `stay`, `leave` or `saveAndLeave` answers it. */
 export function useUnsavedChanges(isDirty: () => boolean) {
   const session = useSessionStore()
   const asking = ref(false)
@@ -30,5 +30,21 @@ export function useUnsavedChanges(isDirty: () => boolean) {
   onMounted(() => window.addEventListener('beforeunload', onBeforeUnload))
   onBeforeUnmount(() => window.removeEventListener('beforeunload', onBeforeUnload))
 
-  return { asking, stay: () => settle(false), leave: () => settle(true) }
+  /** Saves, then leaves; stays when the save is refused or when a field of the form is to be corrected. */
+  async function saveAndLeave(
+    save: () => Promise<boolean>,
+    form: HTMLFormElement | null,
+  ): Promise<void> {
+    if (form && !form.checkValidity()) {
+      settle(false)
+      // Behind an open dialog, the page could not show nor focus the field.
+      await nextTick()
+      form.reportValidity()
+      return
+    }
+    // The dialog stays open meanwhile: what would be typed during the save would be lost.
+    settle(await save())
+  }
+
+  return { asking, stay: () => settle(false), leave: () => settle(true), saveAndLeave }
 }

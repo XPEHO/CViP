@@ -1,14 +1,18 @@
-import { describe, expect, it } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { beforeEach, describe, expect, it } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
-import type { Capability } from './api/auth/auth.api'
+import type { Capability, SessionUser } from './api/auth/auth.api'
 import App from './App.vue'
 import { RouteName } from './router/route-name'
 import { useSessionStore } from './stores/session'
 
 /** Mounts the application on a minimal router, with the session store of the given state and rights. */
-async function mountApp(signIn: boolean, capabilities: Capability[] = []) {
+async function mountApp(
+  signIn: boolean,
+  capabilities: Capability[] = [],
+  overrides: Partial<SessionUser> = {},
+) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -83,14 +87,18 @@ async function mountApp(signIn: boolean, capabilities: Capability[] = []) {
     useSessionStore().user = {
       id: '1',
       email: 'camille@example.org',
+      name: null,
       roles: ['consultant'],
       consultant_id: 'c1',
       must_change_password: false,
       capabilities,
+      ...overrides,
     }
   }
   return mount(App, { global: { plugins: [router, pinia] } })
 }
+
+beforeEach(() => localStorage.clear())
 
 describe('App', () => {
   it('affiche le lien d’évitement et la vue courante dans le repère main, sans barre latérale hors session', async () => {
@@ -105,13 +113,12 @@ describe('App', () => {
     const wrapper = await mountApp(true)
 
     const header = wrapper.get('header')
-    expect(header.text()).toContain('CVthèque XPEHO')
+    expect(header.get('a').attributes('aria-label')).toBe('CViP, accueil')
     const nav = header.get('nav').text()
     expect(nav).toContain('Mon CV')
     expect(nav).toContain('Mes compétences')
     expect(nav).toContain('Formations & certifications')
     expect(nav).toContain('Mes missions')
-    expect(nav).toContain('Mot de passe')
     // The navigation follows the rights: a consultant sees neither the list nor the accounts.
     expect(nav).not.toContain('Consultants')
     expect(nav).not.toContain('Comptes')
@@ -121,6 +128,61 @@ describe('App', () => {
     expect(header.text()).toContain('camille@example.org')
     expect(header.text()).toContain('Consultant')
     expect(wrapper.get('main#contenu').text()).toBe('vue')
+  })
+
+  it('préfère le nom de l’utilisateur à son adresse', async () => {
+    const wrapper = await mountApp(true, [], { name: 'Camille Exemple' })
+    expect(wrapper.get('header').text()).toContain('Camille Exemple')
+    expect(wrapper.get('header').text()).not.toContain('camille@example.org')
+  })
+
+  it('le menu du compte change le mot de passe et déconnecte', async () => {
+    const wrapper = await mountApp(true)
+    await wrapper.get('header button[aria-haspopup=menu]').trigger('click')
+    expect(wrapper.findAll('[role=menuitem]').map((item) => item.text())).toEqual([
+      'Changer le mot de passe',
+      'Se déconnecter',
+    ])
+
+    await wrapper.findAll('[role=menuitem]')[0]!.trigger('click')
+    await flushPromises()
+    expect(wrapper.get('main').text()).toBe('mdp')
+  })
+
+  it('avec un mot de passe provisoire, seule la déconnexion est proposée', async () => {
+    const wrapper = await mountApp(true, [], { must_change_password: true })
+    expect(wrapper.find('nav').exists()).toBe(false)
+    await wrapper.get('header button[aria-haspopup=menu]').trigger('click')
+    expect(wrapper.findAll('[role=menuitem]').map((item) => item.text())).toEqual([
+      'Se déconnecter',
+    ])
+  })
+
+  it('le menu se replie, garde ses noms et s’en souvient', async () => {
+    const wrapper = await mountApp(true)
+    await wrapper.get('button[aria-label="Replier le menu"]').trigger('click')
+
+    expect(wrapper.get('.shell').classes()).toContain('shell--folded')
+    expect(wrapper.get('nav a[href="/mon-cv"]').text()).toBe('Mon CV')
+    const again = await mountApp(true)
+    expect(again.find('button[aria-label="Déplier le menu"]').exists()).toBe(true)
+  })
+
+  it('la barre du téléphone passe par « Tout » quand la place manque', async () => {
+    const consultant = await mountApp(true)
+    expect(consultant.findAll('.bottombar__entry').map((entry) => entry.text())).toEqual([
+      'Mon CV',
+      'Compétences',
+      'Formations',
+      'Missions',
+    ])
+
+    const both = await mountApp(true, ['readAllCvs', 'manageClients'])
+    const bar = both.findAll('.bottombar__entry')
+    expect(bar).toHaveLength(5)
+    expect(bar[4]!.classes()).not.toContain('bottombar__entry--current')
+    await bar[4]!.trigger('click')
+    expect(both.findAll('[role=menuitem]').map((item) => item.text())).toContain('Clients')
   })
 
   it('montre l’entrée Référentiels à qui peut modifier les référentiels', async () => {

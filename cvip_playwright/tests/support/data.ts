@@ -14,6 +14,7 @@ export type TestCapability = Capability
 export interface TestUser {
   id: string
   email: string
+  name: string | null
   roles: TestRole[]
   consultant_id: string | null
   must_change_password: boolean
@@ -26,6 +27,7 @@ export function user(role: TestRole, overrides: Partial<TestUser> = {}): TestUse
   return {
     id: `u-${role}`,
     email: `${role}@example.org`,
+    name: 'Dominique Fictif',
     roles,
     consultant_id: roles.includes('consultant') ? 'c1' : null,
     must_change_password: false,

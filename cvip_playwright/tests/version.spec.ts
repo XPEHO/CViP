@@ -58,7 +58,7 @@ test.describe('éditeur de version', () => {
     await page.setViewportSize({ width: 320, height: 800 })
     await openAs(page, user('commercial'), ROUTES, '/versions/v1')
 
-    await expect(page.getByRole('button', { name: 'Descendre Compétences' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Déplacer Compétences' })).toBeVisible()
     const [viewport, content] = await page.evaluate<number[]>(
       '[innerWidth, document.documentElement.scrollWidth]',
     )
@@ -340,16 +340,68 @@ test.describe('éditeur de version', () => {
     expect(sent.content.ai_expertise).toBe('Génération de tests assistée par IA.')
   })
 
-  test('déplace une rubrique vers le haut, le profil restant en tête', async ({ page }) => {
+  test('déplace une rubrique par le menu de sa poignée, le profil restant en tête', async ({
+    page,
+  }) => {
     await openAs(page, user('commercial'), ROUTES, '/versions/v1')
-    const sections = page.getByRole('list').filter({ hasText: 'Profil' }).getByRole('listitem')
-    await expect(sections.nth(1)).toContainText('Compétences')
-    await expect(page.getByRole('button', { name: 'Monter Profil' })).toHaveCount(0)
+    const sections = page
+      .getByRole('list')
+      .filter({ has: page.getByRole('button', { name: 'Déplacer Expertise IA' }) })
+      .getByRole('listitem')
+    await expect(sections.first()).toContainText('Compétences')
+    await expect(page.getByRole('button', { name: 'Déplacer Profil' })).toHaveCount(0)
 
-    await page.getByRole('button', { name: 'Monter Expertise IA' }).click()
+    const grip = page.getByRole('button', { name: 'Déplacer Expertise IA' })
+    await grip.click()
+    await expectNoA11yViolations(page)
+    await page.getByRole('menuitem', { name: 'Mettre en premier' }).click()
 
-    await expect(sections.first()).toContainText('Profil')
-    await expect(sections.nth(1)).toContainText('Expertise IA')
+    await expect(sections.first()).toContainText('Expertise IA')
+    await expect(page.getByText('Déplacé en position 1 sur')).toBeAttached()
+    await expect(grip).toBeFocused()
+  })
+
+  test('déplace une rubrique en la glissant, sans ouvrir le menu', async ({ page }) => {
+    await openAs(page, user('commercial'), ROUTES, '/versions/v1')
+    const grip = page.getByRole('button', { name: 'Déplacer Expertise IA' })
+    const sections = page.getByRole('list').filter({ has: grip }).getByRole('listitem')
+    await sections.first().scrollIntoViewIfNeeded()
+    await grip.scrollIntoViewIfNeeded()
+    const from = (await grip.boundingBox())!
+    const target = (await sections.first().boundingBox())!
+
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(target.x + 40, target.y + target.height, { steps: 5 })
+    await page.mouse.move(target.x + 40, target.y + 4, { steps: 5 })
+    await expect(page.locator('.sort-ghost')).toBeVisible()
+    await page.mouse.up()
+
+    await expect(sections.first()).toContainText('Expertise IA')
+    await expect(page.locator('.sort-ghost')).toHaveCount(0)
+    await expect(page.getByRole('menu')).toHaveCount(0)
+  })
+
+  test('les rubriques d’une version envoyée ne se glissent plus', async ({ page }) => {
+    await openAs(
+      page,
+      user('commercial'),
+      { ...ROUTES, 'GET /versions/v1': { json: version({ status: 'sent' }) } },
+      '/versions/v1',
+    )
+    const grip = page.getByRole('button', { name: 'Déplacer Expertise IA' })
+    const sections = page.getByRole('list').filter({ has: grip }).getByRole('listitem')
+    await expect(grip).toBeDisabled()
+    await grip.scrollIntoViewIfNeeded()
+    const from = (await grip.boundingBox())!
+
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(from.x + 40, from.y - 60, { steps: 5 })
+    await expect(page.locator('.sort-ghost')).toHaveCount(0)
+    await page.mouse.up()
+
+    await expect(sections.first()).toContainText('Compétences')
   })
 
   test('prévisualise la version en grand et la referme avec Échap', async ({ page }) => {

@@ -187,7 +187,7 @@ test.describe('Mon CV', () => {
     await link.click()
     const dialog = page.getByRole('dialog', { name: 'Quitter sans enregistrer ?' })
     await expect(dialog).toBeVisible()
-    await expect(dialog.getByRole('button', { name: 'Rester sur la page' })).toBeFocused()
+    await expect(dialog.getByRole('button', { name: 'Rester ici' })).toBeFocused()
     await expectNoA11yViolations(page)
     await page.keyboard.press('Escape')
     await expect(dialog).toBeHidden()
@@ -195,8 +195,39 @@ test.describe('Mon CV', () => {
     await expect(title).toHaveValue('Responsable produit')
 
     await link.click()
-    await dialog.getByRole('button', { name: 'Quitter sans enregistrer' }).click()
+    await dialog.getByRole('button', { name: 'Ne pas enregistrer' }).click()
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Formations & certifications')
+  })
+
+  test('« Enregistrer et quitter » montre le champ à corriger au lieu de quitter', async ({
+    page,
+  }) => {
+    await openAs(page, user('consultant'), ROUTES, '/mon-cv')
+    const years = page.getByLabel("Années d'expérience")
+    await years.fill('-5')
+    await page.getByRole('link', { name: 'Gérer les formations et certifications' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Quitter sans enregistrer ?' })
+
+    await dialog.getByRole('button', { name: 'Enregistrer et quitter' }).click()
+
+    await expect(dialog).toBeHidden()
+    await expect(years).toBeFocused()
+    await expect(page).toHaveURL(/\/mon-cv$/)
+  })
+
+  test('redemande avant de quitter, même après un Échap répété', async ({ page }) => {
+    await openAs(page, user('consultant'), ROUTES, '/mon-cv')
+    await page.getByLabel('Intitulé de poste').fill('Responsable produit')
+    const dialog = page.getByRole('dialog', { name: 'Quitter sans enregistrer ?' })
+    const link = page.getByRole('link', { name: 'Gérer les formations et certifications' })
+
+    for (let round = 0; round < 3; round += 1) {
+      // A click made by a script: for the browser, the user has not acted since the last Escape.
+      await link.dispatchEvent('click')
+      await expect(dialog).toBeVisible()
+      await page.keyboard.press('Escape')
+      await expect(dialog).toBeHidden()
+    }
   })
 
   test('quitte le CV sans question quand rien n’a changé', async ({ page }) => {

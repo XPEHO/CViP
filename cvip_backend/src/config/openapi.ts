@@ -476,6 +476,7 @@ const schemas: Json = {
     properties: {
       id: uuid,
       email: { type: 'string' },
+      name: nullable({ type: 'string' }),
       roles: array(ref('Role')),
       consultant_id: nullable(uuid),
       must_change_password: { type: 'boolean' },

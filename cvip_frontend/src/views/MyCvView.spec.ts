@@ -46,6 +46,7 @@ async function mountPage() {
   useSessionStore().user = {
     id: 'u1',
     email: 'camille@example.org',
+    name: null,
     roles: ['consultant'],
     consultant_id: 'c1',
     must_change_password: false,
@@ -437,17 +438,17 @@ describe('MyCvView', () => {
 
     const navigation = leave()
     await flushPromises()
-    const dialog = wrapper.get('dialog.confirm')
+    const dialog = wrapper.get('dialog[aria-labelledby]')
     expect(dialog.attributes('open')).toBeDefined()
     expect(dialog.text()).toContain('Quitter sans enregistrer ?')
     await dialog
       .findAll('button')
-      .find((b) => b.text() === 'Rester sur la page')!
+      .find((b) => b.text() === 'Rester ici')!
       .trigger('click')
     await navigation
 
     expect(router.currentRoute.value.name).toBe(RouteName.MyCv)
-    expect(wrapper.get('dialog.confirm').attributes('open')).toBeUndefined()
+    expect(wrapper.get('dialog[aria-labelledby]').attributes('open')).toBeUndefined()
     expect((wrapper.get('#job-title').element as HTMLInputElement).value).toBe('Architecte')
   })
 
@@ -459,14 +460,68 @@ describe('MyCvView', () => {
     const navigation = leave()
     await flushPromises()
     await wrapper
-      .get('dialog.confirm')
+      .get('dialog[aria-labelledby]')
       .findAll('button')
-      .find((b) => b.text() === 'Quitter sans enregistrer')!
+      .find((b) => b.text() === 'Ne pas enregistrer')!
       .trigger('click')
     await navigation
 
     expect(router.currentRoute.value.name).toBe(RouteName.MyTraining)
     expect(cvApi.saveMasterCv).not.toHaveBeenCalled()
+  })
+
+  it('enregistre puis quitte, ou reste si l’enregistrement est refusé', async () => {
+    const wrapper = await mountPage()
+    await flushPromises()
+    await wrapper.get('#job-title').setValue('Architecte')
+    /** Leaves the page, choosing to save first. */
+    const saveAndLeave = async () => {
+      const navigation = leave()
+      await flushPromises()
+      await wrapper
+        .get('dialog[aria-labelledby]')
+        .findAll('button')
+        .find((b) => b.text() === 'Enregistrer et quitter')!
+        .trigger('click')
+      await navigation
+    }
+
+    vi.mocked(cvApi.saveMasterCv).mockRejectedValueOnce(
+      new ApiError('VALIDATION_ERROR', 400, 'CV invalide.'),
+    )
+    await saveAndLeave()
+    expect(router.currentRoute.value.name).toBe(RouteName.MyCv)
+    expect(wrapper.get('output').text()).toBe('CV invalide.')
+
+    vi.mocked(cvApi.saveMasterCv).mockImplementationOnce(async (_id, content) => ({
+      content: JSON.parse(JSON.stringify(content)) as CvContent,
+      updated_at: '2027-01-06T10:00:00Z',
+      confirmed_at: null,
+    }))
+    await saveAndLeave()
+    expect(router.currentRoute.value.name).toBe(RouteName.MyTraining)
+  })
+
+  it('garde la question ouverte pendant l’enregistrement', async () => {
+    const wrapper = await mountPage()
+    await flushPromises()
+    await wrapper.get('#job-title').setValue('Architecte')
+    let refuse: (error: Error) => void = () => {}
+    vi.mocked(cvApi.saveMasterCv).mockImplementationOnce(
+      () => new Promise((_resolve, reject) => (refuse = reject)),
+    )
+    const navigation = leave()
+    await flushPromises()
+    const dialog = wrapper.get('dialog[aria-labelledby]')
+    const button = dialog.findAll('button').find((b) => b.text() === 'Enregistrer et quitter')!
+    await button.trigger('click')
+    expect(dialog.attributes('open')).toBeDefined()
+    expect(button.attributes('disabled')).toBeDefined()
+
+    refuse(new ApiError('VALIDATION_ERROR', 400, 'CV invalide.'))
+    await navigation
+    await flushPromises()
+    expect(dialog.attributes('open')).toBeUndefined()
   })
 
   it('ne demande rien sans modification, ni une fois le CV enregistré', async () => {

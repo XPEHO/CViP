@@ -50,7 +50,7 @@ const router = createRouter({
       path: '/mes-missions/:id',
       name: RouteName.MyMission,
       component: () => import('../views/MyMissionView.vue'),
-      meta: { access: 'ownCv' },
+      meta: { access: 'ownCv', section: RouteName.MyMissions },
       props: true,
     },
     {
@@ -63,14 +63,14 @@ const router = createRouter({
       path: '/consultants/:id',
       name: RouteName.ConsultantVersions,
       component: () => import('../views/ConsultantVersionsView.vue'),
-      meta: { access: 'readAllCvs' },
+      meta: { access: 'readAllCvs', section: RouteName.Consultants },
       props: true,
     },
     {
       path: '/versions/:id',
       name: RouteName.Version,
       component: () => import('../views/VersionView.vue'),
-      meta: { access: 'readAllCvs' },
+      meta: { access: 'readAllCvs', section: RouteName.Consultants },
       props: true,
     },
     {
@@ -83,7 +83,7 @@ const router = createRouter({
       path: '/clients/:id',
       name: RouteName.Client,
       component: () => import('../views/ClientView.vue'),
-      meta: { access: 'manageClients' },
+      meta: { access: 'manageClients', section: RouteName.Clients },
       props: true,
     },
     {
@@ -96,7 +96,7 @@ const router = createRouter({
       path: '/projets/:id',
       name: RouteName.Project,
       component: () => import('../views/ProjectView.vue'),
-      meta: { access: 'manageProjects' },
+      meta: { access: 'manageProjects', section: RouteName.Projects },
       props: true,
     },
     {
@@ -109,9 +109,9 @@ const router = createRouter({
       path: '/referentiels',
       name: RouteName.Referentials,
       component: () => import('../views/ReferentialsView.vue'),
-      meta: { access: 'writeReferentials' },
+      meta: { access: 'writeReferentials', section: RouteName.Referentials },
       redirect: { name: RouteName.SkillsReferential },
-      // The children inherit the access rule of the page.
+      // The children inherit the access rule and the section of the page.
       children: [
         {
           path: 'competences',

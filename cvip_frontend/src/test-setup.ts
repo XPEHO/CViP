@@ -1,4 +1,5 @@
 /** Vitest setup: what jsdom lacks and the components rely on. */
+import { config } from '@vue/test-utils'
 
 // jsdom has no modal dialogs: opening and closing toggle the `open` attribute, as a browser does.
 HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
@@ -7,3 +8,11 @@ HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogEleme
 HTMLDialogElement.prototype.close = function close(this: HTMLDialogElement) {
   this.removeAttribute('open')
 }
+
+// Nor popovers: jsdom hides them (hence never focusable) and has no way to show them.
+HTMLElement.prototype.showPopover = function showPopover(this: HTMLElement) {
+  this.removeAttribute('popover')
+}
+
+// The sortable lists must be real lists in the tests: by default, this one is replaced by a stub.
+config.global.stubs = { ...config.global.stubs, TransitionGroup: false }

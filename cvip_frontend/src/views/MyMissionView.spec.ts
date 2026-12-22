@@ -48,6 +48,7 @@ async function mountPage() {
   useSessionStore().user = {
     id: 'u1',
     email: 'camille@example.org',
+    name: null,
     roles: ['consultant'],
     consultant_id: 'k1',
     must_change_password: false,
@@ -123,7 +124,7 @@ describe('MyMissionView', () => {
     const leaving = router.push('/mes-missions')
     await flushPromises()
     expect(wrapper.find('dialog[open]').exists()).toBe(true)
-    await wrapper.get('dialog[open] .btn--danger').trigger('click')
+    await wrapper.get('dialog[open] .btn--destructive').trigger('click')
     await leaving
     expect(router.currentRoute.value.path).toBe('/mes-missions')
   })

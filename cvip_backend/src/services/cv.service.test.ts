@@ -41,6 +41,7 @@ const content = (skills: string[] = [], sectors: string[] = []) =>
 const userWith = (roles: UserRole[], consultantId: string | null = null): AuthUser => ({
   id: `user-${roles.join('-')}`,
   email: 'user@example.com',
+  name: null,
   roles,
   consultantId,
   mustChangePassword: false,

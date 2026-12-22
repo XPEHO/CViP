@@ -99,6 +99,7 @@ async function mountPage(canWrite = true) {
   useSessionStore().user = {
     id: 'u1',
     email: 'sam@example.org',
+    name: null,
     roles: ['commercial'],
     consultant_id: null,
     must_change_password: false,
@@ -165,7 +166,7 @@ describe('VersionView', () => {
     expect(wrapper.get('.alert').text()).toContain('Reporter dans cette version')
 
     await wrapper.get('#resync-open').trigger('click')
-    const dialog = wrapper.get('dialog.confirm')
+    const dialog = wrapper.get('dialog[aria-labelledby]')
     expect(dialog.attributes('open')).toBeDefined()
     expect(dialog.text()).toContain('garde vos choix')
     await wrapper.get('#resync-texts').setValue(true)
@@ -257,7 +258,7 @@ describe('VersionView', () => {
     const { wrapper } = await mountPage()
 
     await wrapper.get('#resync-open').trigger('click')
-    const dialog = wrapper.get('dialog.confirm')
+    const dialog = wrapper.get('dialog[aria-labelledby]')
     await dialog
       .findAll('button')
       .find((b) => b.text() === 'Annuler')!
@@ -529,7 +530,9 @@ describe('VersionView', () => {
     await wrapper.get('#exp-0').setValue(false)
     await wrapper.get('#skill-1').setValue(false)
     await wrapper.get('#section-skills').setValue(false)
-    await wrapper.get('button[aria-label="Monter Compétences"]').trigger('click')
+    await wrapper
+      .get('button[aria-label="Déplacer Compétences"]')
+      .trigger('keydown', { key: 'ArrowUp' })
     await wrapper.get('#version-form').trigger('submit')
     await flushPromises()
 
@@ -756,14 +759,16 @@ describe('VersionView', () => {
     }))
     const { wrapper } = await mountPage()
 
-    expect(wrapper.find('button[aria-label="Monter Profil"]').exists()).toBe(false)
-    expect(
-      wrapper.findAll('.sections > li').map((row) => row.find('.sections__name').text()),
-    ).toEqual(['Profil', 'Expériences', 'Formations, certifications & langues', 'Compétences'])
+    expect(wrapper.find('button[aria-label="Déplacer Profil"]').exists()).toBe(false)
+    expect(wrapper.findAll('[data-sort-item] .sections__name').map((row) => row.text())).toEqual([
+      'Expériences',
+      'Formations, certifications & langues',
+      'Compétences',
+    ])
     await wrapper.get('#section-languages').setValue(false)
     await wrapper
-      .get('button[aria-label="Monter Formations, certifications & langues"]')
-      .trigger('click')
+      .get('button[aria-label="Déplacer Formations, certifications & langues"]')
+      .trigger('keydown', { key: 'ArrowUp' })
     await wrapper.get('#version-form').trigger('submit')
     await flushPromises()
 
@@ -791,11 +796,11 @@ describe('VersionView', () => {
       }),
     )
     const { wrapper } = await mountPage()
-    expect(wrapper.get('.sections').text()).toContain('Masquée')
+    expect(wrapper.get('.check--boxed:has(#section-summary)').text()).toContain('Masquée')
 
     await wrapper.get('#section-summary').setValue(true)
 
-    expect(wrapper.get('.sections').text()).toContain('Affichée')
+    expect(wrapper.get('.check--boxed:has(#section-summary)').text()).toContain('Affichée')
   })
 
   it('est en lecture seule sans le droit d’écrire des versions', async () => {
