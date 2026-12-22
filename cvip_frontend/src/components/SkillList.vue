@@ -105,19 +105,23 @@ function moveCategory(position: number, delta: number): void {
           </template>
         </div>
         <ol class="skill-group__rows" :aria-labelledby="`skill-group-${g}`">
-          <SkillRow
+          <li
             v-for="{ skill, index, cited, first, last } in group.rows"
             :key="skill.name"
-            :skill="skill"
-            :index="index"
-            :labels="labels"
-            :cited="cited"
-            :first="first"
-            :last="last"
-            @move="move(index, $event)"
-            @edit="emit('edit', index)"
-            @remove="emit('remove', index)"
-          />
+            class="skill-group__item"
+          >
+            <SkillRow
+              :skill="skill"
+              :index="index"
+              :labels="labels"
+              :cited="cited"
+              :first="first"
+              :last="last"
+              @move="move(index, $event)"
+              @edit="emit('edit', index)"
+              @remove="emit('remove', index)"
+            />
+          </li>
         </ol>
       </div>
     </div>
@@ -152,7 +156,8 @@ function moveCategory(position: number, delta: number): void {
 }
 
 .skill-group,
-.skill-group__rows {
+.skill-group__rows,
+.skill-group__item {
   display: grid;
   grid-column: 1 / -1;
   grid-template-columns: subgrid;

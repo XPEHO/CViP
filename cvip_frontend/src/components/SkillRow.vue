@@ -31,7 +31,7 @@ const years = computed(() =>
 </script>
 
 <template>
-  <li class="skill-row">
+  <div class="skill-row">
     <span class="skill-row__label">
       <span class="skill-row__name">{{ skill.name }}</span>
       <span v-if="cited" class="skill-row__usage">{{ cited }}</span>
@@ -83,7 +83,7 @@ const years = computed(() =>
         Retirer
       </button>
     </div>
-  </li>
+  </div>
 </template>
 
 <style scoped lang="scss">
