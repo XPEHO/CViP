@@ -106,7 +106,7 @@ jobs:
 
       - name: SonarQube
         if: steps.sonar.outputs.present == 'true'
-        uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
+        uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0.0
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
           SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
@@ -203,15 +203,20 @@ jobs:
           cvip_backend/src cvip_frontend/src cvip_cv_render/src cvip_cucumber/features cvip_playwright/tests
 
   e2e:
+    name: e2e (${{ matrix.name }})
     # Full stack (database, backend, frontend) started by Docker Compose, then tested from outside:
-    # `api` = Cucumber on the backend, `ui` = Playwright (+ axe-core accessibility) on the frontend.
+    # `api` = Cucumber on the backend, `ui` = Playwright (+ axe-core accessibility) on the frontend,
+    # one job per browser project so that desktop and mobile run side by side.
     needs: changes
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        suite: [api, ui]
+        include:
+          - { name: api, suite: api }
+          - { name: ui desktop, suite: ui, project: desktop-chrome, browser: chromium }
+          - { name: ui mobile, suite: ui, project: mobile-safari, browser: webkit }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -262,14 +267,14 @@ jobs:
 
       - name: Playwright browsers
         if: needs.changes.outputs.code == 'true' && matrix.suite == 'ui'
-        run: npx playwright install --with-deps chromium webkit
+        run: npx playwright install --with-deps ${{ matrix.browser }}
         working-directory: cvip_playwright
 
       - name: Playwright (interface and accessibility)
         if: needs.changes.outputs.code == 'true' && matrix.suite == 'ui'
         env:
           BASE_URL: http://localhost:8080
-        run: npm run e2e:ci -w cvip_playwright
+        run: npm run e2e:ci -w cvip_playwright -- --project=${{ matrix.project }}
 
       - name: Stack logs
         if: failure()
@@ -279,7 +284,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: e2e-${{ matrix.suite }}
+          name: e2e-${{ matrix.project || matrix.suite }}
           path: |
             cvip_cucumber/report
             cvip_playwright/report
@@ -288,6 +293,21 @@ jobs:
       - name: Stop the stack
         if: always() && needs.changes.outputs.code == 'true'
         run: docker compose down -v
+
+  # Keeps the check name required by the `main` ruleset, whatever the way the interface tests are split.
+  e2e-ui:
+    name: e2e (ui)
+    needs: e2e
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Result of the E2E jobs
+        env:
+          RESULT: ${{ needs.e2e.result }}
+        run: |
+          echo "E2E jobs: $RESULT"
+          test "$RESULT" = success
 
   docker:
     # Checks that the images build (no push) and contain what they should: a forgotten COPY or
