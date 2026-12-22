@@ -31,6 +31,12 @@ describe('skills', () => {
     expect(before.skills[0]!.name).toBe('Vue.js')
   })
 
+  it('garde la marque « clé » de la compétence modifiée', () => {
+    const marked = { skills: [{ name: 'Vue.js', level: 5, years: 6, key: true }] }
+    const next = withSkill(marked, { name: 'Vue.js', level: 4, years: 7 }, 0)
+    expect(next.skills[0]).toEqual({ name: 'Vue.js', level: 4, years: 7, key: true })
+  })
+
   it('retire une compétence', () => {
     expect(withoutSkill(content(), 0).skills.map((s) => s.name)).toEqual(['Scrum'])
   })

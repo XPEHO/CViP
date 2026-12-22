@@ -100,6 +100,25 @@ Fonctionnalité: Référentiel de compétences
     Quand je lis "/skills/suggest?q=a&limit=500"
     Alors je reçois l’erreur "VALIDATION_ERROR" avec le statut 400
 
+  Scénario: L'autocomplétion donne le nombre de consultants qui ont déclaré la compétence
+    Soit l'élément "cible" est créé sur "/users" avec le corps :
+      """
+      { "email": "{tag}-declarant@example.org", "roles": ["consultant"], "first_name": "Camille", "last_name": "{tag}" }
+      """
+    Et l'élément "libre" est créé sur "/skills" avec le corps :
+      """
+      { "name": "{tag} Compte libre" }
+      """
+    Quand j’envoie une requête PUT sur "/consultants/{item:cible.consultant_id}/cv" avec le corps :
+      """
+      { "content": { "summary": "", "skills": [{ "name": "{tag} Compte declare" }], "experiences": [], "sectors": [], "interests": "" } }
+      """
+    Alors je reçois le statut 200
+    Quand je lis "/skills/suggest?q={tag} Compte"
+    Alors les valeurs du champ "consultant_count" de la liste sont, dans l’ordre :
+      | 1 |
+      | 0 |
+
   Scénario: Fusionner un doublon dans l'élément canonique
     Soit l'élément "react" est créé sur "/skills" avec le corps :
       """

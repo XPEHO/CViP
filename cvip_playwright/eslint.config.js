@@ -18,6 +18,9 @@ export default defineConfig([
   js.configs.recommended,
   tseslint.configs.recommended,
 
+  // Sonar reports nested ternaries: caught here before the push.
+  { rules: { 'no-nested-ternary': 'error' } },
+
   {
     files: ['**/*.ts'],
     plugins: { jsdoc },

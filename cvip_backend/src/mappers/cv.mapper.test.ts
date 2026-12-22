@@ -196,3 +196,25 @@ test('getShareRequest : 30 jours par défaut, 90 au plus, téléchargement expli
     )
   }
 })
+
+test('parseCvContent garde la marque « clé » et omet key à false', () => {
+  const content = parseCvContent(
+    body({
+      skills: [
+        { name: 'Vue.js', key: true },
+        { name: 'Node.js', key: false },
+      ],
+    }),
+  )
+  assert.deepEqual(
+    content.skills.map((skill) => skill.key),
+    [true, undefined],
+  )
+})
+
+test('parseCvContent refuse plus de 5 compétences clés', () => {
+  const skills = (count: number) =>
+    Array.from({ length: count }, (_, i) => ({ name: `Compétence ${i}`, key: true }))
+  assert.equal(parseCvContent(body({ skills: skills(5) })).skills.length, 5)
+  assert.throws(() => parseCvContent(body({ skills: skills(6) })), isValidation)
+})

@@ -9,7 +9,7 @@ interface VersionContent {
   job_title: string
   summary: string
   ai_expertise: string
-  skills: { name: string; category: string | null; featured?: boolean }[]
+  skills: { name: string; category: string | null; key?: boolean; featured?: boolean }[]
   experiences: { company: string; kind: string }[]
 }
 
@@ -32,14 +32,19 @@ function assertJobTitle(this: CvipWorld, title: string): void {
 Then('la version a pour titre {string}', assertJobTitle)
 Then('le CV a pour titre {string}', assertJobTitle)
 
+/** Checks the names of the skills of the last response that carry `mark`, in their order. */
+function assertMarkedSkills(world: CvipWorld, mark: 'key' | 'featured', table: DataTable): void {
+  const marked = contentOf(world).skills.filter((skill) => skill[mark] === true)
+  assert.deepEqual(
+    marked.map((skill) => skill.name),
+    valuesOf(world, table),
+  )
+}
+
 Then(
   'les compétences mises en avant de la version sont :',
   function (this: CvipWorld, table: DataTable) {
-    const featured = contentOf(this).skills.filter((skill) => skill.featured === true)
-    assert.deepEqual(
-      featured.map((skill) => skill.name),
-      valuesOf(this, table),
-    )
+    assertMarkedSkills(this, 'featured', table)
   },
 )
 
@@ -48,6 +53,10 @@ Then('aucune compétence du CV n’est mise en avant', function (this: CvipWorld
     contentOf(this).skills.filter((skill) => skill.featured !== undefined),
     [],
   )
+})
+
+Then('les compétences clés du CV sont :', function (this: CvipWorld, table: DataTable) {
+  assertMarkedSkills(this, 'key', table)
 })
 
 Then(

@@ -36,6 +36,12 @@ export default defineConfigWithVueTs(
   },
 
   {
+    name: 'app/readability',
+    // Sonar reports nested ternaries: caught here before the push.
+    rules: { 'no-nested-ternary': 'error' },
+  },
+
+  {
     name: 'app/documentation',
     files: ['**/*.ts', '**/*.vue'],
     plugins: { jsdoc },

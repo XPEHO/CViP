@@ -138,7 +138,7 @@ Then(
   function (this: CvipWorld, field: string, table: DataTable) {
     const expected = table.raw().map(([value]) => this.fill(value ?? ''))
     assert.deepEqual(
-      listOf(this).map((item) => item[field]),
+      listOf(this).map((item) => String(item[field])),
       expected,
     )
   },

@@ -101,6 +101,7 @@ const loadCv = async (manager: EntityManager, consultantId: string): Promise<Sto
       's.category AS category',
       'cs.level_id AS level_id',
       'cs.years AS years',
+      'cs.is_key AS is_key',
     ])
     .where('cs.cv_id = :cvId', { cvId: cv.id })
     .orderBy('cs.position')
@@ -109,6 +110,7 @@ const loadCv = async (manager: EntityManager, consultantId: string): Promise<Sto
       category: string | null
       level_id: string | null
       years: number | null
+      is_key: boolean
     }>()
   const levels = await manager.getRepository(SkillLevel).find()
   const languages = await manager.getRepository(CvLanguageRow).find(byCv)
@@ -143,6 +145,7 @@ const loadCv = async (manager: EntityManager, consultantId: string): Promise<Sto
         category: s.category,
         level: s.level_id ? (levelRanks.get(s.level_id) ?? null) : null,
         years: s.years,
+        ...(s.is_key ? { key: true } : {}),
       })),
       languages: languages.map((l) => ({ code: l.languageCode, level: l.level })),
       education: education.map((e) => ({ degree: e.degreeFr, school: e.school, year: e.year })),
@@ -310,6 +313,8 @@ export const createCvRepository = (dataSource: DataSource): CvRepository => ({
       const levels = new Map(
         (await manager.find(SkillLevel)).map((level) => [level.rank, level.id]),
       )
+      // Two names of one referential skill make a single row, marked key if either was.
+      const keyIds = new Set(content.skills.filter((s) => s.key).map((s) => skillIds.get(s.name)))
       const uniqueSkills = [
         ...new Map(content.skills.map((s) => [skillIds.get(s.name), s])).values(),
       ]
@@ -320,6 +325,7 @@ export const createCvRepository = (dataSource: DataSource): CvRepository => ({
           skillId: skillIds.get(skill.name),
           levelId: skill.level === null ? null : (levels.get(skill.level) ?? null),
           years: skill.years,
+          isKey: keyIds.has(skillIds.get(skill.name)),
           position,
         })),
       )

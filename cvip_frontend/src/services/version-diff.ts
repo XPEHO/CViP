@@ -44,6 +44,7 @@ export const DIFF_FIELD_LABELS: Record<DiffField, string> = {
   category: 'Catégorie',
   level: 'Niveau',
   years: 'Années de pratique',
+  key: 'Compétence clé',
   school: 'École',
   year: 'Année',
   organization: 'Organisme',

@@ -46,7 +46,7 @@ export class MasterCv {
   confirmedAt!: Date | null
 }
 
-/** Skill of a CV with its level and years of practice (table `cv_skill`). */
+/** Skill of a CV with its level, years of practice and key mark (table `cv_skill`). */
 @Entity({ name: 'cv_skill' })
 export class CvSkillRow {
   @PrimaryGeneratedColumn('uuid')
@@ -63,6 +63,9 @@ export class CvSkillRow {
 
   @Column({ type: 'smallint', nullable: true })
   years!: number | null
+
+  @Column({ name: 'is_key', type: 'boolean' })
+  isKey!: boolean
 
   @Column({ type: 'smallint' })
   position!: number
