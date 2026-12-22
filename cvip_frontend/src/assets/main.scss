@@ -315,7 +315,9 @@ textarea {
     }
   }
 
-  &:disabled {
+  // `aria-disabled` keeps the focus on an arrow that has just reached its edge.
+  &:disabled,
+  &[aria-disabled='true'] {
     cursor: not-allowed;
     opacity: 0.6;
   }

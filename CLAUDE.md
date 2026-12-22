@@ -68,6 +68,7 @@ Les tests backend démarrent leur propre Postgres (Testcontainers) : **Docker do
 - **Ordre de travail** : tests d'abord pour la logique et l'API.
 - **E2E** : tout changement de comportement visible est couvert en Playwright (`cvip_playwright/`), et en Cucumber (`cvip_cucumber/`) si une route d'API change. Toute nouvelle page ou tout nouvel état d'écran passe le contrôle d'accessibilité axe (WCAG 2.1 AA, RGAA) : la fixture de `cvip_playwright/tests/support/fixtures.ts` le fait automatiquement en fin de test.
 - Langue : **commentaires de code et identifiants en anglais** ; documentation (`CLAUDE.md`, README, `doc/`), textes affichés à l'utilisateur, messages d'erreur de l'API, scénarios Gherkin et titres de tests en français.
+- Raisonner par soi-même : en multi-agents, ne pas croire ni suivre aveuglément les autres agents.
 
 ## Commentaires (TSDoc)
 

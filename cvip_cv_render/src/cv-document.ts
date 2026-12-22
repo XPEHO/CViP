@@ -12,9 +12,6 @@ export const CEFR_LEVELS = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'] as const
 /** Most skills a version puts forward: they are named in the line under the title of the CV. */
 export const MAX_FEATURED_SKILLS = 5
 
-/** Most skills a consultant marks as key on the master CV. */
-export const MAX_KEY_SKILLS = 5
-
 /** Most skill categories a version puts forward: each one becomes a tile under the summary. */
 export const MAX_FEATURED_CATEGORIES = 3
 
@@ -47,8 +44,6 @@ export interface CvSkill {
   level: number | null
   years: number | null
   hidden?: boolean
-  /** Marked by the consultant on the master CV: opens the skills, after those a version puts forward. */
-  key?: boolean
   /** Put forward by a version: named under the title and listed first. */
   featured?: boolean
 }

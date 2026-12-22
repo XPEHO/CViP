@@ -247,23 +247,6 @@ describe('référentiel de compétences', () => {
     )
   })
 
-  test('la fusion garde la marque « clé » du doublon', async () => {
-    const kept = await post('/skills', { name: `${tag} Clé` })
-    const duplicate = await post('/skills', { name: `${tag} Cle` })
-    const cv = await createCv()
-    await pool.query(
-      'INSERT INTO cv_skill (cv_id, skill_id, is_key) VALUES ($1, $2, false), ($1, $3, true)',
-      [cv, kept.id, duplicate.id],
-    )
-
-    await post(`/skills/${duplicate.id}/merge`, { target_id: kept.id }, 200)
-
-    const { rows } = await pool.query('SELECT skill_id, is_key FROM cv_skill WHERE cv_id = $1', [
-      cv,
-    ])
-    assert.deepEqual(rows, [{ skill_id: kept.id, is_key: true }])
-  })
-
   test('refuse les fusions incohérentes', async () => {
     const a = await post('/skills', { name: `${tag} Merge A` })
     const b = await post('/skills', { name: `${tag} Merge B` })

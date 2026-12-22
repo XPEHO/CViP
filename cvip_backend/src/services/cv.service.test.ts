@@ -489,60 +489,6 @@ describe('mise à jour d’une version', () => {
   })
 })
 
-describe('compétences clés d’une version', () => {
-  const skill = { category: null, level: null, years: null }
-
-  test('la marque « clé » reste celle de la version, jamais celle envoyée', async () => {
-    const stored = {
-      ...version,
-      content: {
-        ...content(),
-        skills: [
-          { ...skill, name: 'Vue.js', key: true },
-          { ...skill, name: 'Kafka' },
-        ],
-      },
-    } as CvVersion
-    const { service, calls } = setup({ version: stored })
-    const sent = {
-      ...stored.content,
-      skills: [
-        { ...skill, name: 'vue.js' },
-        { ...skill, name: 'Kafka', key: true },
-        { ...skill, name: 'Nouvelle', key: true },
-      ],
-    }
-    await service.updateVersion(userWith(['commercial']), 'v1', { content: sent })
-    const [values] = calls.updated as { content: CvContent }[]
-    assert.deepEqual(
-      values!.content.skills.map((entry) => [entry.name, entry.key]),
-      [
-        ['vue.js', true],
-        ['Kafka', undefined],
-        ['Nouvelle', undefined],
-      ],
-    )
-  })
-
-  test('la marque n’est reprise qu’une fois par compétence enregistrée', async () => {
-    const stored = {
-      ...version,
-      content: { ...content(), skills: [{ ...skill, name: 'Kafka', key: true }] },
-    } as CvVersion
-    const { service, calls } = setup({ version: stored })
-    const sent = {
-      ...stored.content,
-      skills: Array.from({ length: 6 }, () => ({ ...skill, name: 'Kafka' })),
-    }
-    await service.updateVersion(userWith(['commercial']), 'v1', { content: sent })
-    const [values] = calls.updated as { content: CvContent }[]
-    assert.deepEqual(
-      values!.content.skills.map((entry) => entry.key),
-      [true, undefined, undefined, undefined, undefined, undefined],
-    )
-  })
-})
-
 describe('version envoyée ou archivée', () => {
   const commercial = userWith(['commercial'])
   /** Version stored with this status. */

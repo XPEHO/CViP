@@ -1,13 +1,16 @@
 <script setup lang="ts">
-/** Skills of the CV in their order, with level, years and use in the experiences, and buttons to move, edit or remove each one. */
+/** Skills of the CV grouped by category, with level, years, use in the experiences and buttons to move, edit or remove each one, or to move a whole category; a long list is folded. */
 import { computed } from 'vue'
 import type { CvSkill } from '@/api/cv/cv.api'
-import SkillLevelMeter from '@/components/SkillLevelMeter.vue'
+import SkillRow from '@/components/SkillRow.vue'
 import { usageText, type SkillUsage } from '@/services/skill-usage'
-import { skillKey } from '@/services/skills'
-import { countOf } from '@/services/text'
+import { groupSkills, skillKey, skillNeighbour } from '@/services/skills'
+
+/** Skills shown while the list is folded. */
+const FOLDED_SIZE = 8
 
 const props = defineProps<{
+  /** In the order of the CV. */
   skills: CvSkill[]
   /** Names of the levels by rank. */
   labels: ReadonlyMap<number, string>
@@ -16,89 +19,131 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{
   move: [index: number, delta: number]
+  moveCategory: [category: string, delta: number]
   edit: [index: number]
   remove: [index: number]
 }>()
+/** Whether a long list is shown whole. */
+const expanded = defineModel<boolean>('expanded', { default: false })
 
-/** Each skill with its declared years and its use in the experiences written out (`null` when not given or not cited). */
-const rows = computed(() =>
-  props.skills.map((skill) => {
-    const usage = props.usage.get(skillKey(skill.name))
-    return {
-      skill,
-      years: skill.years === null ? null : countOf(skill.years, 'an', 'ans'),
-      cited: usage ? usageText(usage) : null,
-    }
-  }),
+// Folding away a single skill would save no room.
+const foldable = computed(() => props.skills.length > FOLDED_SIZE + 1)
+
+/** Each group with its skills and their use in the experiences written out (`null` when not cited). */
+const groups = computed(() =>
+  groupSkills(props.skills).map(({ category, skills }) => ({
+    category,
+    rows: skills.map(({ skill, index }, rank) => {
+      const usage = props.usage.get(skillKey(skill.name))
+      return {
+        skill,
+        index,
+        cited: usage ? usageText(usage) : null,
+        first: rank === 0,
+        last: rank === skills.length - 1,
+      }
+    }),
+  })),
 )
+
+/** Groups on screen: all of them, or the first skills only while the list is folded. */
+const shownGroups = computed(() => {
+  let room = foldable.value && !expanded.value ? FOLDED_SIZE : props.skills.length
+  return groups.value.flatMap(({ category, rows }) => {
+    const shown = rows.slice(0, room)
+    room -= shown.length
+    return shown.length ? [{ category, rows: shown }] : []
+  })
+})
+
+/** Asks for the move, unfolding the list first when the skill would leave the part shown. */
+function move(index: number, delta: number): void {
+  const target = skillNeighbour(props.skills, index, delta)
+  const shown = shownGroups.value.flatMap((group) => group.rows.map((row) => row.index))
+  if (target !== null && !shown.includes(target)) expanded.value = true
+  emit('move', index, delta)
+}
+
+/** Asks for the move of the category at `position`, unfolding the list first when it would leave the part shown. */
+function moveCategory(position: number, delta: number): void {
+  const moved = groups.value[position]
+  const passed = groups.value[position + delta]
+  if (!moved || !passed) return
+  const above = groups.value.slice(0, position).reduce((sum, group) => sum + group.rows.length, 0)
+  if (delta > 0 && above + passed.rows.length >= FOLDED_SIZE) expanded.value = true
+  emit('moveCategory', moved.category, delta)
+}
 </script>
 
 <template>
-  <ol class="skill-list" aria-label="Compétences, dans l’ordre du CV">
-    <li v-for="({ skill, years, cited }, i) in rows" :key="skill.name" class="skill-row">
-      <span class="skill-row__label">
-        <span class="skill-row__name">{{ skill.name }}</span>
-        <span v-if="cited" class="skill-row__usage">{{ cited }}</span>
-      </span>
-      <SkillLevelMeter :level="skill.level" :labels="labels" />
-      <!-- Hidden words tell the declared years apart from the duration found in the experiences. -->
-      <span v-if="years" class="skill-row__years"
-        >{{ years }}<span class="visually-hidden"> de pratique</span></span
-      >
-      <span v-else class="skill-row__years"
-        ><span aria-hidden="true">—</span
-        ><span class="visually-hidden">Années de pratique non précisées</span></span
-      >
-      <div class="skill-row__actions">
-        <button
-          :id="`skill-up-${i}`"
-          type="button"
-          class="btn btn--small"
-          :aria-label="`Monter la compétence ${skill.name}`"
-          @click="emit('move', i, -1)"
-        >
-          ↑
-        </button>
-        <button
-          :id="`skill-down-${i}`"
-          type="button"
-          class="btn btn--small"
-          :aria-label="`Descendre la compétence ${skill.name}`"
-          @click="emit('move', i, 1)"
-        >
-          ↓
-        </button>
-        <button
-          type="button"
-          class="btn btn--small"
-          :aria-label="`Modifier « ${skill.name} »`"
-          @click="emit('edit', i)"
-        >
-          Modifier
-        </button>
-        <button
-          type="button"
-          class="btn btn--small"
-          :aria-label="`Retirer « ${skill.name} »`"
-          @click="emit('remove', i)"
-        >
-          Retirer
-        </button>
+  <div>
+    <div class="skill-list">
+      <div v-for="(group, g) in shownGroups" :key="group.category" class="skill-group">
+        <div class="skill-group__header">
+          <h2 :id="`skill-group-${g}`" class="skill-group__title">{{ group.category }}</h2>
+          <template v-if="groups.length > 1">
+            <button
+              :id="`category-up-${g}`"
+              type="button"
+              class="btn btn--small"
+              :aria-label="`Monter la catégorie ${group.category}`"
+              :aria-disabled="g === 0"
+              @click="moveCategory(g, -1)"
+            >
+              ↑
+            </button>
+            <button
+              :id="`category-down-${g}`"
+              type="button"
+              class="btn btn--small"
+              :aria-label="`Descendre la catégorie ${group.category}`"
+              :aria-disabled="g === groups.length - 1"
+              @click="moveCategory(g, 1)"
+            >
+              ↓
+            </button>
+          </template>
+        </div>
+        <ol class="skill-group__rows" :aria-labelledby="`skill-group-${g}`">
+          <SkillRow
+            v-for="{ skill, index, cited, first, last } in group.rows"
+            :key="skill.name"
+            :skill="skill"
+            :index="index"
+            :labels="labels"
+            :cited="cited"
+            :first="first"
+            :last="last"
+            @move="move(index, $event)"
+            @edit="emit('edit', index)"
+            @remove="emit('remove', index)"
+          />
+        </ol>
       </div>
-    </li>
-  </ol>
+    </div>
+    <button
+      v-if="foldable"
+      type="button"
+      class="skill-list__more"
+      :aria-expanded="expanded"
+      @click="expanded = !expanded"
+    >
+      {{
+        expanded
+          ? 'Réduire la liste'
+          : `Afficher les ${skills.length - FOLDED_SIZE} autres compétences`
+      }}
+    </button>
+  </div>
 </template>
 
 <style scoped lang="scss">
-// Every row shares the columns of the list (subgrid): the level column is as wide as its longest
+// Groups and rows share the columns of the list (subgrid): the level column is as wide as its longest
 // meter, so dots and years line up from one row to the next; the buttons go under them.
 .skill-list {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;
   column-gap: 1rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
 
   // On a phone the name takes its own line, the level and years under it.
   @media (width <= 40rem) {
@@ -106,46 +151,48 @@ const rows = computed(() =>
   }
 }
 
-.skill-row {
+.skill-group,
+.skill-group__rows {
   display: grid;
   grid-column: 1 / -1;
   grid-template-columns: subgrid;
-  align-items: center;
-  row-gap: 0.5rem;
-  padding: 0.625rem 0;
-  border-bottom: 1px solid var(--color-border-soft);
+}
 
-  &__label {
+.skill-group {
+  &__header {
     display: flex;
-    flex-direction: column;
-
-    @media (width <= 40rem) {
-      grid-column: 1 / -1;
-    }
-  }
-
-  &__name {
-    font-weight: 600;
-    overflow-wrap: break-word;
-  }
-
-  &__usage {
-    color: var(--color-text-soft);
-    font-size: 0.8125rem;
-  }
-
-  &__years {
-    justify-self: end;
-    color: var(--color-text-soft);
-    font-size: 0.875rem;
-    white-space: nowrap;
-  }
-
-  &__actions {
-    display: flex;
-    flex-wrap: wrap;
     grid-column: 1 / -1;
+    align-items: center;
     gap: 0.25rem;
+    margin-top: 1rem;
   }
+
+  &__title {
+    flex: 1;
+    margin: 0;
+    color: var(--color-muted);
+    font-size: 0.8125rem;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+
+  &__rows {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+}
+
+.skill-list__more {
+  min-height: 2.75rem;
+  margin-top: 0.5rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-primary);
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
 }
 </style>

@@ -5,6 +5,7 @@ import ComboboxInput from '@/components/ComboboxInput.vue'
 import type { SkillLevel } from '@/api/referentials/skill-levels.api'
 import { MAX_SKILL_LEVEL } from '@/services/skills'
 import type { SkillDraft } from '@/services/skills'
+import type { ComboboxOption } from '@/utils/combobox-option'
 import { numberOrNull } from '@/utils/form-value'
 
 const props = defineProps<{
@@ -16,8 +17,8 @@ const props = defineProps<{
   pending: boolean
   /** Levels of the scale; the ranks alone are offered while they are not loaded. */
   levels: SkillLevel[]
-  /** Names of the referential skills matching a query. */
-  suggest: (query: string) => Promise<string[]>
+  /** Referential skills matching a query. */
+  suggest: (query: string) => Promise<ComboboxOption[]>
 }>()
 const emit = defineEmits<{ submit: []; cancel: [] }>()
 const draft = defineModel<SkillDraft>({ required: true })

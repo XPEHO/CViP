@@ -1,5 +1,5 @@
 /** Master CV, commercial versions and client shares: business rules and access rights per role. */
-import type { CvContact, CvContent, CvDocument, CvLayout, CvSkill } from 'cvip_cv_render/document'
+import type { CvContact, CvContent, CvDocument, CvLayout } from 'cvip_cv_render/document'
 import type { CvVersion, CvVersionStatus } from '../entities/CvVersion.ts'
 import type { ShareRecipient } from '../entities/Share.ts'
 import type {
@@ -32,7 +32,7 @@ import {
 } from './cv.errors.ts'
 import { can } from './permissions.ts'
 import { diffVersion, type DiffSection } from './version-diff.ts'
-import { isOutdated, nameKey, resyncVersion, skillsByName } from './version-resync.ts'
+import { isOutdated, resyncVersion } from './version-resync.ts'
 
 /** Rendering of the CVs (HTML page, PDF and password page) and layout given to a new version. */
 export interface CvRendering {
@@ -122,21 +122,6 @@ const withActiveConsultant =
     refuseInactive(consultant)
     guard(stored)
   }
-
-/** Skills sent for a version, with the category and key mark of the stored one: neither is ever taken from the client. */
-const withStoredFacts = (sent: CvSkill[], stored: CvSkill[]): CvSkill[] => {
-  const previous = skillsByName(stored)
-  const marks = new Set(stored.filter((skill) => skill.key).map((skill) => nameKey(skill.name)))
-  return sent.map(({ key: _sentKey, ...skill }) => {
-    const name = nameKey(skill.name)
-    return {
-      ...skill,
-      category: previous.get(name)?.category ?? null,
-      // `delete` answers true once: a repeated name does not repeat the mark.
-      ...(marks.delete(name) ? { key: true } : {}),
-    }
-  })
-}
 
 /** Languages of a master CV as it keeps them: each code once, with the last level given. */
 const uniqueLanguages = (content: CvContent) => [
@@ -404,9 +389,16 @@ export const createCvService = (
       const stored = await loadWritableVersion(user, id)
       const guard = refuseLockedChange(values)
       guard(stored)
+      // A skill category comes from the referential through the stored version, never from the client.
+      const categories = new Map(
+        stored.content.skills.map((skill) => [skill.name.toLowerCase(), skill.category]),
+      )
       const content = values.content && {
         ...values.content,
-        skills: withStoredFacts(values.content.skills, stored.content.skills),
+        skills: values.content.skills.map((skill) => ({
+          ...skill,
+          category: categories.get(skill.name.toLowerCase()) ?? null,
+        })),
       }
       const updated = await versions.update(
         id,
@@ -467,11 +459,17 @@ export const createCvService = (
       const { active } = await versions.consultantState(stored.consultantId)
       // No write is accepted on these versions, so there is no draft to show.
       const editable = active && !isLocked(stored)
+      const categories = new Map(
+        stored.content.skills.map((skill) => [skill.name.toLowerCase(), skill.category]),
+      )
       const content =
         editable && draft.content
           ? {
               ...draft.content,
-              skills: withStoredFacts(draft.content.skills, stored.content.skills),
+              skills: draft.content.skills.map((skill) => ({
+                ...skill,
+                category: categories.get(skill.name.toLowerCase()) ?? null,
+              })),
             }
           : stored.content
       const layout = (editable && draft.layout) || stored.layout

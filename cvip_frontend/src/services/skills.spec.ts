@@ -3,11 +3,26 @@ import type { CvContent } from '@/api/cv/cv.api'
 import {
   draftOfSkill,
   emptySkillDraft,
+  groupSkills,
   hasSkill,
   levelText,
+  skillNeighbour,
+  skillOption,
+  withMovedCategory,
   withoutSkill,
   withSkill,
+  withSwappedSkills,
 } from './skills'
+
+/** Skills of two categories interleaved, and one without a category. */
+const categorized = (): Pick<CvContent, 'skills'> => ({
+  skills: [
+    { name: 'Scrum', category: 'Agilité', level: 4, years: 5 },
+    { name: 'Vue.js', category: 'Front-end', level: 5, years: 6 },
+    { name: 'Kanban', category: 'Agilité', level: null, years: null },
+    { name: 'Excel', category: null, level: null, years: null },
+  ],
+})
 
 /** Content with two skills; only the skills matter here. */
 const content = (): Pick<CvContent, 'skills'> => ({
@@ -31,12 +46,6 @@ describe('skills', () => {
     expect(before.skills[0]!.name).toBe('Vue.js')
   })
 
-  it('garde la marque « clé » de la compétence modifiée', () => {
-    const marked = { skills: [{ name: 'Vue.js', level: 5, years: 6, key: true }] }
-    const next = withSkill(marked, { name: 'Vue.js', level: 4, years: 7 }, 0)
-    expect(next.skills[0]).toEqual({ name: 'Vue.js', level: 4, years: 7, key: true })
-  })
-
   it('retire une compétence', () => {
     expect(withoutSkill(content(), 0).skills.map((s) => s.name)).toEqual(['Scrum'])
   })
@@ -57,5 +66,61 @@ describe('skills', () => {
     expect(levelText(4, labels)).toBe('Confirmé')
     expect(levelText(2, labels)).toBe('Niveau 2/5')
     expect(levelText(null, labels)).toBe('Niveau non précisé')
+  })
+
+  it('regroupe par catégorie, dans l’ordre de leur première compétence, l’ordre du CV gardé', () => {
+    const groups = groupSkills(categorized().skills)
+    expect(groups.map((group) => group.category)).toEqual([
+      'Agilité',
+      'Front-end',
+      'Autres compétences',
+    ])
+    expect(groups[0]!.skills.map(({ skill, index }) => [skill.name, index])).toEqual([
+      ['Scrum', 0],
+      ['Kanban', 2],
+    ])
+  })
+
+  it('cherche la voisine dans la même catégorie, aucune au bord du groupe', () => {
+    const { skills } = categorized()
+    expect(skillNeighbour(skills, 2, -1)).toBe(0)
+    expect(skillNeighbour(skills, 0, 1)).toBe(2)
+    expect(skillNeighbour(skills, 0, -1)).toBeNull()
+    expect(skillNeighbour(skills, 1, 1)).toBeNull()
+  })
+
+  it('échange deux compétences sans toucher aux autres ni au contenu reçu', () => {
+    const before = categorized()
+    const next = withSwappedSkills(before, 2, 0)
+    expect(next.skills.map((s) => s.name)).toEqual(['Kanban', 'Vue.js', 'Scrum', 'Excel'])
+    expect(before.skills[0]!.name).toBe('Scrum')
+  })
+
+  it('déplace une catégorie entière, ses compétences dans leur ordre', () => {
+    const before = categorized()
+    const up = withMovedCategory(before, 'Front-end', -1)
+    expect(up.skills.map((s) => s.name)).toEqual(['Vue.js', 'Scrum', 'Kanban', 'Excel'])
+    const down = withMovedCategory(before, 'Agilité', 1)
+    expect(down.skills.map((s) => s.name)).toEqual(['Vue.js', 'Scrum', 'Kanban', 'Excel'])
+    expect(before.skills[0]!.name).toBe('Scrum')
+  })
+
+  it('ne déplace pas une catégorie au-delà du bord', () => {
+    const before = categorized()
+    const names = ['Scrum', 'Kanban', 'Vue.js', 'Excel']
+    expect(withMovedCategory(before, 'Agilité', -1).skills.map((s) => s.name)).toEqual(names)
+    expect(withMovedCategory(before, 'Autres compétences', 1).skills.map((s) => s.name)).toEqual(
+      names,
+    )
+  })
+
+  it('décrit une compétence du référentiel par sa catégorie et son nombre de consultants', () => {
+    expect(skillOption({ name: 'Kubernetes', category: 'Outils', consultant_count: 31 })).toEqual({
+      value: 'Kubernetes',
+      detail: 'Outils · 31 consultants',
+    })
+    expect(skillOption({ name: 'Kubeflow', category: null, consultant_count: 1 }).detail).toBe(
+      'Autres compétences · 1 consultant',
+    )
   })
 })
