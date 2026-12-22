@@ -160,7 +160,7 @@ export const parseDate = (value: unknown, key: string): string | null => {
   if (Number.isNaN(time) || new Date(time).toISOString().slice(0, 10) !== value) {
     throw validationError(`${key} doit être une date AAAA-MM-JJ`)
   }
-  return value as string
+  return value
 }
 
 /** Phone number as typed (digits, spaces, `+`, dots, dashes, brackets), `null` when empty. */
