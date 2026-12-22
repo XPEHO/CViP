@@ -4,6 +4,8 @@ import { computed } from 'vue'
 import { SECTION_LABELS } from '@/api/cv/cv.api'
 import type { CvSectionId, DiffSection, DiffSectionId } from '@/api/cv/cv.api'
 import DiffGroups from '@/components/DiffGroups.vue'
+import SortableList from '@/components/SortableList.vue'
+import SortGrip from '@/components/SortGrip.vue'
 import { moveItem, toggleItem } from '@/services/list'
 
 const props = withDefaults(defineProps<{ gaps?: DiffSection[] }>(), { gaps: () => [] })
@@ -68,11 +70,11 @@ function toggle(id: CvSectionId): void {
   hidden.value = toggleItem(hidden.value, id)
 }
 
-/** Moves a row up (-1) or down (+1), the summary staying first. */
-function move(index: number, delta: number): void {
+/** Moves a row to another place, the summary staying first. */
+function move(from: number, to: number): void {
   order.value = [
     'summary',
-    ...moveItem(rows.value, index, delta).flatMap((row) =>
+    ...moveItem(rows.value, from, to - from).flatMap((row) =>
       row.kind === 'section' ? [row.id] : row.ids,
     ),
   ]
@@ -83,21 +85,28 @@ function move(index: number, delta: number): void {
   <p class="hint">
     Le profil ouvre toujours le CV ; formations, certifications et langues forment un seul bloc.
   </p>
-  <ol class="sections">
-    <li class="check check--boxed">
-      <input
-        id="section-summary"
-        type="checkbox"
-        :checked="isShown('summary')"
-        @change="toggle('summary')"
-      />
-      <label for="section-summary" class="sections__name">{{ SECTION_LABELS.summary }}</label>
-      <span class="badge" :class="{ 'badge--success': isShown('summary') }">
-        {{ isShown('summary') ? 'Affichée' : 'Masquée' }}
-      </span>
-      <DiffGroups v-if="gapsOf(['summary']).length" :gaps="gapsOf(['summary'])" labelled />
-    </li>
-    <li v-for="(row, i) in rows" :key="row.label" class="check check--boxed">
+  <div class="check check--boxed">
+    <input
+      id="section-summary"
+      type="checkbox"
+      :checked="isShown('summary')"
+      @change="toggle('summary')"
+    />
+    <label for="section-summary" class="sections__name">{{ SECTION_LABELS.summary }}</label>
+    <span class="badge" :class="{ 'badge--success': isShown('summary') }">
+      {{ isShown('summary') ? 'Affichée' : 'Masquée' }}
+    </span>
+    <DiffGroups v-if="gapsOf(['summary']).length" :gaps="gapsOf(['summary'])" labelled />
+  </div>
+  <SortableList
+    v-slot="{ item: row, index: i }"
+    class="sections"
+    :items="rows"
+    :item-key="(row) => row.label"
+    @move="move"
+  >
+    <div class="check check--boxed">
+      <SortGrip :label="row.label" :index="i" />
       <template v-if="row.kind === 'section'">
         <input
           :id="`section-${row.id}`"
@@ -124,38 +133,16 @@ function move(index: number, delta: number): void {
           </span>
         </fieldset>
       </template>
-      <button
-        type="button"
-        class="btn btn--small"
-        :aria-label="`Monter ${row.label}`"
-        @click="move(i, -1)"
-      >
-        ↑
-      </button>
-      <button
-        type="button"
-        class="btn btn--small"
-        :aria-label="`Descendre ${row.label}`"
-        @click="move(i, 1)"
-      >
-        ↓
-      </button>
       <DiffGroups
         v-if="gapsOf(row.kind === 'section' ? [row.id] : row.ids).length"
         :gaps="gapsOf(row.kind === 'section' ? [row.id] : row.ids)"
         :labelled="row.kind === 'training'"
       />
-    </li>
-  </ol>
+    </div>
+  </SortableList>
 </template>
 
 <style scoped lang="scss">
-.sections {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
 // The training sections: one checkbox each, pushed to the right like the badge of the other rows.
 .sections__parts {
   display: flex;

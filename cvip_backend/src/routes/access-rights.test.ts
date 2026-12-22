@@ -224,6 +224,12 @@ describe('droits sur les CV, les versions et les comptes', () => {
     ])
   })
 
+  test('la session d’un consultant porte le nom de sa fiche', async () => {
+    const me = (await clients.consultant.get('/auth/me')).body
+    const own = (await clients.consultant.get(`/consultants/${me.consultant_id}/cv`)).body.content
+    assert.equal(me.name, `${own.first_name} ${own.last_name}`)
+  })
+
   test('toute route non publique exige une session, même inconnue', async () => {
     assert.equal((await api.get('/inconnue')).body.code, 'AUTH_REQUIRED')
     assert.equal((await api.get('/consultants')).body.code, 'AUTH_REQUIRED')

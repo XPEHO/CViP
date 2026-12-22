@@ -28,6 +28,8 @@ export type Capability =
 export interface SessionUser {
   id: string
   email: string
+  /** Name of the account or of its consultant record; `null` when neither is known. */
+  name: string | null
   roles: UserRole[]
   consultant_id: string | null
   must_change_password: boolean

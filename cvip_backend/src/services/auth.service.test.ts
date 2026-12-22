@@ -26,6 +26,8 @@ const account = (overrides: Partial<User & { passwordHash: string }> = {}) =>
   ({
     id: 'u1',
     email: 'camille@example.com',
+    name: null,
+    consultantName: null,
     passwordHash: 'hash:Bon-mot-de-passe-1',
     roles: ['commercial'],
     consultantId: null,
@@ -41,6 +43,7 @@ const account = (overrides: Partial<User & { passwordHash: string }> = {}) =>
 const actor = (roles: UserRole[], id = 'actor'): AuthUser => ({
   id,
   email: `${id}@example.com`,
+  name: null,
   roles,
   consultantId: null,
   mustChangePassword: false,
@@ -158,6 +161,17 @@ describe('session', () => {
     assert.equal((await service.authenticate('u1.3')).id, 'u1')
     await assert.rejects(service.authenticate('u1.2'), InvalidSessionError)
     await assert.rejects(service.authenticate('illisible'), InvalidSessionError)
+  })
+
+  test('la session porte le nom du compte, sinon celui de la fiche consultant', async () => {
+    const nameOf = async (values: Partial<User>) =>
+      (await setup(account(values)).service.authenticate('u1.3')).name
+    assert.equal(
+      await nameOf({ name: 'Dominique Exemple', consultantName: 'D. E.' }),
+      'Dominique Exemple',
+    )
+    assert.equal(await nameOf({ consultantName: 'Camille Exemple' }), 'Camille Exemple')
+    assert.equal(await nameOf({}), null)
   })
 
   test('un compte désactivé perd sa session', async () => {

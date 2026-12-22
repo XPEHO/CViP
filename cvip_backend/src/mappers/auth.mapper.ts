@@ -96,6 +96,7 @@ export const getAccountUpdate = (req: Request): AccountUpdate => {
 export const toAuthUserResponse = (user: AuthUser, capabilities: Capability[]) => ({
   id: user.id,
   email: user.email,
+  name: user.name,
   roles: user.roles,
   consultant_id: user.consultantId,
   must_change_password: user.mustChangePassword,

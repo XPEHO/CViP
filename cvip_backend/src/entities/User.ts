@@ -35,6 +35,14 @@ export class User {
   @Column({ name: 'consultant_id', type: 'uuid', nullable: true })
   consultantId!: string | null
 
+  /** Name on the consultant record of the account; `null` for an account without one. */
+  @VirtualColumn({
+    type: 'text',
+    query: (alias) =>
+      `SELECT c.first_name || ' ' || c.last_name FROM consultant c WHERE c.id = ${alias}.consultant_id`,
+  })
+  consultantName!: string | null
+
   @Column({ name: 'must_change_password', type: 'boolean' })
   mustChangePassword!: boolean
 

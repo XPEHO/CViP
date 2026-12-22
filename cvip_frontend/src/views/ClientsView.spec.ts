@@ -48,6 +48,7 @@ async function mountPage() {
   useSessionStore().user = {
     id: 'u1',
     email: 'sophie@example.org',
+    name: null,
     roles: ['commercial'],
     consultant_id: null,
     must_change_password: false,

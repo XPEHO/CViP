@@ -28,6 +28,8 @@ export const TEMPORARY_PASSWORD_VALIDITY_MS = 72 * 60 * 60 * 1000
 export interface AuthUser {
   id: string
   email: string
+  /** Name of the account, else the one of its consultant record; `null` when neither is known. */
+  name: string | null
   roles: UserRole[]
   consultantId: string | null
   mustChangePassword: boolean
@@ -94,6 +96,7 @@ export interface AuthService {
 export const toAuthUser = (user: User): AuthUser => ({
   id: user.id,
   email: user.email,
+  name: user.name ?? user.consultantName,
   roles: user.roles,
   consultantId: user.consultantId,
   mustChangePassword: user.mustChangePassword,

@@ -11,12 +11,12 @@ import {
 } from '@/api/cv/cv.api'
 import type { CvContent, MasterCv, Share, VersionSummary } from '@/api/cv/cv.api'
 import { ApiError } from '@/api/core/api-error'
-import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import ConsultantShares from '@/components/ConsultantShares.vue'
 import CvContentForm from '@/components/CvContentForm.vue'
 import CvPreviewButton from '@/components/CvPreviewButton.vue'
 import SkillSummary from '@/components/SkillSummary.vue'
 import TrainingSummary from '@/components/TrainingSummary.vue'
+import UnsavedChangesDialog from '@/components/UnsavedChangesDialog.vue'
 import { useActionStatus } from '@/composables/useActionStatus'
 import { useSkillLevels } from '@/composables/useSkillLevels'
 import { useUnsavedChanges } from '@/composables/useUnsavedChanges'
@@ -91,11 +91,11 @@ async function load(): Promise<void> {
   if (content.value) await attempt(loadShares)
 }
 
-/** Saves the master CV. */
-async function save(): Promise<void> {
-  if (!content.value) return
+/** Saves the master CV; returns whether it is saved. */
+async function save(): Promise<boolean> {
+  if (!content.value) return false
   const cv = content.value
-  await attempt(async () => {
+  return attempt(async () => {
     show(await saveMasterCv(consultantId, cv))
   }, 'CV enregistré.')
 }
@@ -189,17 +189,13 @@ onMounted(load)
       </CvContentForm>
     </form>
     <ConsultantShares v-if="shared" :versions="shared" />
-    <ConfirmDialog
+    <UnsavedChangesDialog
       :open="guard.asking.value"
-      title="Quitter sans enregistrer ?"
-      confirm-label="Quitter sans enregistrer"
-      cancel-label="Rester sur la page"
-      @confirm="guard.leave"
-      @cancel="guard.stay"
-    >
-      Vos modifications du CV ne sont pas enregistrées : elles seront perdues si vous quittez cette
-      page.
-    </ConfirmDialog>
+      :pending="pending"
+      @stay="guard.stay"
+      @leave="guard.leave"
+      @save="guard.saveAndLeave(save, form)"
+    />
   </section>
 </template>
 

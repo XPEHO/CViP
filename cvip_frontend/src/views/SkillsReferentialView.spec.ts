@@ -188,7 +188,7 @@ describe('SkillsReferentialView', () => {
     expect(wrapper.get('dialog').text()).toContain('« React.js » citeront « React »')
     expect(api.merge).not.toHaveBeenCalled()
 
-    await wrapper.get('dialog .btn--danger').trigger('click')
+    await wrapper.get('dialog .btn--destructive').trigger('click')
     await flushPromises()
 
     expect(api.merge).toHaveBeenCalledWith('s3', 's1')
@@ -204,7 +204,7 @@ describe('SkillsReferentialView', () => {
     await flushPromises()
     await wrapper.get('#merge-target').setValue('s1')
     await wrapper.get('.merge form').trigger('submit')
-    await wrapper.get('dialog .btn:not(.btn--danger)').trigger('click')
+    await wrapper.get('dialog .btn:not(.btn--destructive)').trigger('click')
 
     expect(api.merge).not.toHaveBeenCalled()
     expect(wrapper.get('dialog').attributes('open')).toBeUndefined()
@@ -235,7 +235,7 @@ describe('SkillsReferentialView', () => {
     await flushPromises()
     await wrapper.get('#merge-target').setValue('s1')
     await wrapper.get('.merge form').trigger('submit')
-    await wrapper.get('dialog .btn--danger').trigger('click')
+    await wrapper.get('dialog .btn--destructive').trigger('click')
     await flushPromises()
 
     expect(shownNames(wrapper)).not.toContain('React.js')

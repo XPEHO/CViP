@@ -42,6 +42,12 @@ Fonctionnalité: Connexion, session et mot de passe
     Et le champ "capabilities" contient "writeVersions"
     Et le champ "capabilities" ne contient pas "manageAccounts"
 
+  Scénario: La session d'un consultant porte le nom de sa fiche
+    Soit je suis connecté en tant que "consultant"
+    Quand je lis "/auth/me"
+    Alors je reçois le statut 200
+    Et le champ "name" vaut "Test {tag}"
+
   Scénario: Un mot de passe provisoire doit être changé avant tout accès
     Soit je suis connecté en tant qu’administrateur
     Et l'élément "compte" est créé sur "/users" avec le corps :

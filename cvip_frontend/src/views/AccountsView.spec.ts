@@ -50,6 +50,7 @@ async function mountPage(rights: Capability[], accounts: Account[]) {
   useSessionStore().user = {
     id: 'me',
     email: 'moi@example.org',
+    name: null,
     roles: ['admin'],
     consultant_id: null,
     must_change_password: false,

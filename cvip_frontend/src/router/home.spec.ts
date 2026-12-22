@@ -9,6 +9,7 @@ const userWith = (
 ): SessionUser => ({
   id: 'u1',
   email: 'camille@example.org',
+  name: null,
   roles: consultant ? ['consultant'] : ['commercial'],
   consultant_id: consultant ? 'c1' : null,
   must_change_password: mustChangePassword,

@@ -1,6 +1,6 @@
 import { mockApi, openAs } from './support/api'
 import { cvContent, inDays, user } from './support/data'
-import { expect, test } from './support/fixtures'
+import { expect, expectNoA11yViolations, test } from './support/fixtures'
 
 test.describe('navigation et repères', () => {
   test('sans session, l’accueil renvoie vers la connexion en gardant la page demandée', async ({
@@ -41,14 +41,104 @@ test.describe('navigation et repères', () => {
     await expect(page.getByRole('banner')).toBeVisible()
     await expect(page.getByRole('main')).toBeVisible()
     await expect(
-      page.getByRole('banner').getByRole('link', { name: 'CVthèque XPEHO', exact: true }),
+      page.getByRole('banner').getByRole('link', { name: 'CViP, accueil' }),
     ).toBeVisible()
     const nav = page.getByRole('navigation', { name: 'Navigation principale' })
     await expect(nav.getByRole('link', { name: 'Consultants' })).toBeVisible()
     await expect(nav.getByRole('link', { name: 'Comptes' })).toHaveCount(0)
     await expect(nav.getByRole('link', { name: 'Mon CV' })).toHaveCount(0)
-    await expect(page.getByRole('banner')).toContainText('commercial@example.org')
-    await expect(page.getByRole('banner')).toContainText('Rôles : Commercial')
+    await expect(nav.getByRole('link', { name: 'Consultants' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    )
+  })
+
+  test('sur ordinateur, le menu montre l’utilisateur, se replie et s’en souvient', async ({
+    page,
+    isMobile,
+  }) => {
+    test.skip(isMobile, 'La barre latérale n’existe que sur ordinateur.')
+    await openAs(page, user('commercial'), { 'GET /consultants': { json: [] } }, '/consultants')
+    const banner = page.getByRole('banner')
+    await expect(banner).toContainText('Dominique Fictif')
+    await expect(banner).toContainText('Commercial')
+
+    await page.getByRole('button', { name: 'Replier le menu' }).click()
+
+    await expect(banner.getByText('Dominique Fictif')).toBeHidden()
+    await expect(page.getByRole('link', { name: 'Consultants' })).toBeVisible()
+    await page.reload()
+    await expect(page.getByRole('button', { name: 'Déplier le menu' })).toBeVisible()
+  })
+
+  test('sur téléphone, les entrées sont en bas et « Tout » ouvre le reste', async ({
+    page,
+    isMobile,
+  }) => {
+    test.skip(!isMobile, 'La barre du bas n’existe que sur téléphone.')
+    await openAs(
+      page,
+      user('admin', { roles: ['admin', 'commercial', 'consultant'] }),
+      { 'GET /consultants': { json: [] }, 'GET /users': { json: [] } },
+      '/consultants',
+    )
+    const nav = page.getByRole('navigation', { name: 'Navigation principale' })
+    await expect(nav.getByRole('link')).toHaveCount(4)
+
+    await nav.getByRole('button', { name: 'Tout le menu' }).click()
+
+    await expect(page.getByRole('menuitem', { name: 'Mon CV' })).toBeVisible()
+    await expectNoA11yViolations(page)
+    await page.getByRole('menuitem', { name: 'Comptes' }).click()
+    await expect(page).toHaveURL(/\/comptes$/)
+  })
+
+  test('une page courte ne défile pas', async ({ page }) => {
+    await openAs(page, user('manager'), { 'GET /consultants': { json: [] } }, '/consultants')
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Consultants')
+
+    const [content, viewport] = await page.evaluate<number[]>(
+      '[document.documentElement.scrollHeight, innerHeight]',
+    )
+    expect(content).toBeLessThanOrEqual(viewport!)
+  })
+
+  test('imprimée en paysage, la page occupe toute la largeur', async ({ page }) => {
+    await page.setViewportSize({ width: 1123, height: 794 })
+    await openAs(page, user('manager'), { 'GET /consultants': { json: [] } }, '/consultants')
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Consultants')
+
+    await page.emulateMedia({ media: 'print' })
+
+    const box = await page.getByRole('main').boundingBox()
+    expect(box!.width).toBeGreaterThan(1000)
+  })
+
+  test('dans un menu, une seule action est mise en évidence au survol', async ({
+    page,
+    isMobile,
+  }) => {
+    test.skip(isMobile, 'Pas de survol au doigt.')
+    await openAs(page, user('commercial'), { 'GET /consultants': { json: [] } }, '/consultants')
+    await page.getByRole('button', { name: 'Mon compte' }).click()
+    const change = page.getByRole('menuitem', { name: 'Changer le mot de passe' })
+    const logout = page.getByRole('menuitem', { name: 'Se déconnecter' })
+    await expect(page.getByRole('menu')).toBeFocused()
+
+    await logout.hover()
+
+    await expect(logout).toBeFocused()
+    await expect(change).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  })
+
+  test('le menu du compte mène au changement de mot de passe', async ({ page }) => {
+    await openAs(page, user('commercial'), { 'GET /consultants': { json: [] } }, '/consultants')
+
+    await page.getByRole('button', { name: 'Mon compte' }).click()
+    await expectNoA11yViolations(page)
+    await page.getByRole('menuitem', { name: 'Changer le mot de passe' }).click()
+
+    await expect(page).toHaveURL(/\/mot-de-passe$/)
   })
 
   test('les RH voient l’entrée Comptes, le consultant voit Mon CV', async ({ page }) => {
@@ -129,7 +219,7 @@ test.describe('navigation et repères', () => {
     const link = page
       .getByRole('navigation', { name: 'Navigation principale' })
       .getByRole('link', { name: 'Mes compétences' })
-    const leave = page.getByRole('button', { name: 'Quitter sans enregistrer' })
+    const leave = page.getByRole('button', { name: 'Ne pas enregistrer' })
 
     await link.click()
     await leave.click()
@@ -157,7 +247,8 @@ test.describe('navigation et repères', () => {
       '/consultants',
     )
 
-    await page.getByRole('button', { name: 'Se déconnecter' }).click()
+    await page.getByRole('button', { name: 'Mon compte' }).click()
+    await page.getByRole('menuitem', { name: 'Se déconnecter' }).click()
 
     await expect(page).toHaveURL(/\/connexion/)
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Connexion')
@@ -170,7 +261,8 @@ test.describe('navigation et repères', () => {
     await openAs(page, user('commercial'), { 'GET /consultants': { json: [] } }, '/consultants')
     await page.route('**/api/auth/logout', (route) => route.abort())
 
-    await page.getByRole('button', { name: 'Se déconnecter' }).click()
+    await page.getByRole('button', { name: 'Mon compte' }).click()
+    await page.getByRole('menuitem', { name: 'Se déconnecter' }).click()
 
     await expect(page).toHaveURL(/\/connexion/)
   })

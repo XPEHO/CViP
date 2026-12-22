@@ -1,83 +1,173 @@
 <script setup lang="ts">
-/** Shared layout: skip link, sidebar with the navigation of the role once signed in, and content area where the current view is displayed. */
+/** Shared layout: skip link, folding side bar (bottom bar on a phone) with the navigation of the user, their account menu, and the current view. */
 import { computed } from 'vue'
-import { RouterLink, RouterView, useRouter } from 'vue-router'
+import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
+import { KeyRound, LogOut, Menu, PanelLeftClose, PanelLeftOpen } from '@lucide/vue'
 import { ROLE_LABELS } from '@/api/auth/auth.api'
-import BrandMark from '@/components/BrandMark.vue'
+import ActionMenu from '@/components/ActionMenu.vue'
+import type { MenuAction } from '@/components/ActionMenu.vue'
+import PersonAvatar from '@/components/PersonAvatar.vue'
+import ToastMessage from '@/components/ToastMessage.vue'
+import { useAnnouncer } from '@/composables/useAnnouncer'
+import { useStoredFlag } from '@/composables/useStoredFlag'
 import { canOpen } from '@/router/home'
+import { currentOf, navigationFor } from '@/router/navigation'
 import { RouteName } from '@/router/route-name'
 import { useSessionStore } from '@/stores/session'
 
 const session = useSessionStore()
 const router = useRouter()
+const route = useRoute()
+const { announcement } = useAnnouncer()
 
-/** Entries of the main navigation, in order; each is shown to the users who may open its screen. */
-const NAVIGATION: { name: RouteName; label: string }[] = [
-  { name: RouteName.MyCv, label: 'Mon CV' },
-  { name: RouteName.MySkills, label: 'Mes compétences' },
-  { name: RouteName.MyTraining, label: 'Formations & certifications' },
-  { name: RouteName.MyMissions, label: 'Mes missions' },
-  { name: RouteName.Consultants, label: 'Consultants' },
-  { name: RouteName.Clients, label: 'Clients' },
-  { name: RouteName.Projects, label: 'Projets' },
-  { name: RouteName.Accounts, label: 'Comptes' },
-  { name: RouteName.Referentials, label: 'Référentiels' },
-  { name: RouteName.ChangePassword, label: 'Mot de passe' },
-]
+const folded = useStoredFlag('cvip.sidebar-folded')
+const foldLabel = computed(() => (folded.value ? 'Déplier le menu' : 'Replier le menu'))
 
-/** Navigation of the signed-in user, read from the access rules of the routes. */
-const navigation = computed(() =>
-  NAVIGATION.filter(
-    ({ name }) => session.user && canOpen(session.user, router.resolve({ name }).meta.access),
-  ),
+// A bound URL: the compiler would turn a literal `src` into a module import, and this file is served as is from `public/`.
+const logoUrl = '/cvip-icon.svg'
+
+/** Navigation of the signed-in user, read from the access rules of the routes; empty until their password is their own. */
+const navigation = computed(() => {
+  const user = session.user
+  if (!user || user.must_change_password) return []
+  return navigationFor((name) => canOpen(user, router.resolve({ name }).meta.access))
+})
+const entries = computed(() => navigation.value.flatMap((group) => group.entries))
+
+/** Most entries of the bottom bar, « Tout » aside. */
+const BAR_SIZE = 4
+/** Entries of the bottom bar; « Tout » gives the others. */
+const barEntries = computed(() => entries.value.slice(0, BAR_SIZE))
+/** Whether the current page is one of the entries that only « Tout » gives. */
+const currentInMore = computed(() =>
+  entries.value.slice(BAR_SIZE).some(({ name }) => currentOf(name, route)),
+)
+/** Every entry, for the « Tout » menu of the bottom bar. */
+const allEntries = computed<MenuAction[]>(() =>
+  entries.value.map(({ name, label, icon }) => ({
+    label,
+    icon,
+    run: () => router.push({ name }),
+  })),
 )
 
-const initials = computed(() =>
-  (session.user?.email ?? '')
-    .replaceAll(/[^a-z]/gi, '')
-    .slice(0, 2)
-    .toUpperCase(),
+const userName = computed(() => session.user?.name ?? session.user?.email ?? '')
+const roles = computed(() =>
+  (session.user?.roles ?? []).map((role) => ROLE_LABELS[role]).join(', '),
 )
+
+/** Name of the account button: it repeats the name and the roles written on it. */
+const accountLabel = computed(() => `Mon compte, ${userName.value} ${roles.value}`)
 
 /** Ends the session and goes back to the login page. */
 async function logout(): Promise<void> {
   await session.logout()
   await router.push({ name: RouteName.Login })
 }
+
+/** Actions on the own account. */
+const accountActions = computed<MenuAction[]>(() => [
+  ...(session.user?.must_change_password
+    ? []
+    : [
+        {
+          label: 'Changer le mot de passe',
+          icon: KeyRound,
+          run: () => router.push({ name: RouteName.ChangePassword }),
+        },
+      ]),
+  { label: 'Se déconnecter', icon: LogOut, run: logout },
+])
 </script>
 
 <template>
   <a class="skip-link" href="#contenu">Aller au contenu</a>
-  <div class="shell" :class="{ 'shell--signed-in': session.user }">
+  <div class="shell" :class="{ 'shell--signed-in': session.user, 'shell--folded': folded }">
+    <!-- Two frames, one displayed at a time: the side bar on a computer, the top and bottom bars on a phone. -->
     <header v-if="session.user" class="sidebar">
-      <RouterLink :to="{ name: RouteName.Home }" class="sidebar__brand">
-        <BrandMark />
+      <RouterLink :to="{ name: RouteName.Home }" class="brand" aria-label="CViP, accueil">
+        <img :src="logoUrl" alt="" width="32" height="32" />
+        <span class="sidebar__text">CViP</span>
       </RouterLink>
-      <nav
-        v-if="!session.user.must_change_password"
-        class="sidebar__nav"
-        aria-label="Navigation principale"
-      >
-        <RouterLink v-for="entry in navigation" :key="entry.name" :to="{ name: entry.name }">
-          {{ entry.label }}
-        </RouterLink>
+      <nav v-if="entries.length" class="sidebar__nav" aria-label="Navigation principale">
+        <template v-for="(group, i) in navigation" :key="i">
+          <p v-if="group.title" class="sidebar__title sidebar__text">{{ group.title }}</p>
+          <RouterLink
+            v-for="entry in group.entries"
+            :key="entry.name"
+            :to="{ name: entry.name }"
+            :title="folded ? entry.label : undefined"
+            :aria-current="currentOf(entry.name, route)"
+          >
+            <component :is="entry.icon" aria-hidden="true" :size="20" />
+            <span class="sidebar__label">{{ entry.label }}</span>
+          </RouterLink>
+        </template>
       </nav>
-      <div class="sidebar__user">
-        <span class="sidebar__avatar" aria-hidden="true">{{ initials }}</span>
-        <span class="sidebar__identity">
-          <b>{{ session.user.email }}</b>
-          <span>Rôles : {{ session.user.roles.map((role) => ROLE_LABELS[role]).join(', ') }}</span>
-        </span>
+      <div class="sidebar__foot">
+        <ActionMenu :label="accountLabel" :actions="accountActions" button-class="sidebar__user">
+          <PersonAvatar :name="userName" size="small" />
+          <span class="sidebar__identity sidebar__text">
+            <b>{{ userName }}</b>{{ ' ' }}
+            <span>{{ roles }}</span>
+          </span>
+        </ActionMenu>
+        <button
+          type="button"
+          class="sidebar__fold"
+          :aria-label="foldLabel"
+          :title="foldLabel"
+          @click="folded = !folded"
+        >
+          <component :is="folded ? PanelLeftOpen : PanelLeftClose" aria-hidden="true" :size="18" />
+        </button>
       </div>
-      <button type="button" class="btn btn--small" @click="logout">Se déconnecter</button>
     </header>
-    <main id="contenu" class="shell__content">
+    <header v-if="session.user" class="topbar">
+      <RouterLink :to="{ name: RouteName.Home }" class="brand" aria-label="CViP, accueil">
+        <img :src="logoUrl" alt="" width="32" height="32" />
+        <span>CViP</span>
+      </RouterLink>
+      <ActionMenu label="Mon compte" :actions="accountActions" button-class="topbar__user">
+        <PersonAvatar :name="userName" size="small" />
+      </ActionMenu>
+    </header>
+    <main id="contenu" class="shell__content" tabindex="-1">
       <RouterView />
     </main>
+    <nav v-if="entries.length" class="bottombar" aria-label="Navigation principale">
+      <RouterLink
+        v-for="entry in barEntries"
+        :key="entry.name"
+        :to="{ name: entry.name }"
+        :aria-label="entry.label"
+        :aria-current="currentOf(entry.name, route)"
+        class="bottombar__entry"
+      >
+        <component :is="entry.icon" aria-hidden="true" :size="20" />
+        <span>{{ entry.short ?? entry.label }}</span>
+      </RouterLink>
+      <ActionMenu
+        v-if="entries.length > barEntries.length"
+        label="Tout le menu"
+        :actions="allEntries"
+        :button-class="['bottombar__entry', { 'bottombar__entry--current': currentInMore }]"
+      >
+        <Menu aria-hidden="true" :size="20" />
+        <span>Tout</span>
+      </ActionMenu>
+    </nav>
   </div>
+  <ToastMessage />
+  <p class="visually-hidden" aria-live="polite">
+    <span :key="announcement.id">{{ announcement.text }}</span>
+  </p>
 </template>
 
 <style scoped lang="scss">
+// Below this width the side bar gives way to the top and bottom bars.
+$phone: 56.25rem;
+
 .skip-link {
   position: absolute;
   left: 0.5rem;
@@ -101,13 +191,60 @@ async function logout(): Promise<void> {
     display: grid;
     grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
 
-    @media (width <= 48rem) {
-      grid-template-columns: 1fr;
+    &.shell--folded {
+      grid-template-columns: var(--sidebar-folded-width) minmax(0, 1fr);
+    }
+
+    @media (width <= $phone) {
+      &,
+      &.shell--folded {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: auto minmax(0, 1fr);
+      }
+
+      // Room for the bottom bar, which stays over the page.
+      padding-bottom: 4rem;
     }
   }
 
   &__content {
     min-width: 0;
+
+    // Focused by the skip link only: the whole page needs no frame.
+    &:focus {
+      outline: none;
+    }
+  }
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.625rem;
+  padding: 0.375rem 0.375rem 0.75rem;
+  color: var(--color-on-nav-strong);
+  font-size: 1.0625rem;
+  font-weight: 800;
+  text-decoration: none;
+
+  &:hover {
+    color: var(--color-on-nav-strong);
+  }
+
+  img {
+    flex: none;
+    border-radius: 0.4375rem;
+    box-shadow: 0 0 0 1px var(--color-nav-line);
+  }
+}
+
+.sidebar,
+.topbar {
+  background: var(--color-nav);
+  color: var(--color-on-nav);
+
+  :focus-visible {
+    outline-color: var(--color-on-nav-strong);
   }
 }
 
@@ -117,74 +254,63 @@ async function logout(): Promise<void> {
   align-self: start;
   display: flex;
   flex-direction: column;
-  gap: 1.5rem;
+  gap: 0.25rem;
   height: 100vh;
-  padding: 1.25rem 0.875rem;
-  background: var(--color-surface);
-  border-right: 1px solid var(--color-border);
+  padding: 0.625rem 0.75rem;
+  overflow: auto;
+  scrollbar-color: var(--color-nav-line) transparent;
+  scrollbar-width: thin;
 
-  @media (width <= 48rem) {
-    position: static;
-    height: auto;
-    border-right: none;
-    border-bottom: 1px solid var(--color-border);
-  }
-
-  &__brand {
-    padding: 0 0.5rem;
-    text-decoration: none;
+  @media (width <= $phone) {
+    display: none;
   }
 
   &__nav {
-    display: flex;
-    flex-direction: column;
-    gap: 0.25rem;
+    display: grid;
+    gap: 0.125rem;
+    margin-top: 0.625rem;
 
     a {
-      padding: 0.5rem 0.75rem;
-      border-radius: var(--radius-sm);
-      color: var(--color-text-soft);
+      display: flex;
+      align-items: center;
+      gap: 0.6875rem;
+      min-height: 2.625rem;
+      padding: 0 0.6875rem;
+      border-radius: 0.5625rem;
+      color: inherit;
       font-weight: 600;
       text-decoration: none;
 
+      svg {
+        flex: none;
+      }
+
       &:hover {
-        background: var(--color-background);
-        color: var(--color-text);
+        background: var(--color-nav-hover);
+        color: var(--color-on-nav-strong);
       }
 
-      &.router-link-active {
-        background: var(--color-primary-soft);
-        color: var(--color-primary);
+      &[aria-current] {
+        background: var(--color-nav-active);
+        color: var(--color-on-nav-strong);
+        font-weight: 700;
       }
     }
   }
 
-  &__user {
+  &__title {
+    margin: 0;
+    padding: 0.875rem 0.6875rem 0.25rem;
+    color: var(--color-on-nav-muted);
+    font-size: 0.8125rem;
+  }
+
+  &__foot {
     display: flex;
     align-items: center;
-    gap: 0.625rem;
+    gap: 0.25rem;
     margin-top: auto;
-    padding: 0.625rem;
-    border-radius: var(--radius-md);
-    background: var(--color-background);
-
-    @media (width <= 48rem) {
-      margin-top: 0;
-    }
-  }
-
-  &__avatar {
-    flex: none;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 2rem;
-    height: 2rem;
-    border-radius: 50%;
-    background: var(--color-primary-soft);
-    color: var(--color-primary);
-    font-size: 0.6875rem;
-    font-weight: 800;
+    padding-top: 0.875rem;
   }
 
   &__identity {
@@ -193,16 +319,183 @@ async function logout(): Promise<void> {
     min-width: 0;
     line-height: 1.3;
 
-    b {
+    > * {
       overflow: hidden;
       text-overflow: ellipsis;
-      font-size: 0.8125rem;
+      white-space: nowrap;
+    }
+
+    b {
+      color: inherit;
+      font-weight: 600;
     }
 
     span {
-      font-size: 0.75rem;
-      color: var(--color-muted);
+      color: var(--color-on-nav-muted);
+      font-size: 0.8125rem;
     }
+  }
+
+  // The button of the account menu belongs to the menu component.
+  :deep(.sidebar__user),
+  &__fold {
+    display: flex;
+    align-items: center;
+    border: 0;
+    border-radius: 0.5625rem;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+
+    &:hover {
+      background: var(--color-nav-hover);
+      color: var(--color-on-nav-strong);
+    }
+  }
+
+  :deep(.sidebar__user) {
+    flex: 1;
+    gap: 0.5rem;
+    min-width: 0;
+    height: 3.125rem;
+    padding: 0 0.25rem;
+    text-align: left;
+  }
+
+  &__fold {
+    flex: none;
+    justify-content: center;
+    width: 2rem;
+    height: 2.625rem;
+    padding: 0;
+  }
+}
+
+.shell--folded .sidebar {
+  align-items: center;
+  padding-inline: 0.625rem;
+
+  .sidebar__text {
+    display: none;
+  }
+
+  // Hidden from the eye only: the entries keep their accessible name.
+  .sidebar__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .brand {
+    padding-inline: 0;
+  }
+
+  .sidebar__nav a {
+    position: relative;
+    justify-content: center;
+    width: 2.875rem;
+    padding: 0;
+  }
+
+  .sidebar__foot {
+    flex-direction: column;
+  }
+
+  :deep(.sidebar__user) {
+    flex: none;
+  }
+}
+
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.25rem 0.875rem;
+
+  @media (width <= $phone) {
+    display: flex;
+  }
+
+  .brand {
+    padding: 0.5rem 0;
+  }
+
+  :deep(.topbar__user) {
+    display: grid;
+    place-items: center;
+    width: 2.75rem;
+    height: 2.75rem;
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    cursor: pointer;
+  }
+}
+
+.bottombar {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 5;
+  display: none;
+  border-top: 1px solid var(--color-border);
+  background: var(--color-surface);
+  padding-bottom: env(safe-area-inset-bottom);
+
+  @media (width <= $phone) {
+    display: flex;
+  }
+
+  &__entry,
+  :deep(.bottombar__entry) {
+    display: grid;
+    flex: 1 1 0;
+    justify-items: center;
+    align-content: center;
+    gap: 0.0625rem;
+    min-width: 0;
+    min-height: 3.5rem;
+    padding: 0.375rem 0.125rem;
+    border: 0;
+    background: none;
+    color: var(--color-muted);
+    font: inherit;
+    font-size: 0.75rem;
+    font-weight: 600;
+    text-decoration: none;
+    cursor: pointer;
+
+    > span {
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    &[aria-current],
+    &.bottombar__entry--current {
+      color: var(--color-primary);
+    }
+  }
+}
+
+@media print {
+  // Without its side bar, the grid would leave the page in a narrow column.
+  .shell--signed-in {
+    display: block;
+    padding-bottom: 0;
+  }
+
+  .sidebar,
+  .topbar,
+  .bottombar {
+    display: none;
   }
 }
 </style>
