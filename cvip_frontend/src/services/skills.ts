@@ -45,7 +45,15 @@ export function withSkill<T extends Pick<CvContent, 'skills'>>(
   draft: SkillDraft,
   index: number | null,
 ): T {
-  const skill: CvSkill = { name: draft.name.trim(), level: draft.level, years: draft.years }
+  // Spread first: what the panel does not edit stays with the skill being modified.
+  const skill: CvSkill = {
+    ...(index === null ? {} : content.skills[index]),
+    name: draft.name.trim(),
+    level: draft.level,
+    years: draft.years,
+  }
+  // The new name may belong to another category, which only the server knows.
+  delete skill.category
   return { ...content, skills: putAt(content.skills, skill, index) }
 }
 

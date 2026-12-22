@@ -6,6 +6,7 @@ import {
   EXPERIENCE_KINDS,
   MAX_FEATURED_CATEGORIES,
   MAX_FEATURED_SKILLS,
+  MAX_KEY_SKILLS,
   MAX_SKILL_LEVEL,
 } from 'cvip_cv_render/document'
 import type {
@@ -13,6 +14,7 @@ import type {
   CvContent,
   CvLayout,
   CvSectionId,
+  CvSkill,
   ExperienceKind,
 } from 'cvip_cv_render/document'
 import type { CvVersion, CvVersionStatus } from '../entities/CvVersion.ts'
@@ -54,14 +56,26 @@ const optionalInt = (value: unknown, path: string, min: number, max: number): nu
 const experienceKind = (value: unknown, path: string): ExperienceKind =>
   value === null || value === undefined ? 'mission' : parseEnum(value, path, EXPERIENCE_KINDS)
 
-/** Optional boolean flag of an entry (`hidden`, `featured`), omitted when false. */
+/** Optional boolean flag of an entry (`hidden`, `key`, `featured`), omitted when false. */
 const flag = <K extends string>(key: K, value: unknown) =>
   (value === true ? { [key]: true } : {}) as Partial<Record<K, true>>
+
+/** Refuses the skills when more than `max` of them carry `mark`. */
+const assertAtMostMarked = (
+  skills: CvSkill[],
+  mark: 'key' | 'featured',
+  max: number,
+  label: string,
+): void => {
+  if (skills.filter((skill) => skill[mark]).length > max) {
+    throw validationError(`skills : au plus ${max} compétences ${label}`)
+  }
+}
 
 /** CV content (`identity` fields come from the consultant record and are ignored for the master CV; the master CV does not store `hidden` and `featured` either, and a skill category always comes from the referential). */
 export const parseCvContent = (value: unknown): CvContent => {
   const body = object(value, 'content')
-  return {
+  const content: CvContent = {
     firstName: optionalName(body.first_name, 'first_name') ?? '',
     lastName: optionalName(body.last_name, 'last_name') ?? '',
     jobTitle: optionalName(body.job_title, 'job_title') ?? '',
@@ -77,6 +91,7 @@ export const parseCvContent = (value: unknown): CvContent => {
         level: optionalInt(skill.level, `skills[${i}].level`, 1, MAX_SKILL_LEVEL),
         years: optionalInt(skill.years, `skills[${i}].years`, 0, 60),
         ...flag('hidden', skill.hidden),
+        ...flag('key', skill.key),
         // A hidden skill is not on the CV, so it cannot be put forward either.
         ...flag('featured', skill.hidden !== true && skill.featured),
       }
@@ -137,14 +152,14 @@ export const parseCvContent = (value: unknown): CvContent => {
     sectors: list(body.sectors ?? [], 'sectors').map((sector, i) => name(sector, `sectors[${i}]`)),
     interests: markdown(body.interests, 'interests'),
   }
+  assertAtMostMarked(content.skills, 'key', MAX_KEY_SKILLS, 'clés')
+  return content
 }
 
 /** CV content of a version: as `parseCvContent`, with at most `MAX_FEATURED_SKILLS` skills put forward. */
 export const parseVersionContent = (value: unknown): CvContent => {
   const content = parseCvContent(value)
-  if (content.skills.filter((skill) => skill.featured).length > MAX_FEATURED_SKILLS) {
-    throw validationError(`skills : au plus ${MAX_FEATURED_SKILLS} compétences mises en avant`)
-  }
+  assertAtMostMarked(content.skills, 'featured', MAX_FEATURED_SKILLS, 'mises en avant')
   return content
 }
 

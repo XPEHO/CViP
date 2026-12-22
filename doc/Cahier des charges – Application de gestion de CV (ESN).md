@@ -40,7 +40,7 @@ L'application s'articule autour de cinq modules ; le principe central est un **C
 1. Rubriques du CV :
    1. Identité et titre (prénom, nom ou initiales, intitulé de poste, années d'expérience, photo optionnelle).
    2. Résumé / accroche.
-   3. Compétences techniques et fonctionnelles, avec niveau (ex. 1 à 5) et années de pratique ; leur catégorie vient du référentiel et regroupe les compétences sur le CV.
+   3. Compétences techniques et fonctionnelles, avec niveau (ex. 1 à 5) et années de pratique ; leur catégorie vient du référentiel et regroupe les compétences sur le CV. Le consultant marque au plus 5 compétences « clés » : elles viennent en tête de la rubrique, sur le CV maître et sur ses versions, après celles qu'une version met en avant. La marque est indépendante de cette mise en avant, et une version ne la modifie pas.
    4. Expertise IA : usage professionnel de l'IA par le consultant (outils, pratiques, gains obtenus en mission), rubrique propre du CV.
    5. Langues avec niveau (CECRL A1–C2).
    6. Formation initiale (diplôme, établissement, année).

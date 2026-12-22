@@ -80,6 +80,23 @@ describe('diffVersion', () => {
     assert.deepEqual(diffVersion(master, version), [])
   })
 
+  test('une compétence marquée « clé » sur le maître depuis la copie est un écart', () => {
+    const master = content({ skills: [skill('Vue', { key: true })] })
+    const version = content({ skills: [skill('Vue')] })
+    assert.deepEqual(diffVersion(master, version), [
+      {
+        section: 'skills',
+        entries: [
+          {
+            kind: 'modified',
+            name: 'Vue',
+            changes: [{ field: 'key', before: null, after: 'Oui' }],
+          },
+        ],
+      },
+    ])
+  })
+
   test('une compétence que seul le maître a est ajoutée, celle qu’il n’a plus est supprimée', () => {
     const master = content({ skills: [skill('Vue'), skill('Node')] })
     const version = content({ skills: [skill('Vue'), skill('PHP')] })

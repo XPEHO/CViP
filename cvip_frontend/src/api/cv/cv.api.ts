@@ -39,6 +39,8 @@ export interface CvSkill {
   level: number | null
   years: number | null
   hidden?: boolean
+  /** Marked by the consultant on the master CV: opens the skills, after those a version puts forward. */
+  key?: boolean
   /** Put forward by a version: named under the title and listed first. */
   featured?: boolean
 }
@@ -269,6 +271,7 @@ export type DiffField =
   | 'category'
   | 'level'
   | 'years'
+  | 'key'
   | 'school'
   | 'year'
   | 'organization'

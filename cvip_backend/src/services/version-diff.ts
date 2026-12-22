@@ -39,6 +39,7 @@ export const DIFF_FIELDS = [
   'category',
   'level',
   'years',
+  'key',
   'school',
   'year',
   'organization',
@@ -143,7 +144,12 @@ const diffFields = (master: Fields, version: Fields): DiffEntry[] => {
 const skillItem = (skill: CvContent['skills'][number]): Item => ({
   key: nameKey(skill.name),
   name: skill.name,
-  fields: { category: text(skill.category), level: text(skill.level), years: text(skill.years) },
+  fields: {
+    category: text(skill.category),
+    level: text(skill.level),
+    years: text(skill.years),
+    key: skill.key ? 'Oui' : null,
+  },
 })
 
 /** Language as a list item. */

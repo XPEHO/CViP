@@ -172,14 +172,12 @@ const experienceView = (experience: CvExperience): ExperienceView => ({
   environment: experience.skills,
 })
 
-/** Visible skills, those put forward first (in their order), then the others. */
-const orderedSkills = (skills: CvSkill[]): CvSkill[] => {
-  const visible = skills.filter((skill) => !skill.hidden)
-  return [
-    ...visible.filter((skill) => skill.featured),
-    ...visible.filter((skill) => !skill.featured),
-  ]
-}
+/** Rank of a skill in the list: put forward by the version, then key, then the others. */
+const skillRank = (skill: CvSkill): number => (skill.featured ? 0 : skill.key ? 1 : 2)
+
+/** Visible skills by rank, in their order within a rank. */
+const orderedSkills = (skills: CvSkill[]): CvSkill[] =>
+  skills.filter((skill) => !skill.hidden).sort((a, b) => skillRank(a) - skillRank(b))
 
 /** Skills grouped by category, categories in the order of their first skill. */
 const skillGroups = (skills: CvSkill[]) => {

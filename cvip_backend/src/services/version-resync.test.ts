@@ -126,6 +126,15 @@ describe('resyncVersion', () => {
     ])
   })
 
+  test('la marque « clé » vient du CV maître, jamais de la version', () => {
+    const master = content({ skills: [{ ...skill('Vue'), key: true }, skill('Node')] })
+    const version = content({ skills: [skill('Vue'), { ...skill('Node'), key: true }] })
+
+    const { content: merged } = resyncVersion(master, { content: version, layout: LAYOUT })
+
+    assert.deepEqual(merged.skills, [{ ...skill('Vue'), key: true }, skill('Node')])
+  })
+
   test('rapproche les expériences par type, entreprise et date de début, et garde leur place et leur masquage', () => {
     const master = content({
       experiences: [

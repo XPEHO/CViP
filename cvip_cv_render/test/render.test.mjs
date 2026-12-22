@@ -186,6 +186,28 @@ test('les compétences sont groupées par catégorie, les compétences mises en 
   assert.doesNotMatch(html, /featured|mise en avant/i)
 })
 
+test('les compétences clés ouvrent la rubrique, après celles que la version met en avant', async () => {
+  const html = await page({
+    skills: [
+      { name: 'Vue.js', category: 'Web', level: null, years: null },
+      { name: 'Node.js', category: 'Web', level: null, years: null, key: true },
+      { name: 'Kotlin', category: 'Mobile', level: null, years: null },
+      { name: 'PostgreSQL', category: 'Data', level: null, years: null, key: true },
+      { name: 'Kafka', category: 'Data', level: null, years: null, featured: true },
+    ],
+  })
+  const skills = text(html.slice(html.indexOf('id="s-skills"')))
+  // Kafka (featured), then Node.js and PostgreSQL (key), then the others: the groups follow.
+  const names = ['Data', 'Kafka', 'PostgreSQL', 'Web', 'Node.js', 'Vue.js', 'Mobile', 'Kotlin']
+  const positions = names.map((name) => skills.indexOf(name))
+  assert.deepEqual(
+    positions,
+    [...positions].sort((a, b) => a - b),
+  )
+  // The mark orders the list, it does not name the skills under the title.
+  assert.match(html, /Spécialiste Kafka</)
+})
+
 test('sans compétence mise en avant, pas de ligne « Spécialiste »', async () => {
   assert.doesNotMatch(await page(), /Spécialiste/)
 })
