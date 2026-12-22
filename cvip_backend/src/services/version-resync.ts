@@ -13,13 +13,9 @@ export const nameKey = (text: string) => text.trim().toLowerCase()
 export const experienceKey = (experience: CvExperience) =>
   `${experience.kind}|${nameKey(experience.company)}|${experience.startDate}`
 
-/** Skills indexed by the matching key of their name. */
-export const skillsByName = <S extends Pick<CvSkill, 'name'>>(skills: S[]) =>
-  new Map(skills.map((skill) => [nameKey(skill.name), skill]))
-
 /** Master skills, with the masking and putting forward of the same skill in the version. */
 const mergeSkills = (master: CvSkill[], version: CvSkill[]): CvSkill[] => {
-  const previous = skillsByName(version)
+  const previous = new Map(version.map((skill) => [nameKey(skill.name), skill]))
   return master.map((skill) => {
     const kept = previous.get(nameKey(skill.name))
     return {
@@ -107,7 +103,7 @@ type SkillReference = Pick<CvSkill, 'name' | 'category'>
  * skill renamed or merged, or a category given, changed or taken back, leaves the master CV's own date untouched.
  */
 const skillsDiffer = (master: SkillReference[], version: SkillReference[]) => {
-  const current = skillsByName(master)
+  const current = new Map(master.map((skill) => [nameKey(skill.name), skill]))
   return (
     master.length !== version.length ||
     version.some((skill) => {

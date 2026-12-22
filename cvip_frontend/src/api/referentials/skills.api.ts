@@ -11,16 +11,22 @@ export const SKILL_KIND_LABELS: Record<SkillKind, string> = {
   functional: 'Fonctionnelle',
 }
 
-/** Skill of the referential, as suggested by the API (merged duplicates resolve to their canonical skill). */
-export interface SkillSuggestion {
+/** What every answer about a referential skill holds. */
+interface SkillFields {
   id: string
   name: string
   kind: SkillKind
   category: string | null
 }
 
+/** Skill of the referential, as suggested by the API (merged duplicates resolve to their canonical skill). */
+export interface SkillSuggestion extends SkillFields {
+  /** Active consultants who declared it on their master CV. */
+  consultant_count: number
+}
+
 /** Skill of the referential; a merged duplicate points to its canonical skill and stays disabled. */
-export interface Skill extends SkillSuggestion {
+export interface Skill extends SkillFields {
   active: boolean
   merged_into_id: string | null
 }

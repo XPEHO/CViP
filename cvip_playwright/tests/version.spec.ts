@@ -163,12 +163,7 @@ test.describe('éditeur de version', () => {
                   },
                 ],
               },
-              {
-                section: 'skills',
-                entries: [
-                  { kind: 'added', name: 'Rust', details: [{ field: 'key', value: 'Oui' }] },
-                ],
-              },
+              { section: 'skills', entries: [{ kind: 'added', name: 'Rust' }] },
               { section: 'sectors', entries: [{ kind: 'removed', name: 'Banque' }] },
             ],
           },
@@ -188,7 +183,6 @@ test.describe('éditeur de version', () => {
     const skills = page.getByRole('list', { name: 'Compétences affichées' })
     await expect(skills.getByText('Rust')).toBeVisible()
     await expect(skills.getByText('Ajouté au CV maître')).toBeVisible()
-    await expect(skills.getByText('Compétence clé')).toBeVisible()
     // A section the editor does not edit is drawn under its row of the section list.
     const sectors = page.getByRole('listitem').filter({ hasText: /Secteurs d.activité/ })
     await expect(sectors.getByText('Banque')).toBeVisible()

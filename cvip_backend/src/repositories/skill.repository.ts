@@ -29,12 +29,11 @@ const spec: ReferentialSpec<Skill> = {
 /** Moves the usages of `sourceId` to `targetId`; raw SQL because conflicting rows must be merged. */
 const moveReferences = async (manager: EntityManager, sourceId: string, targetId: string) => {
   // CVs holding both skills: keep a single row, with the best level,
-  // the greatest number of years, the best position and either key mark.
+  // the greatest number of years and the best position.
   await manager.query(
     `UPDATE cv_skill t SET
        level_id = (SELECT l.id FROM skill_level l WHERE l.id IN (t.level_id, s.level_id) ORDER BY l.rank DESC LIMIT 1),
        years = greatest(t.years, s.years),
-       is_key = t.is_key OR s.is_key,
        position = least(t.position, s.position)
      FROM cv_skill s
      WHERE t.skill_id = $2 AND s.skill_id = $1 AND s.cv_id = t.cv_id`,

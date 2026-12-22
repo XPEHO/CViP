@@ -7,6 +7,12 @@ Maquettes des écrans de l'application. Base : artefact claude.ai « CVthèque X
 
 Le [cahier des charges](../Cahier%20des%20charges%20–%20Application%20de%20gestion%20de%20CV%20(ESN).md) reste la référence fonctionnelle : en cas d'écart, il fait foi.
 
+## Révision du 2026-12-22 (CVIP-122)
+
+| Écran | Correction | Référence CDC |
+| --- | --- | --- |
+| 9 · Mes compétences | Marque « Clé » et sa mention en sous-titre retirées : le CV maître liste toutes les compétences, seules les versions mettent en avant ; capture refaite. L'écran livré garde les 5 niveaux (la maquette en montre 4) et les années de pratique saisies par le consultant, ce que dit son panneau « Comment c'est calculé » | §3.1, §3.2 |
+
 ## Écarts des écrans livrés, 2026-12-22 (CVIP-58, CVIP-59)
 
 Les captures des écrans 2, 3 et 8 n'ont pas été refaites. Les écrans livrés s'en écartent sur ces points :

@@ -1,55 +1,105 @@
+import type { Page } from '@playwright/test'
 import { expect, expectNoA11yViolations, test } from './support/fixtures'
 import { openAs, type MockRoutes } from './support/api'
 import { cvContent, inDays, SKILL_LEVELS, user } from './support/data'
 
 /** Referential skill as returned by the suggestions route. */
-const suggestion = (name: string) => ({ id: name, name, kind: 'technical', category: null })
+const suggestion = (name: string, category: string | null, consultant_count: number) => ({
+  id: name,
+  name,
+  kind: 'technical',
+  category,
+  consultant_count,
+})
+
+/** Skill as sent by a save. */
+type SavedSkill = {
+  name: string
+  category?: string | null
+  level: number | null
+  years: number | null
+}
+
+/** Categories the referential gives back to the saved skills, by name. */
+const CATEGORIES: Record<string, string> = { Scrum: 'Agilité', Kafka: 'Data' }
+
+/** API of a screen holding these skills: each save is answered with the categories of the referential. */
+const withSkills = (skills: SavedSkill[]): MockRoutes => ({
+  ...ROUTES,
+  'GET /consultants/c1/cv': {
+    json: { content: { ...cvContent(), skills }, updated_at: inDays(-3) },
+  },
+})
+
+/** `count` skills over two categories. */
+const manySkills = (count: number): SavedSkill[] =>
+  Array.from({ length: count }, (_, i) => ({
+    name: `Compétence fictive ${i + 1}`,
+    category: i % 2 ? 'Outils & technos' : 'Méthodes',
+    level: (i % 5) + 1,
+    years: i % 3 ? i : null,
+  }))
 
 /** API of the screen: the master CV saved back as sent, the scale and the suggestions. */
 const ROUTES: MockRoutes = {
   'GET /consultants/c1/cv': { json: { content: cvContent(), updated_at: inDays(-3) } },
-  'PUT /consultants/c1/cv': ({ body }) => ({
-    json: { content: (body as { content: unknown }).content, updated_at: inDays(0) },
-  }),
+  'PUT /consultants/c1/cv': ({ body }) => {
+    const { content } = body as { content: { skills: SavedSkill[] } }
+    const skills = content.skills.map((skill) => ({
+      category: CATEGORIES[skill.name] ?? null,
+      ...skill,
+    }))
+    return { json: { content: { ...content, skills }, updated_at: inDays(0) } }
+  },
   'GET /skill-levels': { json: SKILL_LEVELS },
   'GET /skills/suggest': ({ query }) => ({
-    json: query.get('q') === 'Typ' ? [suggestion('TypeScript'), suggestion('Type ORM')] : [],
+    json:
+      query.get('q') === 'Typ'
+        ? [suggestion('TypeScript', 'Langages', 31), suggestion('Type ORM', null, 1)]
+        : [],
   }),
 }
 
-/** Skills sent by the last save. */
-type Saved = { content: { skills: { name: string; level: number | null; years: number | null }[] } }
+/** Body of a save. */
+type Saved = { content: { skills: SavedSkill[] } }
+
+/** Rows of the skills of a category. */
+const rowsOf = (page: Page, category: string) =>
+  page.getByRole('list', { name: category }).getByRole('listitem')
+
+/** Checks that nothing scrolls sideways, even on a phone. */
+async function expectNoSidewaysScroll(page: Page): Promise<void> {
+  const [viewport, width] = await page.evaluate<number[]>(
+    '[innerWidth, document.documentElement.scrollWidth]',
+  )
+  expect(width).toBeLessThanOrEqual(viewport!)
+}
 
 test.describe('Mes compétences', () => {
-  test('liste les compétences dans l’ordre du CV, niveau en pastilles et en texte', async ({
-    page,
-  }) => {
+  test('liste les compétences par catégorie, niveau en pastilles et en texte', async ({ page }) => {
     await openAs(page, user('consultant'), ROUTES, '/mon-cv/competences')
 
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Mes compétences')
     await expect(page.getByText('2 compétences déclarées')).toBeVisible()
-    const rows = page
-      .getByRole('list', { name: 'Compétences, dans l’ordre du CV' })
-      .getByRole('listitem')
-    await expect(rows).toHaveCount(2)
-    await expect(rows.nth(0)).toContainText('Scrum')
-    await expect(rows.nth(0)).toContainText('Confirmé')
-    await expect(rows.nth(0)).toContainText('5 ans')
-    await expect(rows.nth(1)).toContainText('Kafka')
-    await expect(rows.nth(1)).toContainText('Intermédiaire')
+    const agile = rowsOf(page, 'Agilité')
+    const data = rowsOf(page, 'Data')
+    await expect(agile).toHaveCount(1)
+    await expect(agile).toContainText('Scrum')
+    await expect(agile).toContainText('Confirmé')
+    await expect(agile).toContainText('5 ans')
+    await expect(data).toContainText('Kafka')
+    await expect(data).toContainText('Intermédiaire')
     await expect(page.getByText('Niveaux : 1 Notions · 2 Débutant')).toBeVisible()
 
-    // Dots and years line up from one row to the next, whatever the length of the level name.
-    const left = async (selector: string, row: number) =>
-      (await rows.nth(row).locator(selector).boundingBox())!.x
-    expect(await left('.meter__dots', 1)).toBeCloseTo(await left('.meter__dots', 0), 0)
-    expect(await left('.skill-row__years', 1)).toBeCloseTo(await left('.skill-row__years', 0), 0)
-
-    // Nothing scrolls sideways, even on a phone.
-    const [viewport, width] = await page.evaluate<number[]>(
-      '[innerWidth, document.documentElement.scrollWidth]',
-    )
-    expect(width).toBeLessThanOrEqual(viewport!)
+    // Dots and years line up from one group to the next, whatever the level name.
+    for (const cell of ['.meter__dots', '.skill-row__years']) {
+      const edge = async (row: typeof agile) => {
+        const box = (await row.locator(cell).boundingBox())!
+        return cell === '.meter__dots' ? box.x : box.x + box.width
+      }
+      expect(await edge(data)).toBeCloseTo(await edge(agile), 0)
+    }
+    await expectNoSidewaysScroll(page)
   })
 
   test('ajoute une compétence choisie au clavier dans le référentiel', async ({ page }) => {
@@ -58,7 +108,10 @@ test.describe('Mes compétences', () => {
 
     await field.fill('Typ')
     const suggestions = page.getByRole('listbox', { name: 'Suggestions' })
-    await expect(suggestions.getByRole('option')).toHaveText(['TypeScript', 'Type ORM'])
+    await expect(suggestions.getByRole('option')).toHaveText([
+      'TypeScript Langages · 31 consultants',
+      'Type ORM Autres compétences · 1 consultant',
+    ])
     await expectNoA11yViolations(page)
     await field.press('ArrowDown')
     await field.press('Enter')
@@ -98,11 +151,7 @@ test.describe('Mes compétences', () => {
       '/mon-cv/competences',
     )
 
-    const kafka = page
-      .getByRole('list', { name: 'Compétences, dans l’ordre du CV' })
-      .getByRole('listitem')
-      .filter({ hasText: 'Kafka' })
-    await expect(kafka).toContainText('Dans 1 expérience, 3 ans')
+    await expect(rowsOf(page, 'Data')).toContainText('Dans 1 expérience, 3 ans')
     const suggestions = page.getByRole('region', { name: 'Repérées dans vos expériences' })
     await suggestions.getByRole('button', { name: 'Ajouter Jira · 2 expériences' }).click()
 
@@ -133,8 +182,9 @@ test.describe('Mes compétences', () => {
     expect(calls.some((call) => call.method === 'PUT')).toBe(false)
   })
 
-  test('modifie, déplace puis retire une compétence', async ({ page }) => {
-    const calls = await openAs(page, user('consultant'), ROUTES, '/mon-cv/competences')
+  test('modifie, déplace dans sa catégorie puis retire une compétence', async ({ page }) => {
+    const skills = [...cvContent().skills, { name: 'Spark', category: 'Data', level: 2, years: 1 }]
+    const calls = await openAs(page, user('consultant'), withSkills(skills), '/mon-cv/competences')
     /** Skills sent by the last save. */
     const lastSaved = () =>
       (calls.findLast((call) => call.method === 'PUT')?.body as Saved).content.skills
@@ -146,15 +196,71 @@ test.describe('Mes compétences', () => {
     await expect(page.getByRole('status')).toHaveText('Compétence modifiée.')
     expect(lastSaved()[1]).toEqual({ name: 'Kafka', level: 3, years: 4 })
 
-    const up = page.getByRole('button', { name: 'Monter la compétence Kafka' })
-    await up.click()
+    const up = page.getByRole('button', { name: 'Monter la compétence Spark' })
+    await up.press('Enter')
     await expect(page.getByRole('status')).toHaveText('Ordre enregistré.')
-    expect(lastSaved().map((skill) => skill.name)).toEqual(['Kafka', 'Scrum'])
+    expect(lastSaved().map((skill) => skill.name)).toEqual(['Scrum', 'Spark', 'Kafka'])
     await expect(up).toBeFocused()
 
     await page.getByRole('button', { name: 'Retirer « Scrum »' }).click()
     await expect(page.getByRole('status')).toHaveText('Compétence retirée.')
-    expect(lastSaved().map((skill) => skill.name)).toEqual(['Kafka'])
+    expect(lastSaved().map((skill) => skill.name)).toEqual(['Spark', 'Kafka'])
+  })
+
+  test('déplace une catégorie entière et signale les flèches sans effet', async ({ page }) => {
+    const calls = await openAs(page, user('consultant'), ROUTES, '/mon-cv/competences')
+    const up = page.getByRole('button', { name: 'Monter la catégorie Data' })
+    await expect(page.getByRole('button', { name: 'Monter la compétence Kafka' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
+    await expect(up).toHaveAttribute('aria-disabled', 'false')
+
+    await up.press('Enter')
+
+    await expect(page.getByRole('status')).toHaveText('Ordre enregistré.')
+    await expect(page.locator('.skill-group__title')).toHaveText(['Data', 'Agilité'])
+    const saved = calls.findLast((call) => call.method === 'PUT')?.body as Saved
+    expect(saved.content.skills.map((skill) => skill.name)).toEqual(['Kafka', 'Scrum'])
+    // Now first: the button says so and keeps the focus.
+    await expect(up).toHaveAttribute('aria-disabled', 'true')
+    await expect(up).toBeFocused()
+    await expectNoSidewaysScroll(page)
+  })
+
+  test('vide le panneau quand la compétence qu’il modifie est retirée', async ({ page }) => {
+    await openAs(page, user('consultant'), ROUTES, '/mon-cv/competences')
+    await page.getByRole('button', { name: 'Modifier « Scrum »' }).click()
+
+    await page.getByRole('button', { name: 'Retirer « Scrum »' }).click()
+
+    await expect(page.getByRole('status')).toHaveText('Compétence retirée.')
+    await expect(page.getByRole('heading', { name: 'Ajouter depuis le référentiel' })).toBeVisible()
+    await expect(page.getByRole('combobox', { name: 'Compétence', exact: true })).toHaveValue('')
+  })
+
+  test('replie une liste longue et l’affiche en entier à la demande', async ({ page }) => {
+    await openAs(page, user('consultant'), withSkills(manySkills(14)), '/mon-cv/competences')
+    const rows = page.locator('.skill-row')
+    await expect(rows).toHaveCount(8)
+
+    const more = page.getByRole('button', { name: 'Afficher les 6 autres compétences' })
+    await expect(more).toHaveAttribute('aria-expanded', 'false')
+    await more.press('Enter')
+
+    await expect(rows).toHaveCount(14)
+    const fold = page.getByRole('button', { name: 'Réduire la liste' })
+    await expect(fold).toHaveAttribute('aria-expanded', 'true')
+    await expect(fold).toBeFocused()
+    await expectNoSidewaysScroll(page)
+  })
+
+  test('explique ce qui est calculé et ce qui est déclaré', async ({ page }) => {
+    await openAs(page, user('consultant'), ROUTES, '/mon-cv/competences')
+
+    const panel = page.getByRole('region', { name: 'Comment c’est calculé' })
+    await expect(panel).toContainText('déduits des expériences de votre CV')
+    await expect(panel).toContainText('Le niveau est déclaratif')
   })
 
   test('demande confirmation avant de quitter la page avec une saisie en cours', async ({

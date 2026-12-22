@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /** Text field with a list of suggestions (ARIA combobox): a suggestion fills the field, free text stays allowed. */
 import { computed, ref } from 'vue'
+import type { ComboboxOption } from '@/utils/combobox-option'
 // The browser refuses to submit the form while the field carries a message.
 import { vValidity } from '@/utils/validity'
 
@@ -9,7 +10,7 @@ const props = withDefaults(
     /** Id of the field, targeted by its `<label for>`. */
     id: string
     /** Suggestions for a trimmed, non-empty query. */
-    suggest: (query: string) => Promise<string[]>
+    suggest: (query: string) => Promise<(string | ComboboxOption)[]>
     required?: boolean
     /** Custom validity message of the field; empty when valid. */
     validity?: string
@@ -20,7 +21,7 @@ const props = withDefaults(
 )
 const value = defineModel<string>({ required: true })
 
-const options = ref<string[]>([])
+const options = ref<ComboboxOption[]>([])
 const open = ref(false)
 /** Index of the highlighted option, -1 when none. */
 const active = ref(-1)
@@ -44,7 +45,7 @@ function close(): void {
 async function refresh(query: string): Promise<void> {
   const request = ++latestRequest
   const trimmed = query.trim()
-  let found: string[] = []
+  let found: (string | ComboboxOption)[] = []
   if (trimmed) {
     try {
       found = await props.suggest(trimmed)
@@ -53,7 +54,7 @@ async function refresh(query: string): Promise<void> {
     }
   }
   if (request !== latestRequest) return
-  options.value = found
+  options.value = found.map((option) => (typeof option === 'string' ? { value: option } : option))
   active.value = -1
   open.value = found.length > 0
 }
@@ -61,7 +62,7 @@ async function refresh(query: string): Promise<void> {
 /** Puts an option in the field and closes the list. */
 function choose(index: number): void {
   const option = options.value[index]
-  if (option !== undefined) value.value = option
+  if (option !== undefined) value.value = option.value
   close()
 }
 
@@ -137,14 +138,15 @@ function onKeydown(event: KeyboardEvent): void {
       <li
         v-for="(option, i) in options"
         :id="optionId(i)"
-        :key="option"
+        :key="option.value"
         role="option"
         :aria-selected="i === active"
         :class="['combobox__option', { 'combobox__option--active': i === active }]"
         @mousedown.prevent
         @click="choose(i)"
       >
-        {{ option }}
+        {{ option.value
+        }}<span v-if="option.detail" class="combobox__detail">{{ ' ' + option.detail }}</span>
       </li>
     </ul>
   </div>
@@ -175,9 +177,18 @@ function onKeydown(event: KeyboardEvent): void {
   box-shadow: 0 0.25rem 1rem rgb(0 0 0 / 12%);
 }
 
+.combobox__detail {
+  color: var(--color-muted);
+  font-size: 0.8125rem;
+  font-weight: 400;
+}
+
 .combobox__option {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: space-between;
+  column-gap: 0.75rem;
   min-height: 2.75rem;
   padding: 0 0.75rem;
   border-radius: var(--radius-sm);

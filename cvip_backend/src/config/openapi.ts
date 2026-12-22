@@ -3,7 +3,6 @@ import {
   CV_SECTION_IDS,
   EXPERIENCE_KINDS,
   MAX_FEATURED_CATEGORIES,
-  MAX_KEY_SKILLS,
   MAX_SKILL_LEVEL,
 } from 'cvip_cv_render/document'
 import { CITATION_RULES } from '../entities/Client.ts'
@@ -725,10 +724,6 @@ const schemas: Json = {
       level: nullable({ type: 'integer', minimum: 1, maximum: MAX_SKILL_LEVEL }),
       years: nullable({ type: 'integer', minimum: 0, maximum: 60 }),
       hidden: { type: 'boolean', description: 'Version seulement : compétence absente du CV' },
-      key: {
-        type: 'boolean',
-        description: `Compétence « clé » du CV maître, placée en tête après les compétences mises en avant ; ${MAX_KEY_SKILLS} au plus. Une version la reprend sans pouvoir la changer`,
-      },
       featured: {
         type: 'boolean',
         description:
