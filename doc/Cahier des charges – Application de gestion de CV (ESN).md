@@ -40,33 +40,33 @@ L'application s'articule autour de cinq modules ; le principe central est un **C
 1. Rubriques du CV :
    1. Identité et titre (prénom, nom ou initiales, intitulé de poste, années d'expérience, photo optionnelle).
    2. Résumé / accroche.
-   3. Compétences techniques et fonctionnelles, avec niveau (ex. 1 à 5) et années de pratique ; leur catégorie vient du référentiel et regroupe les compétences sur le CV.
+   3. Compétences techniques et fonctionnelles, avec niveau (ex. 1 à 5) et années de pratique ; leur catégorie vient de la liste du référentiel (§3.5.2) et regroupe les compétences sur le CV. Le consultant ordonne ses compétences et ses catégories.
    4. Expertise IA : usage professionnel de l'IA par le consultant (outils, pratiques, gains obtenus en mission), rubrique propre du CV.
    5. Langues avec niveau (CECRL A1–C2).
    6. Formation initiale (diplôme, établissement, année).
    7. Formations continues et certifications (organisme, date d'obtention, date d'expiration).
-   8. Expériences : missions ESN (alimentées depuis le module Missions) et expériences antérieures saisies librement ; chaque expérience porte son type (mission ESN ou expérience antérieure), présenté dans deux rubriques distinctes du CV.
+   8. Expériences : missions ESN (alimentées depuis le module Missions, §3.4.4) et expériences antérieures saisies librement ; chaque expérience porte son type (mission ESN ou expérience antérieure), présenté dans deux rubriques distinctes du CV, que le consultant ordonne. Une expérience antérieure a une date de fin et peut porter la mention « Alternance » ou « Stage ». Le consultant peut ajouter une mission ESN absente du module Missions, passée ou en cours.
    9. Secteurs d'activité, centres d'intérêt (option).
-2. Saisie assistée : référentiel de compétences avec autocomplétion pour éviter les doublons (« React » / « ReactJS »).
+2. Saisie assistée : référentiel de compétences avec autocomplétion pour éviter les doublons (« React » / « ReactJS ») ; la recherche indique les compétences déjà présentes dans le CV. Une compétence introuvable se crée à la volée : elle rejoint le CV tout de suite, et les RH la vérifient ou la fusionnent ensuite. Le consultant lui choisit une catégorie dans la liste, ou indique qu'il ne sait pas ; il ne crée pas de catégorie.
 3. Import d'un CV existant (Word / PDF) pour l'amorçage, avec extraction automatique à relire (option, lot 2).
-4. Indicateur de complétude et date de dernière mise à jour ; un CV non mis à jour depuis X mois est signalé comme à mettre à jour dans l'application (pas de relance par e-mail).
+4. Indicateur de complétude et date de dernière mise à jour ; un CV ni modifié ni confirmé pendant un délai en jours, réglé par l'administrateur (180 jours au départ), est signalé comme à mettre à jour dans l'application (pas de relance par e-mail).
 5. Historique des modifications du CV maître.
 6. Workflow de validation par le manager avant publication (à confirmer).
 
 ### 3.2 Versions commerciales du CV
 
 1. Un commercial crée une version à partir du CV maître d'un consultant, éventuellement rattachée à une opportunité ou un client.
-2. Dans une version, il peut : masquer ou réordonner des rubriques et des expériences, réécrire le résumé, l'expertise IA et le titre, mettre en avant des compétences, choisir jusqu'à 3 catégories de compétences adaptées à l'appel d'offres (présentées en tuiles chiffrées sous le profil, après l'expérience globale déduite des années d'expérience), anonymiser (initiales à la place du nom, pas de photo).
+2. Dans une version, il peut : masquer ou réordonner des rubriques et des expériences, réécrire le résumé, l'expertise IA et le titre, choisir et ordonner les compétences et leurs catégories, choisir jusqu'à 3 catégories de compétences adaptées à l'appel d'offres (présentées en tuiles chiffrées sous le profil, après l'expérience globale déduite des années d'expérience), anonymiser (initiales à la place du nom, pas de photo).
 3. Choix de la langue (FR / EN) et du modèle de mise en page.
-4. Une version est un instantané : si le CV maître change ensuite, la version n'est pas modifiée automatiquement ; un indicateur signale l'écart (CV maître modifié, ou compétence renommée, fusionnée ou recatégorisée dans le référentiel) et propose de resynchroniser. La resynchronisation reprend le contenu du CV maître et garde les choix du commercial : titre, résumé et expertise IA réécrits (sauf demande contraire), rubriques et expériences masquées ou réordonnées, compétences et catégories mises en avant, anonymisation.
+4. Une version est un instantané : si le CV maître change ensuite, la version n'est pas modifiée automatiquement ; un indicateur signale l'écart (CV maître modifié, ou compétence renommée, fusionnée ou recatégorisée dans le référentiel) et propose de resynchroniser. La resynchronisation reprend le contenu du CV maître et garde les choix du commercial : titre, résumé et expertise IA réécrits (sauf demande contraire), rubriques et expériences masquées ou réordonnées, choix et ordre des compétences et des catégories, catégories présentées en tuiles, anonymisation.
 5. Statuts d'une version : brouillon, prête, envoyée, archivée. Une version envoyée ou archivée ne se modifie plus et ne se resynchronise pas : le client garde ce qu'il a reçu ; pour envoyer une version corrigée, le commercial la duplique (la copie repart en brouillon), puis la partage. Une version envoyée peut encore être renommée, archivée et partagée à d'autres destinataires. Archiver une version révoque ses liens, et une version archivée ne se partage plus.
 6. Duplication d'une version existante.
 
 ### 3.3 Génération HTML et partage client
 
 1. Rendu HTML du CV (maître ou version) selon un modèle à la charte de l'ESN, responsive, imprimable.
-2. Export PDF depuis le rendu HTML ; téléchargement activable ou non pour chaque lien ; filigrane portant le nom et l'e-mail du destinataire et la date.
-3. Création d'un partage rattaché à un client : le commercial saisit un ou plusieurs destinataires nommés (nom, e-mail). L'application génère pour chacun un **lien personnel** (URL unique non devinable) et un **mot de passe**. Le commercial transmet lui-même le lien et le mot de passe par le canal de son choix (sa messagerie, téléphone, plateforme d'achat) ; l'application n'envoie aucun e-mail. Le lien et le mot de passe peuvent être transmis par deux canaux distincts.
+2. Export PDF depuis le rendu HTML ; téléchargement activable ou non pour chaque lien ; sur un lien partagé, filigrane portant le nom et l'e-mail du destinataire et la date. Le consultant télécharge le PDF de son CV maître, sans filigrane.
+3. Création d'un partage rattaché à un client : le commercial saisit un ou plusieurs destinataires nommés (nom, e-mail). L'application génère pour chacun un **lien personnel** (URL unique non devinable) et un **mot de passe**. Le commercial transmet lui-même le lien et le mot de passe par le canal de son choix (sa messagerie, téléphone, plateforme d'achat) ; l'application n'envoie aucun e-mail. Le lien et le mot de passe peuvent être transmis par deux canaux distincts. Avant la saisie du mot de passe, la page ne montre du partage que les initiales du destinataire et la date de fin de l'accès.
 4. Durées : accès maintenu quelques jours sur le même appareil après saisie du mot de passe ; expiration du partage à la date fixée par le commercial (30 jours par défaut, à confirmer).
 5. Transfert interne chez le client : un lien personnel ne doit pas être retransmis. Un collègue qui a besoin du CV utilise « Demander un accès » sur la page (nom, e-mail, société) ; le commercial valide ou refuse la demande dans l'application, et transmet lui-même le nouveau lien personnel s'il la valide.
 6. Révocation globale du partage ou ciblée sur un destinataire.
@@ -77,10 +77,10 @@ L'application s'articule autour de cinq modules ; le principe central est un **C
 
 ### 3.4 Clients, projets et missions
 
-1. **Clients** : raison sociale, SIRET, secteur (référentiel des secteurs des CV), adresse (adresse, code postal, ville, pays), domaine e-mail, responsable d'affaires (le commercial qui suit le client, par défaut celui qui l'a créé), règle de présentation sur les CV et contacts (nom, fonction, e-mail, téléphone). La règle vaut « citable » (le nom du client apparaît), « anonymisé » (un libellé le remplace, par exemple « Banque régionale », obligatoire dans ce cas) ou « non citable » (le client n'est pas mentionné) ; elle s'applique à toutes les missions chez ce client. Liste et fiche réservées aux commerciaux et aux administrateurs. Un client ne se supprime pas : il s'archive (il quitte la liste, sa fiche et ses contacts ne se modifient plus, son nom et son SIRET restent réservés) et se restaure. Les contacts sont des données personnelles : supprimés avec leur fiche.
+1. **Clients** : raison sociale, SIRET, secteur (référentiel des secteurs des CV), adresse (adresse, code postal, ville, pays), domaine e-mail, responsable d'affaires (le commercial qui suit le client, par défaut celui qui l'a créé), règle de présentation sur les CV et contacts (nom, fonction, e-mail, téléphone). La règle vaut « citable » (le nom du client apparaît), « anonymisé » (un libellé le remplace, par exemple « Banque régionale », obligatoire dans ce cas) ou « non citable » (le client n'est pas mentionné) ; elle s'applique à toutes les missions chez ce client. Liste et fiche réservées aux commerciaux et aux administrateurs ; un consultant qui ajoute une mission absente (§3.4.4) choisit le client par son nom, sans accès au reste de sa fiche. Un client ne se supprime pas : il s'archive (il quitte la liste, sa fiche et ses contacts ne se modifient plus, son nom et son SIRET restent réservés) et se restaure. Les contacts sont des données personnelles : supprimés avec leur fiche.
 2. **Projets** : rattachés à un client ; intitulé (unique chez ce client), description, contexte technique (compétences du référentiel), dates. Un projet est à venir, en cours ou terminé d'après ses dates. Créés et modifiés par les commerciaux et les administrateurs ; un projet ne se supprime que s'il n'a aucune mission.
 3. **Missions** : une mission est la participation d'un consultant à un projet ; affecter un consultant à un projet crée sa mission, et un projet à plusieurs consultants a donc plusieurs missions. Le commercial saisit le rôle, le taux d'occupation (de 1 à 100 %), la date de début et la date de fin (prévue et réelle) ; le consultant complète le contexte de l'équipe, les tâches réalisées et l'environnement technique. Un consultant peut avoir plusieurs missions en même temps. Aucune donnée financière (TJM) n'est gérée.
-4. Une mission terminée alimente automatiquement l'expérience correspondante dans le CV maître du consultant, que celui-ci peut compléter.
+4. Une mission alimente automatiquement l'expérience correspondante dans le CV maître du consultant dès sa date de début, avec la mention « En cours » ; sa fin réelle remplace cette mention. Le poste, le client et les dates suivent la mission, le consultant complète le reste. Si un consultant ajoute lui-même à son CV une mission en cours absente du module, les commerciaux en sont prévenus dans l'application et peuvent la créer ; elle est alors reliée à l'expérience, sans doublon et sans perdre les textes du consultant.
 5. Vue « missions en cours » par consultant, par client et globale ; vue des consultants en intercontrat ou dont la mission se termine dans les N semaines.
 6. Recherche multicritère de consultants : compétences, niveau, disponibilité, localisation, langues, secteur déjà pratiqué.
 
@@ -91,13 +91,13 @@ L'application s'articule autour de cinq modules ; le principe central est un **C
 3. Chaque exigence est rattachée au référentiel de compétences et marquée obligatoire ou souhaitable, avec un poids.
 4. Rapprochement : score d'adéquation par consultant (couverture des exigences obligatoires, puis souhaitables), filtrable par disponibilité à la date de démarrage.
 5. Vue comparative exigences × consultants présélectionnés : exigence couverte, partielle ou manquante, avec l'écart (ex. 2 ans demandés, 1 an déclaré).
-6. Depuis un consultant retenu, création directe d'une version de CV adaptée à l'appel d'offres (compétences demandées mises en avant), puis partage au client.
+6. Depuis un consultant retenu, création directe d'une version de CV adaptée à l'appel d'offres (compétences demandées choisies et placées en premier), puis partage au client.
 7. Suivi : statut (en analyse, répondu, gagné, perdu) et consultants proposés ; un appel d'offres gagné se transforme en projet et missions.
 
 ### 3.5 Administration
 
 1. Gestion des comptes et des rôles ; authentification propre à l'application (e-mail + mot de passe), indépendante du SSO de l'entreprise : le compte est créé par un RH ou un administrateur, qui obtient un mot de passe provisoire généré par l'application et le transmet lui-même à l'utilisateur ; celui-ci doit le changer à la première connexion. En cas d'oubli, un RH ou un administrateur réinitialise le mot de passe de la même façon. L'application n'envoie aucun e-mail.
-2. Gestion des référentiels : compétences, niveaux, certifications, secteurs.
+2. Gestion des référentiels : compétences, catégories de compétences, niveaux, certifications, secteurs. Les catégories forment une liste gérée par les RH et les administrateurs ; elles se renomment et se fusionnent, et ne se suppriment que vides.
 3. Gestion des modèles de CV (HTML/CSS) et de la charte graphique.
 4. Désactivation d'un consultant qui quitte l'ESN, avec règles de conservation et d'anonymisation.
 5. Journal d'audit des actions sensibles (partages, consultations, exports, suppressions).
@@ -195,7 +195,7 @@ Ces questions conditionnent le modèle de données ou le chiffrage ; les cocher 
 
 - [ ] Le consultant peut-il tout modifier seul, ou faut-il une validation manager / RH avant usage commercial ?
 - [ ] Liste définitive des rubriques ; photo autorisée ou non ?
-- [ ] Référentiel de compétences imposé (liste fermée) ou saisie libre normalisée a posteriori ?
+- [x] Référentiel de compétences imposé (liste fermée) ou saisie libre normalisée a posteriori ? **Décision : saisie libre, vérifiée ensuite par les RH ; seules les catégories forment une liste fermée (§3.1.2, §3.5.2).**
 - [ ] Échelle des niveaux de compétence (1–5, débutant / confirmé / expert…) ?
 - [ ] CV bilingue FR/EN : traduction saisie par le consultant, par le commercial, ou assistée ?
 
