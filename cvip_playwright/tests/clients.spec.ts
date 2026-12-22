@@ -24,6 +24,8 @@ const sheet = (values: Record<string, unknown> = {}) => ({
   city: 'Nantes',
   country: 'France',
   email_domain: 'banque-ouest.example',
+  citation_rule: 'citable',
+  anonymized_label: null,
   owner_id: 'u-commercial',
   owner_name: 'Sophie Exemple',
   archived_at: null,
@@ -62,6 +64,7 @@ const pageOf = (items: unknown[], total = items.length) => ({ items, total })
 const REFERENCES: MockRoutes = {
   'GET /sectors': { json: SECTORS },
   'GET /clients/owners': { json: OWNERS },
+  'GET /projects': { json: { items: [], total: 0 } },
 }
 
 test.describe('liste des clients', () => {
@@ -199,6 +202,8 @@ test.describe('liste des clients', () => {
     await page.getByLabel('SIRET (facultatif)').fill('123 456 789 00012')
     await page.getByLabel('Secteur (facultatif)').selectOption('s2')
     await page.getByLabel('Ville (facultatif)').fill('Lille')
+    await page.getByLabel('Présentation sur les CV').selectOption('Anonymisé')
+    await page.getByLabel('Libellé anonymisé').fill('Banque régionale')
     await page.getByRole('button', { name: 'Créer le client' }).click()
 
     await expect(page).toHaveURL('/clients/c9')
@@ -212,6 +217,8 @@ test.describe('liste des clients', () => {
       city: 'Lille',
       country: null,
       email_domain: null,
+      citation_rule: 'anonymized',
+      anonymized_label: 'Banque régionale',
       owner_id: 'u-commercial',
     })
   })
@@ -304,6 +311,41 @@ test.describe('fiche client', () => {
       'tel:+33123456789',
     )
     await expect(page.getByRole('navigation', { name: 'Fil d’Ariane' })).toContainText('Clients')
+  })
+
+  test('liste les projets du client et ouvre le formulaire d’un nouveau', async ({ page }) => {
+    await openSheet(page, {
+      'GET /projects': {
+        json: {
+          items: [
+            {
+              id: 'j1',
+              name: 'Refonte du portail',
+              client_id: 'c1',
+              client_name: 'Banque Ouest',
+              start_on: '2026-02-01',
+              end_on: null,
+              status: 'ongoing',
+              consultant_count: 2,
+              skills: [],
+            },
+          ],
+          total: 1,
+        },
+      },
+      'GET /projects/skills': { json: [] },
+      'GET /clients': { json: pageOf([row()]) },
+    })
+    const projects = page.getByRole('region', { name: 'Projets chez ce client' })
+    await expect(projects).toContainText('2 consultants')
+    await expect(projects.getByRole('link', { name: 'Refonte du portail' })).toHaveAttribute(
+      'href',
+      '/projets/j1',
+    )
+    await expectNoA11yViolations(page)
+    await projects.getByRole('link', { name: 'Créer un projet' }).click()
+    await expect(page.getByRole('heading', { name: 'Nouveau projet' })).toBeFocused()
+    await expect(page.getByLabel('Client', { exact: true }).first()).toHaveValue('c1')
   })
 
   test('modifie la fiche', async ({ page }) => {

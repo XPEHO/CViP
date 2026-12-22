@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { expiresBeforeObtained, formatDate, isExpired, isExpiringSoon } from './certification'
+import { expiresBeforeObtained, isExpired, isExpiringSoon } from './certification'
+import { formatDate } from '@/utils/date'
 
 describe('certification', () => {
   it('est expirée quand sa date d’expiration est passée, pas le jour même', () => {

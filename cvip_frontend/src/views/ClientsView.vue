@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** List of the clients for the commercial team: search, filters, archived clients on request, pages, and the form of a new client. */
-import { computed, nextTick, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { createClient, listClients } from '@/api/clients/clients.api'
 import type { ClientFilters, ClientSummary, ClientValues } from '@/api/clients/clients.api'
@@ -8,6 +8,7 @@ import ClientForm from '@/components/ClientForm.vue'
 import DataTable from '@/components/DataTable.vue'
 import { useActionStatus } from '@/composables/useActionStatus'
 import { useClientOptions } from '@/composables/useClientOptions'
+import { usePagedList } from '@/composables/usePagedList'
 import { RouteName } from '@/router/route-name'
 import { countOf } from '@/services/text'
 import { useSessionStore } from '@/stores/session'
@@ -17,14 +18,8 @@ const router = useRouter()
 const { status, pending, attempt } = useActionStatus()
 const { sectors, owners, loadSectors, loadOwners } = useClientOptions()
 
-const clients = ref<ClientSummary[]>([])
-const total = ref(0)
 const filters = reactive({ q: '', sector_id: '', mine: false, include_archived: false })
 const creating = ref(false)
-const table = ref<HTMLElement | null>(null)
-
-const count = computed(() => countOf(total.value, 'client', 'clients'))
-const hasMore = computed(() => clients.value.length < total.value)
 
 /** Filters the user has set; the others are left out of the request. */
 function activeFilters(): ClientFilters {
@@ -40,37 +35,16 @@ function activeFilters(): ClientFilters {
 const place = (client: ClientSummary): string =>
   [client.sector_name, client.city].filter(Boolean).join(' · ')
 
-/** Number of the latest search: a slower answer to an earlier one must not replace the list. */
-let latestSearch = 0
-/** Filters of the latest search, which the next pages keep reading with. */
-let applied: ClientFilters = {}
-
-/** Loads the first page of the clients matching the filters. */
-async function search(): Promise<void> {
-  const ticket = ++latestSearch
-  applied = activeFilters()
-  await attempt(async () => {
-    const page = await listClients(applied)
-    if (ticket !== latestSearch) return
-    clients.value = page.items
-    total.value = page.total
-  })
-}
-
-/** Appends the next page to the list and moves the focus to its first client. */
-async function loadMore(): Promise<void> {
-  const ticket = latestSearch
-  const loaded = clients.value.length
-  const added = await attempt(async () => {
-    const page = await listClients({ ...applied, offset: loaded })
-    if (ticket !== latestSearch) return
-    clients.value = [...clients.value, ...page.items]
-    total.value = page.total
-  })
-  if (!added) return
-  await nextTick()
-  table.value?.querySelectorAll<HTMLAnchorElement>('tbody a')[loaded]?.focus()
-}
+const {
+  items: clients,
+  total,
+  hasMore,
+  table,
+  load,
+  search,
+  loadMore,
+} = usePagedList(listClients, activeFilters, attempt)
+const count = computed(() => countOf(total.value, 'client', 'clients'))
 
 /** Opens the form of a new client once its choices are loaded. */
 async function openForm(): Promise<void> {
@@ -85,14 +59,11 @@ async function create(values: ClientValues): Promise<void> {
   })
 }
 
-onMounted(() => {
-  applied = activeFilters()
-  return attempt(async () => {
-    const [page] = await Promise.all([listClients(applied), loadSectors()])
-    clients.value = page.items
-    total.value = page.total
-  })
-})
+onMounted(() =>
+  attempt(async () => {
+    await Promise.all([load(), loadSectors()])
+  }),
+)
 </script>
 
 <template>

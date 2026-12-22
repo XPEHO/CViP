@@ -1,10 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { ClientValues } from './clients.api'
 import { request } from '../core/http-client'
 import {
   addClientContact,
   archiveClient,
   createClient,
   getClient,
+  listAllClients,
   listClientOwners,
   listClients,
   removeClientContact,
@@ -33,6 +35,17 @@ describe('clients.api', () => {
     expect(request).toHaveBeenLastCalledWith('/clients?offset=50')
   })
 
+  it('lit tous les clients, page après page', async () => {
+    vi.mocked(request)
+      .mockResolvedValueOnce({ items: [{ id: 'a' }, { id: 'b' }], total: 3 })
+      .mockResolvedValueOnce({ items: [{ id: 'c' }], total: 3 })
+    expect((await listAllClients()).map(({ id }) => id)).toEqual(['a', 'b', 'c'])
+    expect(request).toHaveBeenLastCalledWith('/clients?limit=200&offset=2')
+
+    vi.mocked(request).mockResolvedValueOnce({ items: [], total: 4 })
+    expect(await listAllClients()).toEqual([])
+  })
+
   it('lit un client et les responsables possibles', async () => {
     await getClient('c1')
     expect(request).toHaveBeenLastCalledWith('/clients/c1')
@@ -41,7 +54,7 @@ describe('clients.api', () => {
   })
 
   it('crée et modifie un client', async () => {
-    const values = {
+    const values: ClientValues = {
       name: 'Client Exemple',
       siret: null,
       sector_id: null,
@@ -50,6 +63,8 @@ describe('clients.api', () => {
       city: 'Nantes',
       country: null,
       email_domain: null,
+      citation_rule: 'citable',
+      anonymized_label: null,
       owner_id: 'u1',
     }
     await createClient(values)

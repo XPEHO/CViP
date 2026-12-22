@@ -1,6 +1,6 @@
 # CViP
 
-Gestion des CV des consultants d'une ESN : chaque consultant tient son CV maître, les commerciaux en tirent des versions adaptées à un client et les partagent par un lien personnel protégé par mot de passe, sans envoyer de fichier. Le périmètre et les règles métier sont dans le [cahier des charges](<doc/Cahier%20des%20charges%20–%20Application%20de%20gestion%20de%20CV%20(ESN).md>).
+Gestion des CV des consultants d'une ESN : chaque consultant tient son CV maître, les commerciaux en tirent des versions adaptées à un client et les partagent par un lien personnel protégé par mot de passe, sans envoyer de fichier. L'application sert aussi de référentiel des clients, de leurs projets et des missions : le commercial affecte les consultants aux projets, chacun décrit ensuite sa mission. Le périmètre et les règles métier sont dans le [cahier des charges](<doc/Cahier%20des%20charges%20–%20Application%20de%20gestion%20de%20CV%20(ESN).md>).
 
 Monorepo (npm workspaces) :
 

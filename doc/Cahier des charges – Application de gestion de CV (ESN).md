@@ -77,9 +77,9 @@ L'application s'articule autour de cinq modules ; le principe central est un **C
 
 ### 3.4 Clients, projets et missions
 
-1. **Clients** : raison sociale, SIRET, secteur (référentiel des secteurs des CV), adresse (adresse, code postal, ville, pays), domaine e-mail, responsable d'affaires (le commercial qui suit le client, par défaut celui qui l'a créé) et contacts (nom, fonction, e-mail, téléphone). Liste et fiche réservées aux commerciaux et aux administrateurs. Un client ne se supprime pas : il s'archive (il quitte la liste, sa fiche et ses contacts ne se modifient plus, son nom et son SIRET restent réservés) et se restaure. Les contacts sont des données personnelles : supprimés avec leur fiche.
-2. **Projets** : rattachés à un client ; intitulé, description, contexte technique, dates.
-3. **Missions** : rattachées à un projet ; un ou plusieurs consultants, chacun avec son rôle, sa date de début, sa date de fin (prévue et réelle), ses tâches réalisées et l'environnement technique.
+1. **Clients** : raison sociale, SIRET, secteur (référentiel des secteurs des CV), adresse (adresse, code postal, ville, pays), domaine e-mail, responsable d'affaires (le commercial qui suit le client, par défaut celui qui l'a créé), règle de présentation sur les CV et contacts (nom, fonction, e-mail, téléphone). La règle vaut « citable » (le nom du client apparaît), « anonymisé » (un libellé le remplace, par exemple « Banque régionale », obligatoire dans ce cas) ou « non citable » (le client n'est pas mentionné) ; elle s'applique à toutes les missions chez ce client. Liste et fiche réservées aux commerciaux et aux administrateurs. Un client ne se supprime pas : il s'archive (il quitte la liste, sa fiche et ses contacts ne se modifient plus, son nom et son SIRET restent réservés) et se restaure. Les contacts sont des données personnelles : supprimés avec leur fiche.
+2. **Projets** : rattachés à un client ; intitulé (unique chez ce client), description, contexte technique (compétences du référentiel), dates. Un projet est à venir, en cours ou terminé d'après ses dates. Créés et modifiés par les commerciaux et les administrateurs ; un projet ne se supprime que s'il n'a aucune mission.
+3. **Missions** : une mission est la participation d'un consultant à un projet ; affecter un consultant à un projet crée sa mission, et un projet à plusieurs consultants a donc plusieurs missions. Le commercial saisit le rôle, le taux d'occupation (de 1 à 100 %), la date de début et la date de fin (prévue et réelle) ; le consultant complète le contexte de l'équipe, les tâches réalisées et l'environnement technique. Un consultant peut avoir plusieurs missions en même temps. Aucune donnée financière (TJM) n'est gérée.
 4. Une mission terminée alimente automatiquement l'expérience correspondante dans le CV maître du consultant, que celui-ci peut compléter.
 5. Vue « missions en cours » par consultant, par client et globale ; vue des consultants en intercontrat ou dont la mission se termine dans les N semaines.
 6. Recherche multicritère de consultants : compétences, niveau, disponibilité, localisation, langues, secteur déjà pratiqué.
@@ -108,7 +108,7 @@ Le CV maître est l'entité pivot : il appartient à un consultant, se décompos
 
 &#91;embedded content: modèle de données · 14 entités\]
 
-L'affectation est la table de liaison qui permet d'avoir plusieurs consultants sur une mission et plusieurs missions (successives ou simultanées) par consultant. Un lien de partage contenant plusieurs CV impliquerait une relation n – n entre liens et versions (voir points à éclaircir).
+La mission relie un consultant à un projet : un projet a plusieurs consultants par autant de missions, et un consultant plusieurs missions (successives ou simultanées). Un lien de partage contenant plusieurs CV impliquerait une relation n – n entre liens et versions (voir points à éclaircir).
 
 Un appel d'offres, rattaché à un client, porte ses exigences, chacune liée au référentiel de compétences. Une proposition associe un consultant à un appel d'offres, avec son score d'adéquation et la version de CV envoyée ; un appel d'offres gagné donne naissance à un projet.
 
@@ -219,9 +219,9 @@ Ces questions conditionnent le modèle de données ou le chiffrage ; les cocher 
 **Clients, projets, missions**
 
 - [ ] Ces données existent-elles déjà ailleurs (CRM, ERP, outil de CRA) ? Si oui, laquelle fait foi et faut-il synchroniser ?
-- [ ] Une mission = un bon de commande, ou une affectation d'un consultant ? Un consultant peut-il être sur deux missions en même temps (temps partiel) ?
-- [ ] Faut-il gérer le taux d'occupation (%), le TJM ou d'autres données financières ? (sensibles : à cloisonner)
-- [ ] Les missions d'un client confidentiel doivent-elles être anonymisées dans les CV (« grand compte bancaire ») ?
+- [x] Une mission = un bon de commande, ou une affectation d'un consultant ? Un consultant peut-il être sur deux missions en même temps (temps partiel) ? **Décision : une mission est l'affectation d'un consultant à un projet ; un consultant peut être sur plusieurs missions en même temps (§3.4.3).**
+- [x] Faut-il gérer le taux d'occupation (%), le TJM ou d'autres données financières ? (sensibles : à cloisonner) **Décision : le taux d'occupation seulement, par mission ; aucune donnée financière.**
+- [x] Les missions d'un client confidentiel doivent-elles être anonymisées dans les CV (« grand compte bancaire ») ? **Décision : règle par client (citable, anonymisé avec un libellé, non citable), saisie sur sa fiche (§3.4.1).**
 - [ ] Faut-il gérer les sous-traitants / freelances en plus des salariés ?
 - [ ] Appels d'offres : sous quels formats arrivent-ils (PDF, Word, plateformes d'achat public, portails clients) et en quel volume par mois ?
 - [ ] Une extraction automatique par IA est-elle acceptable au regard de la confidentialité des documents clients ? Si oui, avec quel hébergement ?

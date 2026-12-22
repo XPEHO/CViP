@@ -107,7 +107,7 @@ describe('MySkillsView', () => {
       level(1, 'Notions'),
       level(5, 'Expert'),
     ])
-    vi.mocked(skillsApi.suggestSkills).mockResolvedValue([])
+    vi.mocked(skillsApi.suggestSkillNames).mockResolvedValue([])
   })
 
   afterEach(() => {

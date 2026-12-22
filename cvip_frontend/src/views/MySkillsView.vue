@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /** "Mes compétences" page of the consultant: the skills of the master CV in their order, those its experiences cite without declaring them, and a panel to add or edit one. */
 import { computed, nextTick, ref } from 'vue'
-import { suggestSkills } from '@/api/referentials/skills.api'
+import { suggestSkillNames } from '@/api/referentials/skills.api'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import SkillEntryForm from '@/components/SkillEntryForm.vue'
 import SkillList from '@/components/SkillList.vue'
@@ -51,11 +51,6 @@ const legend = computed(() =>
 const countText = computed(() =>
   countOf(content.value?.skills.length ?? 0, 'compétence déclarée', 'compétences déclarées'),
 )
-
-/** Names of the referential skills matching what the consultant types. */
-async function suggestNames(query: string): Promise<string[]> {
-  return (await suggestSkills(query)).map((skill) => skill.name)
-}
 
 /** Opens the panel on a skill to edit, or empties it to add one, and moves the focus to its name. */
 async function startEntry(index: number | null = null): Promise<void> {
@@ -138,7 +133,7 @@ async function move(index: number, delta: number): Promise<void> {
         :duplicate="duplicate"
         :pending="pending"
         :levels="levels"
-        :suggest="suggestNames"
+        :suggest="suggestSkillNames"
         @submit="submit"
         @cancel="startEntry()"
       />

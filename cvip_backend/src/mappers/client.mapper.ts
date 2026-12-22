@@ -1,5 +1,6 @@
 /** Reading of the client bodies and queries, and JSON form of a client with its contacts. */
 import type { Request } from 'express'
+import { CITATION_RULES } from '../entities/Client.ts'
 import type {
   ClientChange,
   ClientDetail,
@@ -13,16 +14,22 @@ import {
   parseEmail,
   parsePhone,
   parseQueryBoolean,
-  parseQueryLimit,
-  parseQueryOffset,
   parseQueryString,
+  parseQueryUuid,
   parseUuid,
 } from '../utils/validation.ts'
 import type { FieldSpecs } from '../utils/validation.ts'
-import { getBody, toResponse } from './http.mapper.ts'
+import { getBody, getPageQuery, toResponse } from './http.mapper.ts'
 
 /** Longest values accepted, mirrored by the `CHECK` constraints of the tables. */
-export const CLIENT_LIMITS = { name: 200, address: 300, postalCode: 20, place: 100, person: 150 }
+export const CLIENT_LIMITS = {
+  name: 200,
+  address: 300,
+  postalCode: 20,
+  place: 100,
+  person: 150,
+  label: 200,
+}
 
 /** Domain name: dot-separated labels of letters, digits and inner hyphens (no backtracking). */
 const DOMAIN_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*(?:\.[a-z0-9]+(?:-[a-z0-9]+)*)+$/
@@ -66,6 +73,8 @@ const CLIENT_FIELDS: FieldSpecs = {
   city: { type: 'text', max: CLIENT_LIMITS.place },
   country: { type: 'text', max: CLIENT_LIMITS.place },
   email_domain: { type: 'custom', parse: parseEmailDomain },
+  citation_rule: { type: 'enum', values: CITATION_RULES },
+  anonymized_label: { type: 'text', max: CLIENT_LIMITS.label },
   // A client always has an owner: `owner_id` cannot be cleared.
   owner_id: { type: 'custom', parse: parseUuid },
 }
@@ -88,6 +97,8 @@ export const getClientInput = (req: Request): ClientInput =>
     city: null,
     country: null,
     emailDomain: null,
+    citationRule: 'citable',
+    anonymizedLabel: null,
     ...getBody(req, CLIENT_FIELDS),
   }) as ClientInput
 
@@ -111,22 +122,14 @@ export const getContactChange = (req: Request): ContactChange =>
 /** Identifier `:contactId` of the route. */
 export const getContactId = (req: Request): string => parseUuid(req.params.contactId, 'contactId')
 
-/** Most clients in a page when the request does not say. */
-export const DEFAULT_PAGE_SIZE = 50
-
-/** Most clients a page may hold. */
-export const MAX_PAGE_SIZE = 200
-
 /** List criteria: `q`, `sector_id`, `mine`, `include_archived`, `limit` and `offset`. */
 export const getClientFilter = (req: Request): ClientListRequest => {
-  const sectorId = parseQueryString(req.query.sector_id, 'sector_id')
   return {
     q: parseQueryString(req.query.q, 'q')?.trim() || undefined,
-    sectorId: sectorId === undefined ? undefined : parseUuid(sectorId, 'sector_id'),
+    sectorId: parseQueryUuid(req.query.sector_id, 'sector_id'),
     mine: parseQueryBoolean(req.query.mine, 'mine'),
     includeArchived: parseQueryBoolean(req.query.include_archived, 'include_archived'),
-    limit: parseQueryLimit(req.query.limit, { fallback: DEFAULT_PAGE_SIZE, max: MAX_PAGE_SIZE }),
-    offset: parseQueryOffset(req.query.offset),
+    ...getPageQuery(req),
   }
 }
 

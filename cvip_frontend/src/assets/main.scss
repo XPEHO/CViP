@@ -105,6 +105,10 @@ a {
     margin: 0;
     color: var(--color-muted);
     font-size: 0.8125rem;
+
+    a {
+      color: inherit;
+    }
   }
 
   h1 {
@@ -434,6 +438,20 @@ textarea {
   &--success {
     background: var(--color-success-soft);
     color: var(--color-success);
+  }
+}
+
+// Row of badges, on a list or a paragraph.
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  .badge {
+    white-space: normal;
   }
 }
 

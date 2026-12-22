@@ -7,6 +7,8 @@ import type { Sector } from './entities/Sector.ts'
 import { createCertificationRepository } from './repositories/certification.repository.ts'
 import { createClientRepository } from './repositories/client.repository.ts'
 import { createCvRepository } from './repositories/cv.repository.ts'
+import { createMissionRepository } from './repositories/mission.repository.ts'
+import { createProjectRepository } from './repositories/project.repository.ts'
 import { createSectorRepository } from './repositories/sector.repository.ts'
 import { createSkillLevelRepository } from './repositories/skill-level.repository.ts'
 import { createSkillRepository } from './repositories/skill.repository.ts'
@@ -18,6 +20,10 @@ import { createClientService } from './services/client.service.ts'
 import type { ClientService } from './services/client.service.ts'
 import { createCvService } from './services/cv.service.ts'
 import type { CvService } from './services/cv.service.ts'
+import { createMissionService } from './services/mission.service.ts'
+import type { MissionService } from './services/mission.service.ts'
+import { createProjectService } from './services/project.service.ts'
+import type { ProjectService } from './services/project.service.ts'
 import { createMergeableReferentialService } from './services/referential.service.ts'
 import type { MergeableReferentialService } from './services/referential.service.ts'
 import { createSkillLevelService } from './services/skill-level.service.ts'
@@ -51,6 +57,8 @@ export interface AppServices {
   certifications: MergeableReferentialService<Certification>
   cv: CvService
   clients: ClientService
+  projects: ProjectService
+  missions: MissionService
   /** Rejects when the database does not answer. */
   pingDatabase: () => Promise<unknown>
 }
@@ -98,6 +106,16 @@ export const createServices = (dataSource: DataSource): AppServices => {
       },
     },
   })
+  /** Skills of the names typed on a project or a mission, each once (two names may be merged into one skill). */
+  const resolveSkills = async (names: string[]) => [
+    ...new Set(await Promise.all(names.map(async (name) => (await skills.resolve(name)).skill.id))),
+  ]
+  const missionRepository = createMissionRepository(dataSource)
+  const projects = createProjectService(
+    createProjectRepository(dataSource),
+    missionRepository,
+    resolveSkills,
+  )
   return {
     auth,
     skills,
@@ -106,6 +124,8 @@ export const createServices = (dataSource: DataSource): AppServices => {
     certifications: createMergeableReferentialService(createCertificationRepository(dataSource)),
     cv,
     clients: createClientService(createClientRepository(dataSource), users),
+    projects,
+    missions: createMissionService(missionRepository, projects, resolveSkills),
     pingDatabase: () => dataSource.query('SELECT 1'),
   }
 }

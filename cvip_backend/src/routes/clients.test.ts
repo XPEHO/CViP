@@ -124,6 +124,8 @@ describe('fiche client', () => {
         city: 'Nantes',
         country: 'France',
         email_domain: 'banque-ouest.example',
+        citation_rule: 'citable',
+        anonymized_label: null,
         owner_id: undefined,
         owner_name: 'commercial@example.com',
         archived_at: null,

@@ -20,6 +20,13 @@ export class ClientDuplicateError extends Error {
   }
 }
 
+/** The rule `anonymized` needs a label to show instead of the name of the client. */
+export class ClientLabelRequiredError extends Error {
+  constructor() {
+    super('Un libellé est obligatoire pour anonymiser le client sur les CV.')
+  }
+}
+
 /** The sector or the business owner chosen cannot be used (unknown, disabled, merged, or not allowed to follow clients). */
 export class ClientInvalidReferenceError extends Error {
   constructor(field: 'sector_id' | 'owner_id') {

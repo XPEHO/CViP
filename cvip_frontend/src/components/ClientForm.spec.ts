@@ -23,6 +23,8 @@ const CLIENT: Client = {
   city: 'Nantes',
   country: 'France',
   email_domain: 'client.example',
+  citation_rule: 'citable',
+  anonymized_label: null,
   owner_id: 'u2',
   owner_name: 'Alex Fictif',
   archived_at: null,
@@ -63,6 +65,8 @@ describe('ClientForm', () => {
           city: null,
           country: null,
           email_domain: null,
+          citation_rule: 'citable',
+          anonymized_label: null,
           owner_id: 'u1',
         },
       ],
@@ -92,6 +96,8 @@ describe('ClientForm', () => {
         city: 'Nantes',
         country: 'France',
         email_domain: 'banque-ouest.example',
+        citation_rule: 'citable',
+        anonymized_label: null,
         owner_id: 'u2',
       },
     ])
@@ -137,5 +143,22 @@ describe('ClientForm', () => {
     await wrapper.get('button[type="button"]').trigger('click')
     expect(wrapper.emitted('cancel')).toHaveLength(1)
     expect(wrapper.emitted('submit')).toBeUndefined()
+  })
+
+  it('demande un libellé pour un client anonymisé, et l’oublie sinon', async () => {
+    const wrapper = mountForm({ client: CLIENT })
+    expect(wrapper.find('#client-anonymized-label').exists()).toBe(false)
+    await wrapper.get('#client-citation-rule').setValue('anonymized')
+    const label = wrapper.get('#client-anonymized-label')
+    expect(label.attributes('required')).toBeDefined()
+    await label.setValue(' Banque régionale ')
+    await wrapper.get('form').trigger('submit')
+    await wrapper.get('#client-citation-rule').setValue('not_citable')
+    await wrapper.get('form').trigger('submit')
+
+    expect(wrapper.emitted('submit')).toMatchObject([
+      [{ citation_rule: 'anonymized', anonymized_label: 'Banque régionale' }],
+      [{ citation_rule: 'not_citable', anonymized_label: null }],
+    ])
   })
 })

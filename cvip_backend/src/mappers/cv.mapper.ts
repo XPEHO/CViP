@@ -22,23 +22,21 @@ import type { ConsultantSummary, StoredCv } from '../repositories/cv.repository.
 import type { ShareWithRecipients, VersionSummary } from '../repositories/version.repository.ts'
 import { validationError } from '../utils/api-error.ts'
 import {
+  parseDate as optionalDate,
   parseEmail,
   parseEnum,
+  parseInteger,
+  parseList,
+  parseMarkdown as markdown,
   parseName as name,
   parseObject as object,
   rejectUnknownKeys,
 } from '../utils/validation.ts'
 
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 const MAX_ITEMS = 100
 
 /** List of at most `MAX_ITEMS` entries. */
-const list = (value: unknown, path: string): unknown[] => {
-  if (!Array.isArray(value) || value.length > MAX_ITEMS) {
-    throw validationError(`${path} doit être une liste d'au plus ${MAX_ITEMS} éléments`)
-  }
-  return value
-}
+const list = (value: unknown, path: string): unknown[] => parseList(value, path, MAX_ITEMS)
 
 /** Optional single-line text, `null` when empty. */
 const optionalName = (value: unknown, path: string): string | null => {
@@ -46,30 +44,10 @@ const optionalName = (value: unknown, path: string): string | null => {
   return name(value, path)
 }
 
-/** Limited Markdown text: line breaks kept, HTML refused (the database refuses it too). */
-const markdown = (value: unknown, path: string): string => {
-  if (value === null || value === undefined) return ''
-  if (typeof value !== 'string' || value.length > 10_000) throw validationError(`${path} invalide`)
-  if (/<[A-Za-z!/?]/.test(value)) throw validationError(`${path} ne doit pas contenir de HTML`)
-  return value.trim()
-}
-
 /** Integer between `min` and `max`, or `null`. */
 const optionalInt = (value: unknown, path: string, min: number, max: number): number | null => {
   if (value === null || value === undefined) return null
-  if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max) {
-    throw validationError(`${path} doit être un entier entre ${min} et ${max}`)
-  }
-  return value
-}
-
-/** `YYYY-MM-DD` date, or `null`. */
-const optionalDate = (value: unknown, path: string): string | null => {
-  if (value === null || value === undefined || value === '') return null
-  if (typeof value !== 'string' || !DATE_RE.test(value) || Number.isNaN(Date.parse(value))) {
-    throw validationError(`${path} doit être une date AAAA-MM-JJ`)
-  }
-  return value
+  return parseInteger(value, path, min, max)
 }
 
 /** Kind of an experience, a mission when not given. */

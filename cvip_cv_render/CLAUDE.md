@@ -36,7 +36,7 @@ npm run test:coverage -w cvip_cv_render  # c8 sur src/ (via les source maps du b
 
 Les tests portent sur le bundle `dist/` ; c8 remonte aux sources par les source maps.
 
-Le backend lance ce build avant le sien (`prebuild`, `pretypecheck`). Le build produit deux points d'entrée : `cvip_cv_render` (moteur complet) et `cvip_cv_render/document` (format du CV seul : types, `CV_SECTION_IDS`, `CEFR_LEVELS`, `DEFAULT_LAYOUT`, `EXPERIENCE_KINDS`…), que le backend importe partout sauf là où il rend un CV, pour ne pas charger le moteur PDF au démarrage.
+Le backend lance ce build avant le sien (`prebuild`, `pretypecheck`). Le build produit deux points d'entrée : `cvip_cv_render` (moteur complet) et `cvip_cv_render/document` (format du CV seul : types, `CV_SECTION_IDS`, `CEFR_LEVELS`, `DEFAULT_LAYOUT`, `EXPERIENCE_KINDS`…), que le backend importe partout sauf là où il rend un CV, pour ne pas charger le moteur PDF au démarrage. Un troisième, `cvip_cv_render/markdown`, est la source `src/markdown.ts` elle-même, sans build : le frontend (Vite) l'importe pour lire le même Markdown que les CV. Ce fichier ne doit donc rien importer.
 
 ## Pièges
 

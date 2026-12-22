@@ -5,6 +5,8 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 // The labels of the domain cannot contain the dot that separates them: no backtracking, linear time.
 const EMAIL_RE = /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/
 
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
+
 /** Longest e-mail address allowed (RFC 5321), checked before the regular expression. */
 const MAX_EMAIL_LENGTH = 254
 
@@ -47,6 +49,28 @@ export const escapeLike = (value: string): string => value.replaceAll(/[\\%_]/g,
 export const parseQueryString = (value: unknown, label: string): string | undefined => {
   if (value === undefined) return undefined
   if (typeof value !== 'string') throw validationError(`${label} invalide`)
+  return value
+}
+
+/** Reads an optional identifier of the query. */
+export const parseQueryUuid = (value: unknown, label: string): string | undefined => {
+  const id = parseQueryString(value, label)
+  return id === undefined ? undefined : parseUuid(id, label)
+}
+
+/** List of at most `max` entries. */
+export const parseList = (value: unknown, label: string, max: number): unknown[] => {
+  if (!Array.isArray(value) || value.length > max) {
+    throw validationError(`${label} doit être une liste d'au plus ${max} éléments`)
+  }
+  return value
+}
+
+/** Integer between `min` and `max`. */
+export const parseInteger = (value: unknown, label: string, min: number, max: number): number => {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max) {
+    throw validationError(`${label} doit être un entier entre ${min} et ${max}`)
+  }
   return value
 }
 
@@ -118,6 +142,25 @@ export const parseText = (value: unknown, key: string, max?: number): string | n
   const text = normalizeName(value) || null
   if (text !== null) assertMaxLength(text, key, max)
   return text
+}
+
+/** Limited Markdown text: line breaks kept, HTML refused (the database refuses it too); empty when absent. */
+export const parseMarkdown = (value: unknown, key: string): string => {
+  if (value === null || value === undefined) return ''
+  if (typeof value !== 'string' || value.length > 10_000) throw validationError(`${key} invalide`)
+  if (/<[A-Za-z!/?]/.test(value)) throw validationError(`${key} ne doit pas contenir de HTML`)
+  return value.trim()
+}
+
+/** `YYYY-MM-DD` date of the calendar, or `null` when empty. */
+export const parseDate = (value: unknown, key: string): string | null => {
+  if (value === null || value === undefined || value === '') return null
+  const time = typeof value === 'string' && DATE_RE.test(value) ? Date.parse(value) : Number.NaN
+  // Read back: the parser turns 30 February into 1 or 2 March instead of refusing it.
+  if (Number.isNaN(time) || new Date(time).toISOString().slice(0, 10) !== value) {
+    throw validationError(`${key} doit être une date AAAA-MM-JJ`)
+  }
+  return value as string
 }
 
 /** Phone number as typed (digits, spaces, `+`, dots, dashes, brackets), `null` when empty. */

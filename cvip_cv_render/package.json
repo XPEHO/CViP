@@ -11,7 +11,8 @@
     "./document": {
       "types": "./dist/types/src/cv-document.d.ts",
       "default": "./dist/document.js"
-    }
+    },
+    "./markdown": "./src/markdown.ts"
   },
   "scripts": {
     "build": "node build.mjs",

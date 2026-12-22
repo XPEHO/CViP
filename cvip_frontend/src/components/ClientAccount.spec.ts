@@ -14,6 +14,8 @@ const CLIENT: Client = {
   city: 'Nantes',
   country: 'France',
   email_domain: 'banque-ouest.example',
+  citation_rule: 'citable',
+  anonymized_label: null,
   owner_id: 'u1',
   owner_name: 'Sophie Exemple',
   archived_at: null,
@@ -33,6 +35,7 @@ describe('ClientAccount', () => {
       ['Raison sociale', 'Banque Ouest'],
       ['SIRET', '123 456 789 00012'],
       ['Domaine e-mail', 'banque-ouest.example'],
+      ['Présentation sur les CV', 'Nom citable'],
     ])
     expect(wrapper.findAll('.line').map((line) => line.text())).toEqual([
       '1 rue Exemple',
@@ -61,5 +64,14 @@ describe('ClientAccount', () => {
       props: { client: { ...CLIENT, address: null, postal_code: null } },
     })
     expect(partial.findAll('.line').map((line) => line.text())).toEqual(['Nantes', 'France'])
+  })
+
+  it('affiche le libellé d’un client anonymisé', () => {
+    const wrapper = mount(ClientAccount, {
+      props: {
+        client: { ...CLIENT, citation_rule: 'anonymized', anonymized_label: 'Banque régionale' },
+      },
+    })
+    expect(wrapper.text()).toContain('Anonymisé : Banque régionale')
   })
 })

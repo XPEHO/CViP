@@ -1,4 +1,4 @@
-/** Single table translating the business errors of accounts, CVs, versions, shares and clients into API errors. */
+/** Single table translating the business errors of accounts, CVs, versions, shares, clients, projects and missions into API errors. */
 import {
   AuthRequiredError,
   CrossSiteRequestError,
@@ -18,6 +18,7 @@ import {
   ClientContactNotFoundError,
   ClientDuplicateError,
   ClientInvalidReferenceError,
+  ClientLabelRequiredError,
   ClientNotFoundError,
 } from '../services/client.errors.ts'
 import {
@@ -30,6 +31,16 @@ import {
   VersionLockedError,
   VersionNotFoundError,
 } from '../services/cv.errors.ts'
+import {
+  InvalidPeriodError,
+  MissionDuplicateError,
+  MissionInvalidReferenceError,
+  MissionNotFoundError,
+  ProjectDuplicateError,
+  ProjectInvalidReferenceError,
+  ProjectNotEmptyError,
+  ProjectNotFoundError,
+} from '../services/project.errors.ts'
 import { SkillDisabledError } from '../services/referential.errors.ts'
 import { ApiError } from '../utils/api-error.ts'
 import type { ErrorCode } from '../utils/api-error.ts'
@@ -101,6 +112,27 @@ const CODES: [ErrorClass, ErrorCode, string][] = [
     'Ce client est archivé : restaurez-le pour modifier sa fiche ou ses contacts.',
   ],
   [ClientInvalidReferenceError, 'CLIENT_INVALID_REFERENCE', ''],
+  [ClientLabelRequiredError, 'VALIDATION_ERROR', ''],
+  [ProjectNotFoundError, 'PROJECT_NOT_FOUND', 'Projet introuvable.'],
+  [ProjectDuplicateError, 'PROJECT_DUPLICATE', 'Ce client a déjà un projet de ce nom.'],
+  [
+    ProjectNotEmptyError,
+    'PROJECT_NOT_EMPTY',
+    'Ce projet a des missions : supprimez-les avant de supprimer le projet.',
+  ],
+  [ProjectInvalidReferenceError, 'PROJECT_INVALID_REFERENCE', 'Ce client est inconnu ou archivé.'],
+  [MissionNotFoundError, 'MISSION_NOT_FOUND', 'Mission introuvable.'],
+  [
+    MissionDuplicateError,
+    'MISSION_DUPLICATE',
+    'Ce consultant a déjà une mission qui commence à cette date sur ce projet.',
+  ],
+  [
+    MissionInvalidReferenceError,
+    'MISSION_INVALID_REFERENCE',
+    'Ce consultant est inconnu ou désactivé.',
+  ],
+  [InvalidPeriodError, 'VALIDATION_ERROR', ''],
 ]
 
 /** API error of a business error, or `null` if the error is not one of the table. */
