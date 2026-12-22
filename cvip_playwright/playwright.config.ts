@@ -10,7 +10,7 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: isCI,
   retries: isCI ? 1 : 0,
-  workers: isCI ? 2 : undefined,
+  workers: isCI ? 4 : undefined,
   reporter: [
     ['list'],
     ['junit', { outputFile: 'report/junit.xml' }],
