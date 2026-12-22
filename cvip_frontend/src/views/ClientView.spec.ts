@@ -2,7 +2,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { ApiError } from '@/api/core/api-error'
 import * as clientsApi from '@/api/clients/clients.api'
+import type { Capability } from '@/api/auth/auth.api'
 import type { Client } from '@/api/clients/clients.api'
+import * as projectsApi from '@/api/projects/projects.api'
 import * as sectorsApi from '@/api/referentials/sectors.api'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { createPinia, setActivePinia } from 'pinia'
@@ -11,6 +13,7 @@ import { useSessionStore } from '@/stores/session'
 import ClientView from './ClientView.vue'
 
 vi.mock('@/api/clients/clients.api')
+vi.mock('@/api/projects/projects.api')
 vi.mock('@/api/referentials/sectors.api')
 vi.mock('@/api/core/http-client', () => ({
   setSessionExpiredHandler: vi.fn<(handler: (() => void) | null) => void>(),
@@ -29,6 +32,8 @@ function client(values: Partial<Client> = {}): Client {
     city: 'Nantes',
     country: 'France',
     email_domain: 'banque-ouest.example',
+    citation_rule: 'citable',
+    anonymized_label: null,
     owner_id: 'u1',
     owner_name: 'Sophie Exemple',
     archived_at: null,
@@ -48,7 +53,10 @@ function client(values: Partial<Client> = {}): Client {
 }
 
 /** Mounts the sheet of the client `c1`. */
-async function mountPage(sheet: Client = client()) {
+async function mountPage(
+  sheet: Client = client(),
+  capabilities: Capability[] = ['manageClients', 'manageProjects'],
+) {
   vi.mocked(clientsApi.getClient).mockResolvedValue(sheet)
   const pinia = createPinia()
   setActivePinia(pinia)
@@ -58,13 +66,15 @@ async function mountPage(sheet: Client = client()) {
     roles: ['commercial'],
     consultant_id: null,
     must_change_password: false,
-    capabilities: ['manageClients'],
+    capabilities,
   }
   const stub = { template: '<p>liste</p>' }
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
       { path: '/clients', name: RouteName.Clients, component: stub },
+      { path: '/projets', name: RouteName.Projects, component: stub },
+      { path: '/projets/:id', name: RouteName.Project, component: stub },
       { path: '/clients/:id', name: RouteName.Client, component: ClientView, props: true },
     ],
   })
@@ -88,6 +98,7 @@ describe('ClientView', () => {
     vi.resetAllMocks()
     vi.mocked(clientsApi.listClientOwners).mockResolvedValue([{ id: 'u1', name: 'Sophie Exemple' }])
     vi.mocked(sectorsApi.listActiveSectors).mockResolvedValue([])
+    vi.mocked(projectsApi.listProjects).mockResolvedValue({ items: [], total: 0 })
   })
 
   it('affiche le compte du client : raison sociale, SIRET, adresse, domaine et responsable', async () => {
@@ -138,6 +149,41 @@ describe('ClientView', () => {
   it('annonce l’absence de contact', async () => {
     const wrapper = await mountPage(client({ contacts: [] }))
     expect(wrapper.text()).toContain('Aucun contact.')
+  })
+
+  it('liste les projets du client et propose d’en créer un', async () => {
+    vi.mocked(projectsApi.listProjects).mockResolvedValue({
+      items: [
+        {
+          id: 'j1',
+          name: 'Refonte du portail',
+          client_id: 'c1',
+          client_name: 'Banque Ouest',
+          start_on: '2026-02-01',
+          end_on: null,
+          status: 'ongoing',
+          consultant_count: 2,
+          skills: [],
+        },
+      ],
+      total: 60,
+    })
+    const wrapper = await mountPage()
+    expect(projectsApi.listProjects).toHaveBeenCalledWith({ client_id: 'c1' })
+    const section = wrapper.get('.projects')
+    expect(section.get('a[href="/projets/j1"]').text()).toBe('Refonte du portail')
+    expect(section.text()).toContain('À partir du 01/02/2026 · 2 consultants')
+    expect(section.get('a[href="/projets?client=c1&nouveau=1"]').text()).toBe('Créer un projet')
+    expect(section.get('a[href="/projets?client=c1"]').text()).toBe('Voir les 60 projets')
+  })
+
+  it('ne propose pas de projet sur un client archivé, ni de projets sans le droit', async () => {
+    const archived = await mountPage(client({ archived_at: '2026-06-01T00:00:00Z' }))
+    expect(archived.get('.projects').text()).not.toContain('Créer un projet')
+    vi.mocked(projectsApi.listProjects).mockClear()
+    const withoutRight = await mountPage(client(), ['manageClients'])
+    expect(withoutRight.find('.projects').exists()).toBe(false)
+    expect(projectsApi.listProjects).not.toHaveBeenCalled()
   })
 
   it('modifie la fiche puis la réaffiche', async () => {

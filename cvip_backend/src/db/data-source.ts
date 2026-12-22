@@ -17,6 +17,8 @@ import {
   MasterCv,
 } from '../entities/MasterCv.ts'
 import { LoginAttempt, ShareAttempt } from '../entities/PasswordAttempt.ts'
+import { Mission, MissionSkill } from '../entities/Mission.ts'
+import { Project, ProjectSkill } from '../entities/Project.ts'
 import { Sector } from '../entities/Sector.ts'
 import { ShareLink, ShareRecipient, ShareView } from '../entities/Share.ts'
 import { Skill } from '../entities/Skill.ts'
@@ -36,6 +38,10 @@ export const AppDataSource = new DataSource({
     Certification,
     Client,
     ClientContact,
+    Project,
+    ProjectSkill,
+    Mission,
+    MissionSkill,
     User,
     Consultant,
     MasterCv,

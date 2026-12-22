@@ -41,6 +41,19 @@ const router = createRouter({
       meta: { access: 'ownCv' },
     },
     {
+      path: '/mes-missions',
+      name: RouteName.MyMissions,
+      component: () => import('../views/MyMissionsView.vue'),
+      meta: { access: 'ownCv' },
+    },
+    {
+      path: '/mes-missions/:id',
+      name: RouteName.MyMission,
+      component: () => import('../views/MyMissionView.vue'),
+      meta: { access: 'ownCv' },
+      props: true,
+    },
+    {
       path: '/consultants',
       name: RouteName.Consultants,
       component: () => import('../views/ConsultantsView.vue'),
@@ -71,6 +84,19 @@ const router = createRouter({
       name: RouteName.Client,
       component: () => import('../views/ClientView.vue'),
       meta: { access: 'manageClients' },
+      props: true,
+    },
+    {
+      path: '/projets',
+      name: RouteName.Projects,
+      component: () => import('../views/ProjectsView.vue'),
+      meta: { access: 'manageProjects' },
+    },
+    {
+      path: '/projets/:id',
+      name: RouteName.Project,
+      component: () => import('../views/ProjectView.vue'),
+      meta: { access: 'manageProjects' },
       props: true,
     },
     {

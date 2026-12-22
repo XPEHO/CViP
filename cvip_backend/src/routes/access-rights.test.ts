@@ -204,7 +204,12 @@ describe('droits sur les CV, les versions et les comptes', () => {
   test('chaque utilisateur reçoit la liste de ses droits', async () => {
     const me = async (role: Role) => (await clients[role].get('/auth/me')).body.capabilities
     assert.deepEqual(await me('consultant'), [])
-    assert.deepEqual(await me('commercial'), ['readAllCvs', 'writeVersions', 'manageClients'])
+    assert.deepEqual(await me('commercial'), [
+      'readAllCvs',
+      'writeVersions',
+      'manageClients',
+      'manageProjects',
+    ])
     assert.deepEqual(await me('manager'), ['readAllCvs'])
     assert.deepEqual(await me('hr'), ['readAllCvs', 'manageAccounts', 'writeReferentials'])
     assert.deepEqual(await me('admin'), [
@@ -214,6 +219,7 @@ describe('droits sur les CV, les versions et les comptes', () => {
       'manageAccounts',
       'assignRoles',
       'manageClients',
+      'manageProjects',
       'writeReferentials',
     ])
   })

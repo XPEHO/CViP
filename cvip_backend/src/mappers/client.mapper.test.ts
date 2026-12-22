@@ -39,6 +39,8 @@ test('getClientInput normalise le nom, le SIRET, le domaine et l’adresse', () 
       city: 'Nantes',
       country: 'France',
       emailDomain: 'banque-ouest.fr',
+      citationRule: 'citable',
+      anonymizedLabel: null,
     },
   )
 })
@@ -53,6 +55,8 @@ test('getClientInput ne demande que le nom : le reste vaut null', () => {
     city: null,
     country: null,
     emailDomain: null,
+    citationRule: 'citable',
+    anonymizedLabel: null,
   })
   const ownerId = randomUUID()
   assert.equal(getClientInput(body({ name: 'Client', owner_id: ownerId })).ownerId, ownerId)

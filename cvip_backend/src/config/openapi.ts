@@ -5,10 +5,14 @@ import {
   MAX_FEATURED_CATEGORIES,
   MAX_SKILL_LEVEL,
 } from 'cvip_cv_render/document'
+import { CITATION_RULES } from '../entities/Client.ts'
 import { CV_VERSION_STATUSES } from '../entities/CvVersion.ts'
+import { PERIOD_STATUSES } from '../entities/Project.ts'
 import { USER_ROLES } from '../entities/roles.ts'
-import { CLIENT_LIMITS, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from '../mappers/client.mapper.ts'
+import { CLIENT_LIMITS } from '../mappers/client.mapper.ts'
 import { MAX_SHARE_RECIPIENTS } from '../mappers/cv.mapper.ts'
+import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from '../mappers/http.mapper.ts'
+import { PROJECT_LIMITS } from '../mappers/project.mapper.ts'
 import { CAPABILITIES, PERMISSIONS } from '../services/permissions.ts'
 import { DIFF_FIELDS, DIFF_KINDS, DIFF_SECTION_IDS } from '../services/version-diff.ts'
 import type { Capability } from '../services/permissions.ts'
@@ -256,6 +260,62 @@ const clientFields: Record<string, Json> = {
     type: 'string',
     description: 'Avec ou sans « @ » à l’écriture ; lu sans « @ » et en minuscules',
   }),
+  citation_rule: {
+    type: 'string',
+    enum: [...CITATION_RULES],
+    default: 'citable',
+    description:
+      'Présentation du client sur les CV : son nom, le libellé anonymisé, ou aucune mention',
+  },
+  anonymized_label: nullable({
+    type: 'string',
+    maxLength: CLIENT_LIMITS.label,
+    description: 'Obligatoire avec la règle `anonymized`',
+  }),
+}
+/** Schema of a calendar date. */
+const day: Json = { type: 'string', format: 'date' }
+/** Schema of the names of skills, resolved in the referential when written. */
+const skillNames: Json = {
+  type: 'array',
+  maxItems: PROJECT_LIMITS.skills,
+  items: { type: 'string', maxLength: PROJECT_LIMITS.skill },
+  description:
+    'Noms de compétences ; à l’écriture, remplace toute la liste et crée dans le référentiel ce qui n’y est pas',
+}
+/** Schema of the state of a project or of a mission, deduced from its dates. */
+const periodStatus: Json = { type: 'string', enum: [...PERIOD_STATUSES] }
+/** Fields of a project that can change, as written and as read. */
+const projectFields: Record<string, Json> = {
+  name: {
+    type: 'string',
+    maxLength: PROJECT_LIMITS.name,
+    description: 'Unique chez le client, à la casse près',
+  },
+  description: { type: 'string', description: 'Markdown limité (gras, listes), sans HTML' },
+  start_on: day,
+  end_on: nullable(day),
+  skills: skillNames,
+}
+/** Fields of a mission entered by the commercial, as written and as read. */
+const missionFields: Record<string, Json> = {
+  role: { type: 'string', maxLength: PROJECT_LIMITS.role },
+  occupancy: {
+    type: 'integer',
+    minimum: 1,
+    maximum: 100,
+    default: 100,
+    description: 'Taux d’occupation, en %',
+  },
+  start_on: day,
+  planned_end_on: nullable(day),
+  actual_end_on: nullable(day),
+}
+/** Fields of a mission filled in by its consultant, as written and as read. */
+const contributionFields: Record<string, Json> = {
+  team_context: nullable({ type: 'string', maxLength: PROJECT_LIMITS.teamContext }),
+  achievements: { type: 'string', description: 'Markdown limité (gras, listes), sans HTML' },
+  skills: skillNames,
 }
 /** Schema of an ISO 8601 date and time. */
 const date: Json = { type: 'string', format: 'date-time' }
@@ -514,6 +574,101 @@ const schemas: Json = {
     minProperties: 1,
     properties: { ...clientFields, owner_id: uuid },
   },
+  ProjectSummary: {
+    type: 'object',
+    properties: {
+      id: uuid,
+      name: { type: 'string' },
+      client_id: uuid,
+      client_name: { type: 'string' },
+      start_on: day,
+      end_on: nullable(day),
+      status: periodStatus,
+      consultant_count: {
+        type: 'integer',
+        minimum: 0,
+        description: 'Consultants différents qui ont une mission sur le projet',
+      },
+      skills: array({ type: 'string' }),
+    },
+  },
+  ProjectPage: {
+    type: 'object',
+    properties: {
+      items: array(ref('ProjectSummary')),
+      total: { type: 'integer', minimum: 0 },
+    },
+  },
+  Project: {
+    type: 'object',
+    properties: {
+      id: uuid,
+      ...projectFields,
+      client_id: uuid,
+      client_name: { type: 'string' },
+      cv_label: {
+        type: 'string',
+        description: 'Libellé du projet sur les CV, selon la règle de présentation du client',
+      },
+      sector_name: nullable({ type: 'string' }),
+      owner_name: { type: 'string', description: 'Responsable d’affaires du client' },
+      status: periodStatus,
+      consultant_count: { type: 'integer', minimum: 0 },
+      created_at: date,
+      missions: array(ref('Mission')),
+    },
+  },
+  ProjectInput: {
+    type: 'object',
+    required: ['client_id', 'name', 'start_on'],
+    properties: { client_id: uuid, ...projectFields },
+  },
+  ProjectUpdate: { type: 'object', minProperties: 1, properties: projectFields },
+  Mission: {
+    type: 'object',
+    properties: {
+      id: uuid,
+      project_id: uuid,
+      consultant_id: uuid,
+      consultant_name: { type: 'string' },
+      ...missionFields,
+      ...contributionFields,
+      status: {
+        ...periodStatus,
+        description: 'Terminée une fois passée sa fin réelle, quelle que soit la fin prévue',
+      },
+      described: {
+        type: 'boolean',
+        description: 'Le consultant a décrit ses réalisations et son environnement technique',
+      },
+    },
+  },
+  OwnMission: {
+    allOf: [
+      ref('Mission'),
+      {
+        type: 'object',
+        properties: {
+          project_name: { type: 'string' },
+          project_description: { type: 'string' },
+          project_skills: array({ type: 'string' }),
+          client_name: { type: 'string' },
+          sector_name: nullable({ type: 'string' }),
+          owner_name: { type: 'string', description: 'Responsable d’affaires du client' },
+          created_by_name: { type: 'string' },
+          created_at: date,
+        },
+      },
+    ],
+  },
+  MissionInput: {
+    type: 'object',
+    required: ['consultant_id', 'role', 'start_on'],
+    properties: { consultant_id: uuid, ...missionFields },
+  },
+  MissionUpdate: { type: 'object', minProperties: 1, properties: missionFields },
+  MissionContribution: { type: 'object', minProperties: 1, properties: contributionFields },
+  SkillOption: { type: 'object', properties: { id: uuid, name: { type: 'string' } } },
   Consultant: {
     type: 'object',
     properties: {
@@ -787,7 +942,7 @@ const schemas: Json = {
  * Access of an operation: public, any session (even with a temporary password), a session whose password
  * was changed, or a capability of the access table (`own-cv`: the consultant's own CV, or `readAllCvs`).
  */
-type Access = 'public' | 'pending' | 'session' | 'own-cv' | Capability
+type Access = 'public' | 'pending' | 'session' | 'own-cv' | 'own-mission' | Capability
 
 /** French names of the roles, for the 403 descriptions. */
 const ROLE_NAMES: Record<string, string> = {
@@ -807,6 +962,9 @@ const forbiddenDescription = (access: Exclude<Access, 'public' | 'pending'>): st
   if (access === 'session') return 'Mot de passe provisoire à changer (`PASSWORD_CHANGE_REQUIRED`)'
   if (access === 'own-cv') {
     return `Réservé au consultant lui-même et aux rôles qui lisent tous les CV : ${rolesOf('readAllCvs')} (\`FORBIDDEN\`, \`PASSWORD_CHANGE_REQUIRED\`)`
+  }
+  if (access === 'own-mission') {
+    return 'Le compte n’a pas de fiche consultant (`FORBIDDEN`, `PASSWORD_CHANGE_REQUIRED`)'
   }
   return `Réservé aux ${rolesOf(access)} (\`FORBIDDEN\`, \`PASSWORD_CHANGE_REQUIRED\`)`
 }
@@ -1377,6 +1535,159 @@ const domainPaths: Json = {
         400: validation,
         404: errorResponse('`CLIENT_NOT_FOUND`, `CLIENT_CONTACT_NOT_FOUND`'),
         409: conflict(['CLIENT_ARCHIVED']),
+      },
+    }),
+  },
+  '/projects': {
+    get: withAccess('manageProjects', {
+      tags: ['Projets'],
+      summary: 'Liste des projets, du plus récent au plus ancien',
+      parameters: [
+        query('q', { type: 'string' }, 'Recherche dans le projet, sa description et son client'),
+        query('client_id', uuid, 'Client du projet'),
+        query('skill_id', uuid, 'Compétence du contexte technique'),
+        query('status', periodStatus, 'État du projet à ce jour'),
+        query('mine', { type: 'boolean' }, 'Projets des clients que suit le compte connecté'),
+        query(
+          'limit',
+          { type: 'integer', minimum: 1, maximum: MAX_PAGE_SIZE, default: DEFAULT_PAGE_SIZE },
+          'Nombre de projets par page',
+        ),
+        query('offset', { type: 'integer', minimum: 0, default: 0 }, 'Projets à passer'),
+      ],
+      responses: {
+        200: { description: 'Une page de projets', ...json(ref('ProjectPage')) },
+        400: validation,
+      },
+    }),
+    post: withAccess('manageProjects', {
+      tags: ['Projets'],
+      summary: 'Crée un projet chez un client',
+      requestBody: { required: true, ...json(ref('ProjectInput')) },
+      responses: {
+        201: { description: 'Projet', ...json(ref('Project')) },
+        400: errorResponse('Entrée invalide (`VALIDATION_ERROR`, `PROJECT_INVALID_REFERENCE`)'),
+        409: conflict(['PROJECT_DUPLICATE', 'SKILL_DISABLED']),
+      },
+    }),
+  },
+  '/projects/skills': {
+    get: withAccess('manageProjects', {
+      tags: ['Projets'],
+      summary: 'Compétences citées par au moins un projet',
+      responses: { 200: { description: 'Compétences', ...json(array(ref('SkillOption'))) } },
+    }),
+  },
+  '/projects/{id}': {
+    get: withAccess('manageProjects', {
+      tags: ['Projets'],
+      summary: 'Fiche d’un projet et de ses missions',
+      parameters: [idParam],
+      responses: {
+        200: { description: 'Projet', ...json(ref('Project')) },
+        400: validation,
+        404: missing('PROJECT_NOT_FOUND'),
+      },
+    }),
+    patch: withAccess('manageProjects', {
+      tags: ['Projets'],
+      summary: 'Modifie un projet',
+      description: 'Le client d’un projet ne change pas.',
+      parameters: [idParam],
+      requestBody: { required: true, ...json(ref('ProjectUpdate')) },
+      responses: {
+        200: { description: 'Projet', ...json(ref('Project')) },
+        400: validation,
+        404: missing('PROJECT_NOT_FOUND'),
+        409: conflict(['PROJECT_DUPLICATE', 'SKILL_DISABLED']),
+      },
+    }),
+    delete: withAccess('manageProjects', {
+      tags: ['Projets'],
+      summary: 'Supprime un projet sans mission',
+      parameters: [idParam],
+      responses: {
+        204: noContent,
+        400: validation,
+        404: missing('PROJECT_NOT_FOUND'),
+        409: conflict(['PROJECT_NOT_EMPTY']),
+      },
+    }),
+  },
+  '/projects/{id}/missions': {
+    post: withAccess('manageProjects', {
+      tags: ['Missions'],
+      summary: 'Affecte un consultant à un projet',
+      description:
+        'Crée la mission du consultant et renvoie la fiche du projet. Le consultant doit être actif ; il peut avoir plusieurs missions en même temps.',
+      parameters: [idParam],
+      requestBody: { required: true, ...json(ref('MissionInput')) },
+      responses: {
+        201: { description: 'Fiche du projet', ...json(ref('Project')) },
+        400: errorResponse('Entrée invalide (`VALIDATION_ERROR`, `MISSION_INVALID_REFERENCE`)'),
+        404: missing('PROJECT_NOT_FOUND'),
+        409: conflict(['MISSION_DUPLICATE']),
+      },
+    }),
+  },
+  '/missions/mine': {
+    get: withAccess('own-mission', {
+      tags: ['Missions'],
+      summary: 'Missions du consultant connecté, de la plus récente à la plus ancienne',
+      responses: {
+        200: { description: 'Missions', ...json(array(ref('OwnMission'))) },
+      },
+    }),
+  },
+  '/missions/{id}': {
+    get: withAccess('own-mission', {
+      tags: ['Missions'],
+      summary: 'Une mission du consultant connecté',
+      description: 'La mission d’un autre consultant répond `MISSION_NOT_FOUND`.',
+      parameters: [idParam],
+      responses: {
+        200: { description: 'Mission', ...json(ref('OwnMission')) },
+        400: validation,
+        404: missing('MISSION_NOT_FOUND'),
+      },
+    }),
+    patch: withAccess('manageProjects', {
+      tags: ['Missions'],
+      summary: 'Modifie le rôle, le taux ou les dates d’une mission',
+      parameters: [idParam],
+      requestBody: { required: true, ...json(ref('MissionUpdate')) },
+      responses: {
+        200: { description: 'Fiche du projet', ...json(ref('Project')) },
+        400: validation,
+        404: missing('MISSION_NOT_FOUND'),
+        409: conflict(['MISSION_DUPLICATE']),
+      },
+    }),
+    delete: withAccess('manageProjects', {
+      tags: ['Missions'],
+      summary: 'Supprime une mission',
+      description: 'Ce que le consultant y a complété est supprimé avec elle.',
+      parameters: [idParam],
+      responses: {
+        200: { description: 'Fiche du projet', ...json(ref('Project')) },
+        400: validation,
+        404: missing('MISSION_NOT_FOUND'),
+      },
+    }),
+  },
+  '/missions/{id}/contribution': {
+    patch: withAccess('own-mission', {
+      tags: ['Missions'],
+      summary: 'Complète sa mission',
+      description:
+        'Réservé au consultant de la mission, terminée ou non : contexte de l’équipe, réalisations et environnement technique.',
+      parameters: [idParam],
+      requestBody: { required: true, ...json(ref('MissionContribution')) },
+      responses: {
+        200: { description: 'Mission', ...json(ref('OwnMission')) },
+        400: validation,
+        404: missing('MISSION_NOT_FOUND'),
+        409: conflict(['SKILL_DISABLED']),
       },
     }),
   },

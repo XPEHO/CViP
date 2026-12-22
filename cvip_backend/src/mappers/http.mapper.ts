@@ -8,6 +8,7 @@ import {
   parseObject,
   parseQueryBoolean,
   parseQueryLimit,
+  parseQueryOffset,
   parseQueryString,
   parseUuid,
   rejectUnknownKeys,
@@ -32,6 +33,18 @@ export const getListQuery = (req: Request): ListFilter => ({
 export const getSuggestQuery = (req: Request): { q: string; limit: number } => ({
   q: parseQueryString(req.query.q, 'q')?.trim() ?? '',
   limit: parseQueryLimit(req.query.limit, { fallback: 10, max: 50 }),
+})
+
+/** Most items in a page when the request does not say. */
+export const DEFAULT_PAGE_SIZE = 50
+
+/** Most items a page may hold. */
+export const MAX_PAGE_SIZE = 200
+
+/** Page asked of a list: `limit` and `offset`. */
+export const getPageQuery = (req: Request): { limit: number; offset: number } => ({
+  limit: parseQueryLimit(req.query.limit, { fallback: DEFAULT_PAGE_SIZE, max: MAX_PAGE_SIZE }),
+  offset: parseQueryOffset(req.query.offset),
 })
 
 /** Create or update body, validated and converted to camelCase entity properties. */

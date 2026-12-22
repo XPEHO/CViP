@@ -13,6 +13,8 @@ COPY cvip_cucumber/package.json cvip_cucumber/
 COPY cvip_playwright/package.json cvip_playwright/
 RUN npm ci -w cvip_frontend
 
+# Markdown parser of the CV texts, bundled from its source
+COPY cvip_cv_render/src/markdown.ts cvip_cv_render/src/
 COPY cvip_frontend cvip_frontend
 RUN npm run build -w cvip_frontend
 

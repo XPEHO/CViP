@@ -3,6 +3,7 @@ import type { DataSource, EntityManager } from 'typeorm'
 import { Skill } from '../entities/Skill.ts'
 import { createMergeOperations, createReferentialRepository } from './referential.repository.ts'
 import type { MergeableReferentialRepository, ReferentialSpec } from './referential.repository.ts'
+import { moveSkillLinks } from './skill-links.ts'
 
 /** Skill repository, with resolution of a free-text entry to the canonical item. */
 export interface SkillRepository extends MergeableReferentialRepository<Skill> {
@@ -48,6 +49,8 @@ const moveReferences = async (manager: EntityManager, sourceId: string, targetId
     sourceId,
     targetId,
   ])
+
+  await moveSkillLinks(manager, sourceId, targetId)
 }
 
 /** Creates the skill repository. */

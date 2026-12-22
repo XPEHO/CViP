@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** Sheet of a client: account data, contacts, edition and archiving. */
+/** Sheet of a client: account data, contacts, projects, edition and archiving. */
 import { computed, nextTick, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import {
@@ -12,20 +12,27 @@ import {
   updateClientContact,
 } from '@/api/clients/clients.api'
 import type { Client, ClientContact, ClientValues, ContactValues } from '@/api/clients/clients.api'
+import { listProjects } from '@/api/projects/projects.api'
+import type { ProjectPage } from '@/api/projects/projects.api'
 import ClientAccount from '@/components/ClientAccount.vue'
 import ClientContactList from '@/components/ClientContactList.vue'
 import ClientForm from '@/components/ClientForm.vue'
+import ClientProjects from '@/components/ClientProjects.vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import ContactForm from '@/components/ContactForm.vue'
 import { useActionStatus } from '@/composables/useActionStatus'
 import { useClientOptions } from '@/composables/useClientOptions'
 import { RouteName } from '@/router/route-name'
+import { useSessionStore } from '@/stores/session'
 
 const props = defineProps<{ id: string }>()
 
+const session = useSessionStore()
 const { status, pending, attempt } = useActionStatus()
 const { sectors, owners, loadSectors, loadOwners } = useClientOptions()
 const client = ref<Client | null>(null)
+/** Latest projects of the client; `null` until loaded, or without the right to see them. */
+const projects = ref<ProjectPage | null>(null)
 const editing = ref(false)
 /** Contact form: open on a new contact (`contact` absent) or on an existing one. */
 const contactForm = ref<{ contact?: ClientContact } | null>(null)
@@ -64,7 +71,11 @@ function closeForms(): void {
 async function load(): Promise<void> {
   closeForms()
   await attempt(async () => {
-    client.value = await getClient(props.id)
+    await Promise.all([
+      getClient(props.id).then((loaded) => (client.value = loaded)),
+      session.can('manageProjects') &&
+        listProjects({ client_id: props.id }).then((page) => (projects.value = page)),
+    ])
   })
 }
 
@@ -236,6 +247,13 @@ watch(() => props.id, load, { immediate: true })
         </section>
       </div>
 
+      <ClientProjects
+        v-if="projects"
+        :client-id="client.id"
+        :page="projects"
+        :readonly="archived"
+      />
+
       <ConfirmDialog
         :open="removing !== null"
         title="Supprimer ce contact ?"
@@ -251,16 +269,6 @@ watch(() => props.id, load, { immediate: true })
 </template>
 
 <style scoped lang="scss">
-.tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-}
-
-.page-header__eyebrow a {
-  color: inherit;
-}
-
 .contacts {
   &__head {
     display: flex;

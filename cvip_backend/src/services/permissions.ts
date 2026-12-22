@@ -15,6 +15,8 @@ export const PERMISSIONS = {
   assignRoles: ['admin'],
   /** Create, edit and archive the clients and their contacts. */
   manageClients: ['commercial', 'admin'],
+  /** Create, edit and delete the projects of the clients, and put consultants on them. */
+  manageProjects: ['commercial', 'admin'],
   /** Create, edit, merge and disable referential items (any signed-in user reads them). */
   writeReferentials: ['hr', 'admin'],
 } as const satisfies Record<string, readonly UserRole[]>

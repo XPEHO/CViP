@@ -44,6 +44,18 @@ async function mountApp(signIn: boolean, capabilities: Capability[] = []) {
         meta: { access: 'manageClients' },
       },
       {
+        path: '/projets',
+        name: RouteName.Projects,
+        component: { template: '<p>projets</p>' },
+        meta: { access: 'manageProjects' },
+      },
+      {
+        path: '/mes-missions',
+        name: RouteName.MyMissions,
+        component: { template: '<p>missions</p>' },
+        meta: { access: 'ownCv' },
+      },
+      {
         path: '/comptes',
         name: RouteName.Accounts,
         component: { template: '<p>comptes</p>' },
@@ -98,11 +110,13 @@ describe('App', () => {
     expect(nav).toContain('Mon CV')
     expect(nav).toContain('Mes compétences')
     expect(nav).toContain('Formations & certifications')
+    expect(nav).toContain('Mes missions')
     expect(nav).toContain('Mot de passe')
     // The navigation follows the rights: a consultant sees neither the list nor the accounts.
     expect(nav).not.toContain('Consultants')
     expect(nav).not.toContain('Comptes')
     expect(nav).not.toContain('Clients')
+    expect(nav).not.toContain('Projets')
     expect(nav).not.toContain('Référentiels')
     expect(header.text()).toContain('camille@example.org')
     expect(header.text()).toContain('Consultant')
@@ -127,5 +141,10 @@ describe('App', () => {
       .findAll('a')
       .find((a) => a.text() === 'Clients')
     expect(link?.attributes('href')).toBe('/clients')
+  })
+
+  it('montre l’entrée Projets à qui peut gérer les projets', async () => {
+    const wrapper = await mountApp(true, ['manageProjects'])
+    expect(wrapper.get('nav a[href="/projets"]').text()).toBe('Projets')
   })
 })
