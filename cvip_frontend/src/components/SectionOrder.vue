@@ -101,7 +101,6 @@ function move(from: number, to: number): void {
   <SortableList
     v-slot="{ item: row, index: i }"
     class="sections"
-    tag="ol"
     :items="rows"
     :item-key="(row) => row.label"
     @move="move"

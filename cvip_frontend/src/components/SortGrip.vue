@@ -52,11 +52,11 @@ function onPress(event: PointerEvent): void {
 }
 
 /** Moves the item with the arrow keys. */
-function onKeydown(event: KeyboardEvent): void {
+async function onKeydown(event: KeyboardEvent): Promise<void> {
   const step = { ArrowUp: -1, ArrowDown: 1 }[event.key]
   if (step === undefined) return
   event.preventDefault()
-  void sortable.shift(props.index, props.index + step)
+  await sortable.shift(props.index, props.index + step)
 }
 </script>
 

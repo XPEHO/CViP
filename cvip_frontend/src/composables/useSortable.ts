@@ -124,10 +124,10 @@ export function useSortable({ list, count, wraps, move }: SortableOptions): Sort
       shown: null,
       slot: null,
     }
-    window.addEventListener('pointermove', onMove, { passive: false })
-    window.addEventListener('pointerup', onUp)
-    window.addEventListener('pointercancel', onCancel)
-    window.addEventListener('keydown', onKeydown, true)
+    globalThis.addEventListener('pointermove', onMove, { passive: false })
+    globalThis.addEventListener('pointerup', onUp)
+    globalThis.addEventListener('pointercancel', onCancel)
+    globalThis.addEventListener('keydown', onKeydown, true)
   }
 
   /** Draws the ghost and the bar, and dims the item left in the list. */
@@ -187,7 +187,7 @@ export function useSortable({ list, count, wraps, move }: SortableOptions): Sort
       const page = scroller === document.documentElement
       const box = scroller.getBoundingClientRect()
       const top = page ? 0 : box.top
-      const bottom = page ? window.innerHeight : box.bottom
+      const bottom = page ? globalThis.innerHeight : box.bottom
       if (y < top + EDGE && y <= current.lastY) scroller.scrollTop -= SCROLL_STEP
       else if (y > bottom - EDGE && y >= current.lastY) scroller.scrollTop += SCROLL_STEP
     }
@@ -211,7 +211,7 @@ export function useSortable({ list, count, wraps, move }: SortableOptions): Sort
   function onUp(event: PointerEvent): void {
     if (event.pointerId !== drag?.pointer) return
     const done = end()
-    if (!done || done.slot === null) return
+    if (done?.slot == null) return
     // The item leaves its place first: the ones after it come back by one.
     const to = done.slot > done.index ? done.slot - 1 : done.slot
     if (to !== done.index) place(done.index, to)
@@ -239,18 +239,18 @@ export function useSortable({ list, count, wraps, move }: SortableOptions): Sort
   function end(): Drag | null {
     const done = drag
     drag = null
-    window.removeEventListener('pointermove', onMove)
-    window.removeEventListener('pointerup', onUp)
-    window.removeEventListener('pointercancel', onCancel)
-    window.removeEventListener('keydown', onKeydown, true)
+    globalThis.removeEventListener('pointermove', onMove)
+    globalThis.removeEventListener('pointerup', onUp)
+    globalThis.removeEventListener('pointercancel', onCancel)
+    globalThis.removeEventListener('keydown', onKeydown, true)
     if (!done?.shown) return null
     done.shown.ghost.remove()
     done.shown.bar.remove()
     done.item.classList.remove('sort-dragged')
     list.value?.classList.remove('sort-zone')
     // The browser follows the drop with a click, which would open the menu of the handle.
-    window.addEventListener('click', swallow, true)
-    setTimeout(() => window.removeEventListener('click', swallow, true), 60)
+    globalThis.addEventListener('click', swallow, true)
+    setTimeout(() => globalThis.removeEventListener('click', swallow, true), 60)
     return done
   }
 
