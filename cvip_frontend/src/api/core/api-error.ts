@@ -43,6 +43,13 @@ export type ApiErrorCode =
   | 'CLIENT_DUPLICATE'
   | 'CLIENT_ARCHIVED'
   | 'CLIENT_INVALID_REFERENCE'
+  | 'PROJECT_NOT_FOUND'
+  | 'PROJECT_DUPLICATE'
+  | 'PROJECT_NOT_EMPTY'
+  | 'PROJECT_INVALID_REFERENCE'
+  | 'MISSION_NOT_FOUND'
+  | 'MISSION_DUPLICATE'
+  | 'MISSION_INVALID_REFERENCE'
   // Code produced by the client itself: the server did not respond.
   | 'NETWORK_ERROR'
 

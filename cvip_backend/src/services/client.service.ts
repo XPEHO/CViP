@@ -20,6 +20,7 @@ import {
   ClientArchivedError,
   ClientContactNotFoundError,
   ClientInvalidReferenceError,
+  ClientLabelRequiredError,
   ClientNotFoundError,
 } from './client.errors.ts'
 import { PERMISSIONS } from './permissions.ts'
@@ -58,6 +59,14 @@ export interface ClientService {
 /** Refuses the write on an archived client; replayed by the repository under the lock of the client. */
 const refuseArchived = (client: Pick<LockedClient, 'archivedAt'>): void => {
   if (client.archivedAt) throw new ClientArchivedError()
+}
+
+/** Refuses an anonymized client without the label that replaces its name. */
+const checkCitation = ({
+  citationRule,
+  anonymizedLabel,
+}: Pick<ClientInput, 'citationRule' | 'anonymizedLabel'>): void => {
+  if (citationRule === 'anonymized' && !anonymizedLabel) throw new ClientLabelRequiredError()
 }
 
 /** Creates the client service on its repository and on the accounts it offers as owners. */
@@ -116,6 +125,7 @@ export const createClientService = (
 
     create: async (actor, input) => {
       assertCan(actor, 'manageClients')
+      checkCitation(input)
       const id = await repository.create(
         { ...input, ownerId: input.ownerId ?? actor.id },
         (lookup) => checkReferences(lookup, input),
@@ -128,6 +138,7 @@ export const createClientService = (
       /** Refuses an archived client, and a sector or an owner that changes to one that cannot be used. */
       const guard: ClientGuard = async (client, lookup) => {
         refuseArchived(client)
+        checkCitation({ ...client, ...change })
         // The form sends the whole sheet: a sector or an owner that is no longer usable but is kept as it is must not block the edit.
         await checkReferences(lookup, {
           ...(change.ownerId !== undefined && change.ownerId !== client.ownerId

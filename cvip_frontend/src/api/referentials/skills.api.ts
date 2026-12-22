@@ -36,5 +36,9 @@ export interface SkillValues {
 export const suggestSkills = (q: string, limit = 8): Promise<SkillSuggestion[]> =>
   request(`/skills/suggest?q=${encodeURIComponent(q)}&limit=${limit}`)
 
+/** Names of the suggested skills, for a field that takes a name. */
+export const suggestSkillNames = async (q: string): Promise<string[]> =>
+  (await suggestSkills(q)).map((skill) => skill.name)
+
 /** Administration of the skills referential. */
 export const skillsAdmin = referentialApi<Skill, SkillValues>('/skills', { mergeable: true })

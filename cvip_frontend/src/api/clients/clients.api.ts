@@ -1,5 +1,16 @@
 /** Client calls: list, sheet, archiving, and the contacts of a client. */
+import { withQuery } from '@/utils/query-string'
 import { request } from '../core/http-client'
+
+/** Whether the CVs may name a client: by its name, by an anonymized label, or not at all. */
+export type CitationRule = 'citable' | 'anonymized' | 'not_citable'
+
+/** Labels of the citation rules, in the order of the choice list. */
+export const CITATION_RULE_LABELS: Record<CitationRule, string> = {
+  citable: 'Nom citable',
+  anonymized: 'Anonymisé',
+  not_citable: 'Non citable',
+}
 
 /** Person to contact at a client. */
 export interface ClientContact {
@@ -36,6 +47,9 @@ export interface Client {
   city: string | null
   country: string | null
   email_domain: string | null
+  citation_rule: CitationRule
+  /** Label the CVs show instead of the name; set when the rule is `anonymized`. */
+  anonymized_label: string | null
   owner_id: string
   owner_name: string
   archived_at: string | null
@@ -59,6 +73,8 @@ export interface ClientValues {
   city: string | null
   country: string | null
   email_domain: string | null
+  citation_rule: CitationRule
+  anonymized_label: string | null
   owner_id: string
 }
 
@@ -79,6 +95,8 @@ export interface ClientFilters {
   include_archived?: boolean
   /** Clients to skip, to read the page after those already loaded. */
   offset?: number
+  /** Clients per page, 200 at most. */
+  limit?: number
 }
 
 /** One page of the client list, with the number of clients matching the filters. */
@@ -89,12 +107,18 @@ export interface ClientPage {
 
 /** A page of the clients matching the filters, by name; the archived ones only when asked for. */
 export function listClients(filters: ClientFilters = {}): Promise<ClientPage> {
-  const params = new URLSearchParams()
-  for (const [key, value] of Object.entries(filters)) {
-    if (value !== undefined && value !== '') params.set(key, String(value))
+  return request(withQuery('/clients', filters))
+}
+
+/** Every active client by name, read page after page. */
+export async function listAllClients(): Promise<ClientSummary[]> {
+  const all: ClientSummary[] = []
+  for (;;) {
+    const page = await listClients({ limit: 200, offset: all.length })
+    all.push(...page.items)
+    // An empty page ends the reading even if clients were archived meanwhile.
+    if (page.items.length === 0 || all.length >= page.total) return all
   }
-  const query = params.toString()
-  return request(query ? `/clients?${query}` : '/clients')
 }
 
 /** Accounts that can be chosen as business owner. */

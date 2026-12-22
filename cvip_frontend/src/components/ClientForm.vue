@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /** Form of a client sheet, to create a client or to edit one; it sends its values and calls nothing. */
 import { computed, onMounted, reactive, ref, useId } from 'vue'
+import { CITATION_RULE_LABELS } from '@/api/clients/clients.api'
 import type { Client, ClientOwner, ClientValues } from '@/api/clients/clients.api'
 import type { Sector } from '@/api/referentials/sectors.api'
 import { blankToNull } from '@/utils/form-value'
@@ -34,6 +35,8 @@ const form = reactive({
   city: props.client?.city ?? '',
   country: props.client?.country ?? '',
   email_domain: props.client?.email_domain ?? '',
+  citation_rule: props.client?.citation_rule ?? 'citable',
+  anonymized_label: props.client?.anonymized_label ?? '',
 })
 
 // The current sector and owner stay selectable when the lists no longer offer them (disabled, left).
@@ -62,6 +65,9 @@ function submit(): void {
     city: blankToNull(form.city),
     country: blankToNull(form.country),
     email_domain: blankToNull(form.email_domain),
+    citation_rule: form.citation_rule,
+    anonymized_label:
+      form.citation_rule === 'anonymized' ? blankToNull(form.anonymized_label) : null,
     owner_id: form.owner_id,
   })
 }
@@ -169,6 +175,29 @@ onMounted(() => heading.value?.focus())
         aria-describedby="client-email-domain-hint"
       />
       <span id="client-email-domain-hint" class="hint"> Sans « @ », par exemple exemple.fr. </span>
+    </div>
+    <div class="field">
+      <label for="client-citation-rule">Présentation sur les CV</label>
+      <select id="client-citation-rule" v-model="form.citation_rule">
+        <option v-for="(label, rule) in CITATION_RULE_LABELS" :key="rule" :value="rule">
+          {{ label }}
+        </option>
+      </select>
+    </div>
+    <div v-if="form.citation_rule === 'anonymized'" class="field">
+      <label for="client-anonymized-label">Libellé anonymisé</label>
+      <input
+        id="client-anonymized-label"
+        v-model="form.anonymized_label"
+        type="text"
+        required
+        maxlength="200"
+        autocomplete="off"
+        aria-describedby="client-anonymized-label-hint"
+      />
+      <span id="client-anonymized-label-hint" class="hint">
+        Remplace le nom du client, par exemple « Grande banque régionale ».
+      </span>
     </div>
     <div class="actions">
       <button class="btn btn--primary" type="submit" :disabled="pending">{{ submitLabel }}</button>

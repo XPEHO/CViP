@@ -4,6 +4,7 @@ import type { UserRole } from '../entities/roles.ts'
 import type {
   ClientContact,
   ClientDetail,
+  ClientInput,
   ClientRepository,
   ReferenceLookup,
 } from '../repositories/client.repository.ts'
@@ -40,6 +41,8 @@ const stored = (archivedAt: Date | null = null): ClientDetail => ({
   city: null,
   country: null,
   emailDomain: null,
+  citationRule: 'citable',
+  anonymizedLabel: null,
   ownerId: 'sales-1',
   ownerName: 'Sophie Exemple',
   archivedAt,
@@ -121,7 +124,7 @@ const setup = (
   return { service: createClientService(repository, accounts), calls }
 }
 
-const input = {
+const input: ClientInput = {
   name: 'Client Exemple',
   siret: null,
   sectorId: null,
@@ -130,6 +133,8 @@ const input = {
   city: null,
   country: null,
   emailDomain: null,
+  citationRule: 'citable',
+  anonymizedLabel: null,
 }
 
 /** Page asked of the list when a test does not care. */

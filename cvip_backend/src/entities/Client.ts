@@ -1,6 +1,12 @@
 /** Entities of the clients of the company and of their contacts. */
 import { Column, CreateDateColumn, Entity, PrimaryGeneratedColumn, UpdateDateColumn } from 'typeorm'
 
+/** How a client may be named on the CVs: by its name, by an anonymized label, or not at all. */
+export const CITATION_RULES = ['citable', 'anonymized', 'not_citable'] as const
+
+/** Citation rule of a client. */
+export type CitationRule = (typeof CITATION_RULES)[number]
+
 /** Client company (table `client`), followed by one business owner. */
 @Entity({ name: 'client' })
 export class Client {
@@ -33,6 +39,13 @@ export class Client {
   /** Lowercase domain of the e-mail addresses of the company, without `@`. */
   @Column({ name: 'email_domain', type: 'text', nullable: true })
   emailDomain!: string | null
+
+  @Column({ name: 'citation_rule', type: 'text' })
+  citationRule!: CitationRule
+
+  /** Label shown instead of the name, required by the rule `anonymized`. */
+  @Column({ name: 'anonymized_label', type: 'text', nullable: true })
+  anonymizedLabel!: string | null
 
   /** Account of the commercial who follows the client. */
   @Column({ name: 'owner_id', type: 'uuid' })

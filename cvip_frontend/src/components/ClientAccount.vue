@@ -1,6 +1,7 @@
 <script setup lang="ts">
-/** Account data of a client: business owner, company name, SIRET, address and e-mail domain. */
+/** Account data of a client: business owner, company name, SIRET, address, e-mail domain and how the CVs may name it. */
 import { computed, ref, useId } from 'vue'
+import { CITATION_RULE_LABELS } from '@/api/clients/clients.api'
 import type { Client } from '@/api/clients/clients.api'
 
 const props = defineProps<{ client: Client }>()
@@ -18,6 +19,13 @@ const lines = computed(() =>
 /** SIRET grouped by the usual blocks (3, 3, 3, 5 digits). */
 const siret = computed(() =>
   props.client.siret?.replace(/^(\d{3})(\d{3})(\d{3})(\d{5})$/, '$1 $2 $3 $4'),
+)
+
+/** Citation rule, with the label shown instead of the name when there is one. */
+const citation = computed(() =>
+  [CITATION_RULE_LABELS[props.client.citation_rule], props.client.anonymized_label]
+    .filter(Boolean)
+    .join(' : '),
 )
 
 const heading = ref<HTMLHeadingElement | null>(null)
@@ -54,6 +62,10 @@ defineExpose({
       <div>
         <dt>Domaine e-mail</dt>
         <dd>{{ client.email_domain ?? 'Non renseigné' }}</dd>
+      </div>
+      <div>
+        <dt>Présentation sur les CV</dt>
+        <dd>{{ citation }}</dd>
       </div>
     </dl>
   </section>

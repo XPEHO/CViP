@@ -7,6 +7,16 @@ Maquettes des écrans de l'application. Base : artefact claude.ai « CVthèque X
 
 Le [cahier des charges](../Cahier%20des%20charges%20–%20Application%20de%20gestion%20de%20CV%20(ESN).md) reste la référence fonctionnelle : en cas d'écart, il fait foi.
 
+## Écarts des écrans livrés, 2026-12-22 (CVIP-58, CVIP-59)
+
+Les captures des écrans 2, 3 et 8 n'ont pas été refaites. Les écrans livrés s'en écartent sur ces points :
+
+| Écran | Écran livré | Référence CDC |
+| --- | --- | --- |
+| 3 · Fiche projet | Taux d'occupation ajouté à chaque mission ; un seul libellé pour les CV, déduit de la règle de présentation du client (citable, anonymisé, non citable) ; le projet se supprime tant qu'il n'a aucune mission ; carte « Utilisation » absente tant que les missions n'alimentent pas les CV | §3.4.1 à 3.4.4 |
+| 8 · Liste des projets | Réservée aux commerciaux et aux administrateurs : le consultant ne propose pas de projet (« Proposer un projet » et « À valider » retirés) et passe par « Mes missions » ; statut « À venir » ajouté ; « Mes projets uniquement » garde les projets des clients que l'on suit | §3.4.2, 3.4.3 |
+| 2 · Compléter ma mission | Rôle, taux d'occupation et dates en lecture seule, fixés par le commercial ; le consultant saisit le contexte d'équipe, les réalisations et les technologies | §3.4.3 |
+
 ## Révision du 2026-11-23 (CVIP-9)
 
 L'application n'envoie plus aucun e-mail automatique et l'authentification interne est propre à l'application.

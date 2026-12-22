@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /** Table of the degrees and certifications of the CV, with their validity in words and edit or remove buttons. */
 import { computed } from 'vue'
-import { formatDate, isExpired, isExpiringSoon } from '@/services/certification'
+import { isExpired, isExpiringSoon } from '@/services/certification'
+import { formatDate } from '@/utils/date'
 import type { TrainingRef, TrainingRow } from '@/services/training'
 
 const props = defineProps<{

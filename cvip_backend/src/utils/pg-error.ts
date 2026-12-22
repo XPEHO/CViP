@@ -16,5 +16,8 @@ export const pgErrorCode = (err: unknown): string | undefined => pgField(err, 'c
 /** Tells whether the error is a uniqueness constraint violation (SQLSTATE 23505). */
 export const isUniqueViolation = (err: unknown): boolean => pgErrorCode(err) === '23505'
 
+/** Tells whether the error is a foreign key violation (SQLSTATE 23503). */
+export const isForeignKeyViolation = (err: unknown): boolean => pgErrorCode(err) === '23503'
+
 /** Name of the constraint a PostgreSQL error violated, or `undefined` if it names none. */
 export const pgConstraint = (err: unknown): string | undefined => pgField(err, 'constraint')

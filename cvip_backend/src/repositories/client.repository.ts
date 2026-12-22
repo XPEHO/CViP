@@ -2,6 +2,7 @@
 import { IsNull, Not } from 'typeorm'
 import type { DataSource, EntityManager, SelectQueryBuilder } from 'typeorm'
 import { Client, ClientContact as ClientContactRow } from '../entities/Client.ts'
+import type { CitationRule } from '../entities/Client.ts'
 import { Sector } from '../entities/Sector.ts'
 import { User } from '../entities/User.ts'
 import type { UserRole } from '../entities/roles.ts'
@@ -20,6 +21,8 @@ export interface ClientInput {
   city: string | null
   country: string | null
   emailDomain: string | null
+  citationRule: CitationRule
+  anonymizedLabel: string | null
   ownerId?: string
 }
 
@@ -80,6 +83,8 @@ export interface ClientDetail extends Omit<ClientSummary, 'contactCount'> {
   postalCode: string | null
   country: string | null
   emailDomain: string | null
+  citationRule: CitationRule
+  anonymizedLabel: string | null
   createdAt: Date
   contacts: ClientContact[]
 }
@@ -89,6 +94,8 @@ export interface LockedClient {
   archivedAt: Date | null
   sectorId: string | null
   ownerId: string
+  citationRule: CitationRule
+  anonymizedLabel: string | null
 }
 
 /** Reads of the sector and of the owner of a write: the rows stay locked until it ends, so neither can be disabled before the write commits. */
@@ -170,7 +177,14 @@ const lockClient = (
   mode: 'pessimistic_read' | 'pessimistic_write',
 ): Promise<LockedClient | null> =>
   manager.findOne(Client, {
-    select: { id: true, archivedAt: true, sectorId: true, ownerId: true },
+    select: {
+      id: true,
+      archivedAt: true,
+      sectorId: true,
+      ownerId: true,
+      citationRule: true,
+      anonymizedLabel: true,
+    },
     where: { id },
     lock: { mode },
   })
@@ -226,6 +240,8 @@ export const createClientRepository = (dataSource: DataSource): ClientRepository
       .addSelect('c.postalCode', 'postalCode')
       .addSelect('c.country', 'country')
       .addSelect('c.emailDomain', 'emailDomain')
+      .addSelect('c.citationRule', 'citationRule')
+      .addSelect('c.anonymizedLabel', 'anonymizedLabel')
       .addSelect('c.createdAt', 'createdAt')
 
   /** Runs `work` on the client row locked in the mode given, after the guard; `missing` when the client does not exist. */

@@ -10,7 +10,7 @@ Il fait foi pour les règles métier, le périmètre fonctionnel et la terminolo
 
 ## Projet
 
-CViP : gestion des CV des consultants d'une ESN (CV maître, versions commerciales, partage par lien sécurisé). Dépôt **public** ; les CV sont des données personnelles (RGPD).
+CViP : gestion des CV des consultants d'une ESN (CV maître, versions commerciales, partage par lien sécurisé) et des clients, projets et missions. Dépôt **public** ; les CV sont des données personnelles (RGPD).
 
 Monorepo npm workspaces :
 
@@ -25,7 +25,7 @@ Monorepo npm workspaces :
 
 Base technique : backend en couches avec TypeORM, `tsc` vers `dist`, Testcontainers, Playwright et Cucumber, sur un dépôt public avec GitHub Actions. Les noms de dossiers sont préfixés `cvip_`.
 
-**Langage : TypeScript** (mode `strict`) dans `cvip_backend/` et `cvip_frontend/`, pas de nouveau fichier `.js`. Seuls restent en JS les fichiers de configuration d'outils (`eslint.config.js`, `commitlint.config.mjs`) et `scripts/`. Pas de `any` : utiliser `unknown` et rétrécir le type. `npm run typecheck` doit passer avant de conclure.
+**Langage : TypeScript** (mode `strict`) dans les cinq workspaces, pas de nouveau fichier `.js`. Seuls restent en JS les fichiers de configuration d'outils (`eslint.config.js`, `commitlint.config.mjs`), les scripts (`scripts/`, `cvip_cucumber/scripts/`, `cvip_cv_render/build.mjs`) et le test `cvip_cv_render/test/render.test.mjs`. Pas de `any` : utiliser `unknown` et rétrécir le type. `npm run typecheck` doit passer avant de conclure.
 
 Détails par dossier : [cvip_backend/CLAUDE.md](cvip_backend/CLAUDE.md), [cvip_frontend/CLAUDE.md](cvip_frontend/CLAUDE.md), [cvip_cv_render/CLAUDE.md](cvip_cv_render/CLAUDE.md), [cvip_cucumber/CLAUDE.md](cvip_cucumber/CLAUDE.md), [cvip_playwright/CLAUDE.md](cvip_playwright/CLAUDE.md).
 
@@ -34,7 +34,7 @@ Détails par dossier : [cvip_backend/CLAUDE.md](cvip_backend/CLAUDE.md), [cvip_f
 | Commande                             | Rôle                                          |
 | ------------------------------------ | --------------------------------------------- |
 | `npm run dev`                        | Backend (3000) + frontend (5173) en parallèle |
-| `npm run lint`                       | Lint des deux workspaces                      |
+| `npm run lint`                       | Lint des cinq workspaces                      |
 | `npm run typecheck`                  | Vérification des types (`tsc`, `vue-tsc`)     |
 | `npm run format` / `format:check`    | Prettier (écrit / vérifie)                    |
 | `npm test` / `npm run test:coverage` | Tests (le backend requiert Docker)            |
@@ -79,5 +79,5 @@ Le code se reprend sans ouvrir d'autres fichiers ; le commentaire est court, uti
 - **`//` = un « pourquoi » non intuitif** (piège, ordre qui compte, contrainte métier, choix qui surprendrait). Un `//` qui décrit simplement un élément devient un `/** */`. Une exception de règle de lint porte toujours sa raison en commentaire.
 - **Jamais** de numéro de ticket, de renvoi à une maquette, à une règle de gestion ou à une user story, ni d'historique d'une décision (git le garde).
 - **Hors périmètre** : tests (`*.test.ts`, `*.spec.ts`), fichiers générés et `*.d.ts`.
-- **Contrôles** : `eslint-plugin-jsdoc` (`npm run lint`, présent dans les cinq workspaces) impose la ligne et sa description pour chaque fonction, interface et classe (y compris les fonctions fléchées affectées à une constante) ; un test d'en-têtes par workspace (`file-headers.test.ts` côté backend, qui vérifie aussi les exports, `file-headers.spec.ts` côté frontend) impose l'en-tête de fichier. Aucun outil ne juge la qualité.
-- **Relecture** : avant de rendre un travail, se demander « un nouveau venu comprendrait-il ce fichier sans ouvrir les autres ? » et relire le diff avec `/simplify` (ou `/code-review` sur une PR) pour retirer ce qui redit le code.
+- **Contrôles** : `eslint-plugin-jsdoc` (`npm run lint`, présent dans les cinq workspaces) impose la ligne et sa description pour chaque fonction, interface et classe (y compris les fonctions fléchées affectées à une constante) ; un test d'en-têtes dans le backend (`file-headers.test.ts`, qui vérifie aussi les exports) et dans le frontend (`file-headers.spec.ts`) impose l'en-tête de fichier ; dans les trois autres workspaces, rien ne le contrôle. Aucun outil ne juge la qualité.
+- **Relecture** : avant de rendre un travail, se demander « un nouveau venu comprendrait-il ce fichier sans ouvrir les autres ? » et relire le diff pour retirer ce qui redit le code : soi-même pour une petite modification, avec `/simplify` dès qu'il touche plusieurs fichiers de code (ou `/code-review` sur une PR).
