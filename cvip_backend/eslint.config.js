@@ -24,6 +24,8 @@ export default defineConfig([
   {
     rules: {
       '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_' }],
+      // Sonar reports nested ternaries: caught here before the push.
+      'no-nested-ternary': 'error',
     },
   },
 

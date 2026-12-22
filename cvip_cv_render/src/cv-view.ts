@@ -173,7 +173,10 @@ const experienceView = (experience: CvExperience): ExperienceView => ({
 })
 
 /** Rank of a skill in the list: put forward by the version, then key, then the others. */
-const skillRank = (skill: CvSkill): number => (skill.featured ? 0 : skill.key ? 1 : 2)
+const skillRank = (skill: CvSkill): number => {
+  if (skill.featured) return 0
+  return skill.key ? 1 : 2
+}
 
 /** Visible skills by rank, in their order within a rank. */
 const orderedSkills = (skills: CvSkill[]): CvSkill[] =>
