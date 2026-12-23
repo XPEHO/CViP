@@ -147,7 +147,7 @@ export interface ShareService {
   /** Whether the device token proves that this device already entered the recipient's password. */
   isUnlocked: (access: RecipientAccess, deviceToken: string | undefined) => boolean
   /** Checks a password entered on a link; 5 failures from one client address lock that address only. */
-  checkPassword: (
+  unlock: (
     access: RecipientAccess,
     password: string,
     clientAddress: string,
@@ -344,7 +344,7 @@ export const createShareService = (
     isUnlocked: (access, deviceToken) =>
       deviceToken !== undefined && crypto.readDevice(deviceToken) === access.recipient.id,
 
-    checkPassword: async (access, password, clientAddress) => {
+    unlock: async (access, password, clientAddress) => {
       const { recipient } = access
       if (
         !(await shares.reservePasswordAttempt(recipient.id, clientAddress, attemptPolicy(now())))

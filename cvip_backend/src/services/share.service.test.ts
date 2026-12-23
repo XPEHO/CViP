@@ -381,14 +381,14 @@ describe('espace du client', () => {
 
   test('mot de passe : verrouillé, faux, puis juste avec la preuve d’appareil', async () => {
     const locked = setup({ locked: true }).service
-    assert.deepEqual(await locked.checkPassword(access(), 'secret', '192.0.2.1'), {
+    assert.deepEqual(await locked.unlock(access(), 'secret', '192.0.2.1'), {
       result: 'locked',
     })
     const { service } = setup()
-    assert.deepEqual(await service.checkPassword(access(), 'faux', '192.0.2.1'), {
+    assert.deepEqual(await service.unlock(access(), 'faux', '192.0.2.1'), {
       result: 'wrong',
     })
-    assert.equal((await service.checkPassword(access(), 'secret', '192.0.2.1')).result, 'ok')
+    assert.equal((await service.unlock(access(), 'secret', '192.0.2.1')).result, 'ok')
     assert.equal(service.isUnlocked(access(), 'device:r1'), true)
     assert.equal(service.isUnlocked(access(), 'device:autre'), false)
     assert.equal(service.isUnlocked(access(), undefined), false)

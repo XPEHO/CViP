@@ -92,7 +92,7 @@ export const createPublicShareController = (service: ShareService): PublicShareC
       const password = (req.body as { password?: unknown } | undefined)?.password
       const outcome =
         typeof password === 'string'
-          ? await service.checkPassword(access, password, clientAddressOf(req))
+          ? await service.unlock(access, password, clientAddressOf(req))
           : ({ result: 'wrong' } as const)
       if (outcome.result !== 'ok') {
         const options = { wrongPassword: true, requestUrl: requestUrlOf(token) }
