@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /** Merge panel of a referential duplicate: choice of the item to keep, then confirmation, a merge being final. */
 import { computed, onMounted, ref } from 'vue'
+import { Merge, Undo2 } from '@lucide/vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 
 const props = defineProps<{
@@ -54,8 +55,12 @@ onMounted(() => title.value?.focus())
         </select>
       </div>
       <div class="actions">
-        <button ref="submit" class="btn btn--primary" type="submit">Fusionner</button>
-        <button class="btn" type="button" @click="emit('cancel')">Annuler</button>
+        <button ref="submit" class="btn btn--primary" type="submit">
+          <Merge aria-hidden="true" :size="16" />Fusionner
+        </button>
+        <button class="btn" type="button" @click="emit('cancel')">
+          <Undo2 aria-hidden="true" :size="16" />Annuler
+        </button>
       </div>
     </form>
 
@@ -63,7 +68,9 @@ onMounted(() => title.value?.focus())
       :open="confirming"
       title="Confirmer la fusion ?"
       confirm-label="Fusionner"
+      :confirm-icon="Merge"
       cancel-label="Annuler"
+      :cancel-icon="Undo2"
       @confirm="confirm"
       @cancel="cancelConfirmation"
     >

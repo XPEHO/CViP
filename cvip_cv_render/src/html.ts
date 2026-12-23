@@ -18,6 +18,8 @@ import { COLORS, COMPANY_FOOTER, CV_PAGE_TITLE, LOGO_AREA, SIZES } from './theme
 export interface HtmlPageOptions {
   notice?: string
   downloadUrl?: string
+  /** Address where a colleague of the recipient asks for an access. */
+  requestUrl?: string
   fonts?: boolean
 }
 
@@ -45,7 +47,7 @@ html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--desk);color:var(--text);font-family:"${CV_FONT_FAMILY}",system-ui,sans-serif;font-size:1rem;line-height:1.5}
 a{color:inherit;text-decoration:underline;text-underline-offset:.15em}
 a:focus-visible{outline:2px solid var(--ink);outline-offset:3px;border-radius:2px}
-.cvip-bar{display:flex;justify-content:flex-end;padding:.75rem 1rem;background:var(--ink)}
+.cvip-bar{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:.625rem;padding:.75rem 1rem;background:var(--ink)}
 .cvip-bar a{display:inline-flex;align-items:center;min-height:2.75rem;padding:0 1rem;border:1px solid #fff;border-radius:.5rem;color:#fff;font-weight:700;text-decoration:none}
 .cvip-bar a:focus-visible{outline-color:#fff}
 .cvip-notice{max-width:210mm;margin:1rem auto 0;padding:0 1rem;font-size:.8125rem;color:var(--text)}
@@ -238,9 +240,13 @@ export const renderHtmlPage = (view: CvView, options: HtmlPageOptions = {}): str
         `<section class="cv-section" data-section="${sectionNameOf(section)}" aria-labelledby="s-${section.id}"><h2 id="s-${section.id}">${escapeHtml(section.title)}</h2>${sectionBody(section)}</section>`,
     )
     .join('')
-  const bar = options.downloadUrl
-    ? `<header class="cvip-bar"><a href="${escapeHtml(options.downloadUrl)}" download>Télécharger le PDF</a></header>`
+  const request = options.requestUrl
+    ? `<a href="${escapeHtml(options.requestUrl)}">Demander un accès pour un collègue</a>`
     : ''
+  const download = options.downloadUrl
+    ? `<a href="${escapeHtml(options.downloadUrl)}" download>Télécharger le PDF</a>`
+    : ''
+  const bar = request || download ? `<header class="cvip-bar">${request}${download}</header>` : ''
   const notice = options.notice
     ? `<aside class="cvip-notice" aria-label="Confidentialité"><p role="note">${escapeHtml(options.notice)}</p></aside>`
     : ''

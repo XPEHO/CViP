@@ -50,6 +50,26 @@ describe('ShareDialog', () => {
     expect(document.activeElement).toBe(left[0]!.element)
   })
 
+  it('accepte une autre durée et annonce le filigrane du PDF', async () => {
+    const wrapper = await mountDialog()
+    await wrapper.get('input[type=text]').setValue('Alex')
+    await wrapper.get('input[type=email]').setValue('alex@example.org')
+    expect(wrapper.text()).not.toContain('filigrane')
+    await wrapper.get('input[type=checkbox]').setValue(true)
+    expect(wrapper.text()).toContain('filigrane')
+
+    await wrapper
+      .findAll('option')
+      .find((option) => option.text() === 'Autre durée')!
+      .setValue()
+    const days = wrapper.get('input[type=number]')
+    expect(days.attributes('max')).toBe('90')
+    await days.setValue(45)
+    await wrapper.get('form').trigger('submit')
+
+    expect(wrapper.emitted('submit')![0]).toMatchObject([{ expires_in_days: 45 }])
+  })
+
   it('envoie les destinataires, la durée et l’autorisation du PDF, puis repart de zéro', async () => {
     const wrapper = await mountDialog()
     await wrapper.get('input[type=text]').setValue('Alex')

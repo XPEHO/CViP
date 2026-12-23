@@ -1,5 +1,7 @@
 /** Client calls: list, sheet, archiving, and the contacts of a client. */
 import { withQuery } from '@/utils/query-string'
+import { readAllPages } from '../core/pages'
+import type { Page } from '../core/pages'
 import { request } from '../core/http-client'
 
 /** Whether the CVs may name a client: by its name, by an anonymized label, or not at all. */
@@ -100,10 +102,7 @@ export interface ClientFilters {
 }
 
 /** One page of the client list, with the number of clients matching the filters. */
-export interface ClientPage {
-  items: ClientSummary[]
-  total: number
-}
+export type ClientPage = Page<ClientSummary>
 
 /** A page of the clients matching the filters, by name; the archived ones only when asked for. */
 export function listClients(filters: ClientFilters = {}): Promise<ClientPage> {
@@ -111,15 +110,7 @@ export function listClients(filters: ClientFilters = {}): Promise<ClientPage> {
 }
 
 /** Every active client by name, read page after page. */
-export async function listAllClients(): Promise<ClientSummary[]> {
-  const all: ClientSummary[] = []
-  for (;;) {
-    const page = await listClients({ limit: 200, offset: all.length })
-    all.push(...page.items)
-    // An empty page ends the reading even if clients were archived meanwhile.
-    if (page.items.length === 0 || all.length >= page.total) return all
-  }
-}
+export const listAllClients = (): Promise<ClientSummary[]> => readAllPages(listClients)
 
 /** Accounts that can be chosen as business owner. */
 export const listClientOwners = (): Promise<ClientOwner[]> => request('/clients/owners')

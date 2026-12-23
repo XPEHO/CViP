@@ -1,5 +1,5 @@
 /** Wording of the shares of a version: how long they last, and what their recipients did. */
-import type { Share, ShareRecipient } from '@/api/cv/cv.api'
+import type { NewShare, Share, ShareRecipient } from '@/api/shares/shares.api'
 import { formatDay } from '@/utils/date'
 import { shareState } from './share-state'
 import { countOf } from './text'
@@ -20,7 +20,11 @@ export function viewsText({ views, downloads, last_viewed_at }: ShareRecipient):
   const latest = views > 1 ? 'la dernière le' : 'le'
   const last = last_viewed_at ? `, ${latest} ${formatDay(last_viewed_at)}` : ''
   const pdf = downloads > 0 ? `, ${countOf(downloads, 'téléchargement', 'téléchargements')}` : ''
-  return `${countOf(views, 'consultation', 'consultations')}${last}${pdf}`
+  // A number stays on the line of its noun.
+  return `${countOf(views, 'consultation', 'consultations')}${last}${pdf}`.replace(
+    /(\d) (?=\p{L})/gu,
+    '$1\u00A0',
+  )
 }
 
 /** Recipients whose link still opens. */
@@ -28,3 +32,25 @@ export const openRecipients = (shares: readonly Share[], now: Date): ShareRecipi
   shares
     .filter((share) => shareState(share, now) === 'active')
     .flatMap(({ recipients }) => recipients.filter(({ revoked_at }) => !revoked_at))
+
+/** How many people received a version and how many opened it. */
+export function openedText(shares: readonly Share[]): string {
+  const recipients = shares.flatMap((share) => share.recipients)
+  const opened = recipients.filter(({ views }) => views > 0).length
+  const seen = opened ? `${opened} ${opened > 1 ? 'l’ont' : 'l’a'} ouvert` : 'jamais ouvert'
+  return `${countOf(recipients.length, 'destinataire', 'destinataires')}, ${seen}`
+}
+
+/** Until when a version can still be opened by someone, or that nobody can any more. */
+export function accessText(shares: readonly Share[], now: Date): string {
+  const ends = shares
+    .filter((share) => openRecipients([share], now).length > 0)
+    .map(({ expires_at }) => expires_at)
+  // ISO instants in UTC sort as text.
+  const last = ends.sort().at(-1)
+  return last ? `Ouvert jusqu’au ${formatDay(last)}` : 'Accès terminé'
+}
+
+/** Recipients as typed, without the spaces around. */
+export const trimmedRecipients = (recipients: NewShare['recipients']): NewShare['recipients'] =>
+  recipients.map(({ name, email }) => ({ name: name.trim(), email: email.trim() }))

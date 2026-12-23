@@ -36,3 +36,15 @@ export class ShareNotFoundError extends Error {}
 
 /** No share recipient with this identifier. */
 export class ShareRecipientNotFoundError extends Error {}
+
+/** The share expired or was revoked: it is neither extended nor given to another recipient. */
+export class ShareEndedError extends Error {}
+
+/** The share would hold more active recipients than allowed. */
+export class ShareFullError extends Error {}
+
+/** The new end of a share is in the past, or too far. */
+export class InvalidShareExpiryError extends Error {}
+
+/** No access request with this identifier waits for a decision. */
+export class AccessRequestNotFoundError extends Error {}

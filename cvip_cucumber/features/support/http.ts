@@ -82,21 +82,18 @@ export interface PageResponse {
   cookie: string
 }
 
-/** Opens a public page, or enters a password on it (form post); `cookie` is the device access kept by the browser. */
+/** Opens a public page, or posts a form on it; `cookie` is the device access kept by the browser. */
 export async function callPage(
   path: string,
-  options: { password?: string; cookie?: string; client?: string } = {},
+  options: { form?: Record<string, string>; cookie?: string; client?: string } = {},
 ): Promise<PageResponse> {
   const response = await fetch(`${API_URL}${path}`, {
-    method: options.password === undefined ? 'GET' : 'POST',
+    method: options.form ? 'POST' : 'GET',
     headers: {
       ...(options.cookie ? { Cookie: options.cookie } : {}),
       ...forwardedFor(options.client),
     },
-    body:
-      options.password === undefined
-        ? undefined
-        : new URLSearchParams({ password: options.password }),
+    body: options.form ? new URLSearchParams(options.form) : undefined,
     // The redirect that follows a right password is part of what is checked.
     redirect: 'manual',
   })

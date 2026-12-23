@@ -1,5 +1,5 @@
-/** CV calls: master CV, commercial versions, previews and client shares. */
-import { BASE_URL, request, requestBlob, requestText } from '../core/http-client'
+/** CV calls: master CV, commercial versions and previews. */
+import { request, requestBlob, requestText } from '../core/http-client'
 
 /** CEFR language levels, from beginner to mastery. */
 export const CEFR_LEVELS = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'] as const
@@ -118,40 +118,11 @@ export interface ConsultantSummary {
   first_name: string
   last_name: string
   job_title: string | null
+  years_of_experience: number | null
   cv_updated_at: string
   cv_confirmed_at: string | null
   /** Names of the skills of the master CV, in the order of the CV. */
   skills: string[]
-}
-
-/** Recipient of a share, with its views. */
-export interface ShareRecipient {
-  id: string
-  name: string
-  email: string
-  revoked_at: string | null
-  views: number
-  downloads: number
-  last_viewed_at: string | null
-}
-
-/** Share of a version. */
-export interface Share {
-  id: string
-  expires_at: string
-  allow_download: boolean
-  revoked_at: string | null
-  created_at: string
-  recipients: ShareRecipient[]
-}
-
-/** Personal link just created: path and password shown once. */
-export interface IssuedLink {
-  id: string
-  name: string
-  email: string
-  path: string
-  password: string
 }
 
 /** Master CV of a consultant, with the dates of its last change and of its last confirmation. */
@@ -163,9 +134,8 @@ export interface MasterCv {
   consultant_active?: boolean
 }
 
-/** Consultants, filtered by name or skill. */
-export const listConsultants = (q = ''): Promise<ConsultantSummary[]> =>
-  request(q ? `/consultants?q=${encodeURIComponent(q)}` : '/consultants')
+/** Every active consultant, by name. */
+export const listConsultants = (): Promise<ConsultantSummary[]> => request('/consultants')
 
 /** Master CV of a consultant. */
 export const getMasterCv = (consultantId: string): Promise<MasterCv> =>
@@ -340,33 +310,3 @@ export const previewVersionDraft = (
 
 /** PDF of a version. */
 export const versionPdf = (id: string): Promise<Blob> => requestBlob(`/versions/${id}/pdf`)
-
-/** Shares of a version. */
-export const listShares = (versionId: string): Promise<Share[]> =>
-  request(`/versions/${versionId}/shares`)
-
-/** Values of a new share. */
-export interface NewShare {
-  recipients: { name: string; email: string }[]
-  expires_in_days: number
-  allow_download: boolean
-}
-
-/** Shares a version with named recipients. */
-export const createShare = (
-  versionId: string,
-  values: NewShare,
-): Promise<{ expires_at: string; recipients: IssuedLink[] }> =>
-  request(`/versions/${versionId}/shares`, { method: 'POST', body: JSON.stringify(values) })
-
-/** Revokes a whole share. */
-export const revokeShare = (id: string): Promise<void> =>
-  request(`/shares/${id}/revoke`, { method: 'POST' })
-
-/** Revokes the link of one recipient. */
-export const revokeRecipient = (id: string): Promise<void> =>
-  request(`/share-recipients/${id}/revoke`, { method: 'POST' })
-
-/** Public address of a personal link (served by the API, outside the internal interface). */
-export const publicLinkUrl = (path: string): string =>
-  `${globalThis.location.origin}${BASE_URL}${path}`

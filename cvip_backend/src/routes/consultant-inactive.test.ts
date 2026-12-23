@@ -158,9 +158,9 @@ describe('versions d’un consultant désactivé', () => {
 
   test('partager une version disparue est refusé comme version introuvable', async () => {
     const { AppDataSource } = await import('../db/data-source.ts')
-    const { createVersionRepository } = await import('../repositories/version.repository.ts')
+    const { createShareRepository } = await import('../repositories/share.repository.ts')
     await assert.rejects(
-      createVersionRepository(AppDataSource).createShare(
+      createShareRepository(AppDataSource).create(
         { versionId: randomUUID(), expiresAt: new Date(), allowDownload: false, createdBy: null },
         [],
         () => undefined,

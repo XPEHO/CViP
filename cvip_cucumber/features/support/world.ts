@@ -39,13 +39,13 @@ export class CvipWorld extends World {
     return callApi(method, path, { ...options, token: this.token, client: this.client })
   }
 
-  /** Opens a public page as the client of the scenario, with the device cookie of the link if there is one. */
-  async visit(path: string, password?: string): Promise<PageResponse> {
-    // One device cookie per personal link: its page and its PDF share it.
-    const link = path.replace(/\/pdf$/, '')
+  /** Opens a public page, or posts a form on it, as the client of the scenario, with the device cookie of the link if there is one. */
+  async visit(path: string, form?: Record<string, string>): Promise<PageResponse> {
+    // One device cookie per personal link: its page, its PDF and its request form share it.
+    const link = path.replace(/\/(pdf|access-request)$/, '')
     const cookie = this.cookies.get(link)
     const page = await callPage(path, {
-      ...(password === undefined ? {} : { password }),
+      ...(form ? { form } : {}),
       ...(cookie ? { cookie } : {}),
       client: this.client,
     })
@@ -54,13 +54,16 @@ export class CvipWorld extends World {
     return page
   }
 
-  /** Replaces `{tag}`, `{siret}`, `{rank}`, `{rank+1}`, `{id:name}` and `{item:name.path}` with the scenario values. */
+  /** Replaces `{tag}`, `{siret}`, `{rank}`, `{rank+1}`, `{id:name}`, `{inDays:20}` (ISO date) and `{item:name.path}` with the scenario values. */
   fill(text: string): string {
     return text
       .replaceAll('{tag}', this.tag)
       .replaceAll('{siret}', this.siret)
       .replaceAll('{rank+1}', String(this.rank + 1))
       .replaceAll('{rank}', String(this.rank))
+      .replace(/\{inDays:(\d+)\}/g, (_match, days: string) =>
+        new Date(Date.now() + Number(days) * 24 * 60 * 60 * 1000).toISOString(),
+      )
       .replace(/\{id:([\w-]+)\}/g, (_match, name: string) => this.idOf(name))
       .replace(/\{item:([\w-]+)\.([\w.]+)\}/g, (_match, name: string, path: string) =>
         this.valueOf(name, path),

@@ -1,20 +1,17 @@
-/** HTTP handlers of the master CVs, the commercial versions and their shares (internal interface). */
+/** HTTP handlers of the master CVs and the commercial versions. */
 import type { Request, RequestHandler } from 'express'
 import type { CvVersion } from '../entities/CvVersion.ts'
 import {
   getNewVersion,
   getReadCvDate,
   getResyncRequest,
-  getShareRequest,
   getVersionCopy,
   getVersionDraft,
   getVersionUpdate,
   parseCvContent,
   toConsultantResponse,
-  toIssuedShareResponse,
   toMasterCvResponse,
   toResyncResponse,
-  toShareResponse,
   toVersionDiffResponse,
   toVersionResponse,
   toVersionSummaryResponse,
@@ -29,7 +26,7 @@ import { parseQueryBoolean, parseQueryString } from '../utils/validation.ts'
 const getMasterCvContent = (req: Request) =>
   parseCvContent((req.body as { content?: unknown } | undefined)?.content)
 
-/** HTTP handlers of the CVs, versions and shares. */
+/** HTTP handlers of the CVs and versions. */
 export interface CvController {
   handleListConsultants: RequestHandler
   handleGetMasterCv: RequestHandler
@@ -48,17 +45,13 @@ export interface CvController {
   handlePreviewVersion: RequestHandler
   handlePreviewVersionDraft: RequestHandler
   handleVersionPdf: RequestHandler
-  handleCreateShare: RequestHandler
-  handleListShares: RequestHandler
-  handleRevokeShare: RequestHandler
-  handleRevokeRecipient: RequestHandler
 }
 
 /** File name of the PDF of a version, without the characters a file name cannot hold. */
 export const pdfName = (version: CvVersion): string =>
   `${version.content.lastName}-${version.name}`.replaceAll(/[^\p{L}\p{N}-]+/gu, '_') + '.pdf'
 
-/** Creates the HTTP handlers of the CVs, versions and shares. */
+/** Creates the HTTP handlers of the CVs and versions. */
 export const createCvController = (service: CvService): CvController => ({
   handleListConsultants: async (req, res) => {
     const q = parseQueryString(req.query.q, 'q')?.trim() || undefined
@@ -156,25 +149,5 @@ export const createCvController = (service: CvService): CvController => ({
   handleVersionPdf: async (req, res) => {
     const { pdf, version } = await service.versionPdf(currentUser(req), getId(req))
     sendCvPdf(res, pdf, pdfName(version))
-  },
-
-  // Tokens and passwords are returned once; the commercial passes them on, no e-mail is sent.
-  handleCreateShare: async (req, res) => {
-    const share = await service.createShare(currentUser(req), getId(req), getShareRequest(req))
-    res.status(201).json(toIssuedShareResponse(share))
-  },
-
-  handleListShares: async (req, res) => {
-    res.json((await service.listShares(currentUser(req), getId(req))).map(toShareResponse))
-  },
-
-  handleRevokeShare: async (req, res) => {
-    await service.revokeShare(currentUser(req), getId(req))
-    res.status(204).end()
-  },
-
-  handleRevokeRecipient: async (req, res) => {
-    await service.revokeRecipient(currentUser(req), getId(req))
-    res.status(204).end()
   },
 })

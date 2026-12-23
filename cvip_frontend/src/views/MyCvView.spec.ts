@@ -92,7 +92,6 @@ describe('MyCvView', () => {
       confirmed_at: null,
     })
     vi.mocked(cvApi.listVersions).mockResolvedValue([])
-    vi.mocked(cvApi.listShares).mockResolvedValue([])
     vi.mocked(levelsApi.listSkillLevels).mockResolvedValue([
       { id: 'l4', label_fr: 'Confirmé', label_en: null, rank: 4, active: true },
     ])
@@ -128,58 +127,6 @@ describe('MyCvView', () => {
     const summary = wrapper.get('section[aria-labelledby="training-summary-title"]')
     expect(summary.text()).toContain('Master fictif')
     expect(summary.text()).toContain('Gérer les formations et certifications')
-  })
-
-  it('montre à qui le CV a été partagé, version par version', async () => {
-    vi.mocked(cvApi.listVersions).mockResolvedValue([
-      {
-        id: 'v1',
-        consultant_id: 'c1',
-        client: null,
-        name: 'AO Banque',
-        status: 'sent',
-        updated_at: '',
-      },
-      {
-        id: 'v2',
-        consultant_id: 'c1',
-        client: null,
-        name: 'Brouillon',
-        status: 'draft',
-        updated_at: '',
-      },
-    ])
-    vi.mocked(cvApi.listShares).mockImplementation(async (versionId) =>
-      versionId === 'v1'
-        ? [
-            {
-              id: 's1',
-              expires_at: '2999-01-01T00:00:00Z',
-              allow_download: false,
-              revoked_at: null,
-              created_at: '2027-01-01T00:00:00Z',
-              recipients: [
-                {
-                  id: 'r1',
-                  name: 'Alex Exemple',
-                  email: 'alex@example.org',
-                  revoked_at: null,
-                  views: 1,
-                  downloads: 0,
-                  last_viewed_at: null,
-                },
-              ],
-            },
-          ]
-        : [],
-    )
-    const wrapper = await mountPage()
-    await flushPromises()
-
-    expect(cvApi.listVersions).toHaveBeenCalledWith('c1')
-    const shares = wrapper.get('section[aria-labelledby="shares-title"]')
-    expect(shares.findAll('h3').map((h) => h.text())).toEqual(['AO Banque'])
-    expect(shares.text()).toContain('Alex Exemple')
   })
 
   it('garde le CV modifiable si les partages ne se chargent pas', async () => {

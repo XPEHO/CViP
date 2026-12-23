@@ -3,9 +3,8 @@ import assert from 'node:assert/strict'
 import type { CvContent, CvLayout } from 'cvip_cv_render/document'
 import type { UserRole } from '../entities/roles.ts'
 import type { CvVersion } from '../entities/CvVersion.ts'
-import type { ShareLink, ShareRecipient } from '../entities/Share.ts'
 import type { CvRepository } from '../repositories/cv.repository.ts'
-import type { RecipientAccess, VersionRepository } from '../repositories/version.repository.ts'
+import type { VersionRepository } from '../repositories/version.repository.ts'
 import { ForbiddenError } from './auth.errors.ts'
 import type { AuthUser } from './auth.service.ts'
 import {
@@ -20,7 +19,6 @@ import { createCvService } from './cv.service.ts'
 import type { CvRendering } from './cv.service.ts'
 
 const NOW = new Date('2026-06-01T10:00:00Z')
-const DAY_MS = 24 * 60 * 60 * 1000
 const LAYOUT: CvLayout = {
   order: ['summary'],
   hidden: [],
@@ -65,37 +63,13 @@ const version = {
   createdBy: 'author',
 } as CvVersion
 
-/** Access through a personal link, valid by default. */
-const access = (
-  link: Partial<ShareLink> = {},
-  recipient: Partial<ShareRecipient> = {},
-): RecipientAccess => ({
-  recipient: {
-    id: 'r1',
-    name: 'Alex Client',
-    revokedAt: null,
-    passwordHash: 'hash:secret',
-    ...recipient,
-  } as RecipientAccess['recipient'],
-  link: {
-    expiresAt: new Date(NOW.getTime() + DAY_MS),
-    revokedAt: null,
-    allowDownload: false,
-    ...link,
-  } as ShareLink,
-  version,
-})
-
 /**
- * Service over fakes; `sectors` are the known sector names, `locked` refuses every password attempt and
- * `stored` is the access found for the token `valid`; `version` is the version every lookup finds and
- * `master` the master CV content.
+ * Service over fakes; `sectors` are the known sector names, `version` is the version every lookup finds and `master`
+ * the master CV content.
  */
 const setup = (
   options: {
     sectors?: string[]
-    locked?: boolean
-    stored?: RecipientAccess
     version?: CvVersion
     /** Version found once the write holds the lock on its row, when another request changed it meanwhile. */
     writing?: CvVersion
@@ -109,8 +83,6 @@ const setup = (
   const calls = {
     saved: [] as unknown[],
     created: [] as unknown[],
-    shares: [] as unknown[],
-    views: [] as unknown[],
     updated: [] as unknown[],
     removed: [] as string[],
     keptClients: [] as unknown[],
@@ -176,24 +148,6 @@ const setup = (
       calls.removed.push(id)
       return true
     },
-    createShare: async (
-      link: unknown,
-      recipients: { name: string }[],
-      guard?: (stored: CvVersion, consultant: { active: boolean }) => void,
-    ) => {
-      guard?.(options.writing ?? options.version ?? version, consultantOnWrite)
-      calls.shares.push({ link, recipients })
-      return { link, recipients: recipients.map((r, i) => ({ id: `r${i}`, name: r.name })) }
-    },
-    revokeShare: async () => true,
-    revokeRecipient: async () => true,
-    findRecipientByTokenHash: async (hash: string) =>
-      hash === 'sha:valid' ? (options.stored ?? access()) : null,
-    reservePasswordAttempt: async () => !options.locked,
-    recordPasswordSuccess: async () => undefined,
-    recordView: async (recipientId: string, downloaded: boolean) => {
-      calls.views.push({ recipientId, downloaded })
-    },
     findContact: async (userId: string) =>
       userId === 'gone'
         ? null
@@ -210,25 +164,13 @@ const setup = (
       calls.pdfs.push(options)
       return new Uint8Array([1])
     },
-    passwordPage: async () => '<form>',
   }
-  let tokens = 0
   const service = createCvService(cvs, versions, {
     resolveSkill: async (name) => {
       calls.resolved.push(name)
       return `skill-${name}`
     },
     rendering,
-    crypto: {
-      generateToken: () => `token${++tokens}`,
-      generatePassword: () => `password${tokens}`,
-      fingerprint: (token) => `sha:${token}`,
-      hashPassword: async (password) => `hash:${password}`,
-      verifyPassword: async (password, hash) => hash === `hash:${password}`,
-      signDevice: (recipientId) => ({ token: `device:${recipientId}`, expiresAt: NOW }),
-      readDevice: (token) => token.replace('device:', ''),
-    },
-    now: () => NOW,
   })
   return { service, calls }
 }
@@ -264,11 +206,6 @@ describe('droits sur les CV', () => {
     await assert.rejects(service.createVersion(userWith(['hr']), 'c1', AO), ForbiddenError)
     await service.createVersion(userWith(['commercial']), 'c1', AO)
     assert.equal(calls.created.length, 1)
-  })
-
-  test('le consultant voit les partages de son CV mais ne les révoque pas', async () => {
-    const { service } = setup()
-    await assert.rejects(service.revokeShare(userWith(['consultant'], 'c1'), 's1'), ForbiddenError)
   })
 })
 
@@ -392,88 +329,6 @@ describe('confirmation du CV maître', () => {
     for (const user of [userWith(['commercial']), userWith(['consultant'], 'c2')])
       await assert.rejects(service.confirmMasterCv(user, 'c1', NOW), ForbiddenError)
     assert.deepEqual(calls.confirmed, [])
-  })
-})
-
-describe('partage', () => {
-  test('chaque destinataire reçoit son jeton et son mot de passe ; seules leurs empreintes sont stockées', async () => {
-    const { service, calls } = setup()
-    const issued = await service.createShare(userWith(['commercial']), 'v1', {
-      recipients: [
-        { name: 'Alex', email: 'alex@client.example' },
-        { name: 'Sam', email: 'sam@client.example' },
-      ],
-      expiresInDays: 30,
-      allowDownload: true,
-    })
-    assert.equal(issued.expiresAt.getTime(), NOW.getTime() + 30 * DAY_MS)
-    assert.deepEqual(
-      issued.recipients.map((r) => [r.recipient.name, r.token, r.password]),
-      [
-        ['Alex', 'token1', 'password1'],
-        ['Sam', 'token2', 'password2'],
-      ],
-    )
-    const stored = (calls.shares[0] as { recipients: Record<string, string>[] }).recipients
-    assert.deepEqual(
-      stored.map((r) => [r.tokenHash, r.passwordHash]),
-      [
-        ['sha:token1', 'hash:password1'],
-        ['sha:token2', 'hash:password2'],
-      ],
-    )
-  })
-
-  test('un lien révoqué, échu ou dont le destinataire est révoqué ne s’ouvre plus', async () => {
-    const { service } = setup()
-    assert.ok(await service.openShare('valid'))
-    assert.equal(await service.openShare('inconnu'), null)
-    for (const blocked of [
-      access({ expiresAt: NOW }),
-      access({ revokedAt: NOW }),
-      access({}, { revokedAt: NOW }),
-    ]) {
-      assert.equal(await setup({ stored: blocked }).service.openShare('valid'), null)
-    }
-  })
-
-  test('mot de passe : verrouillé, faux, puis juste avec la preuve d’appareil', async () => {
-    assert.deepEqual(
-      await setup({ locked: true }).service.checkSharePassword(access(), 'secret', '192.0.2.1'),
-      {
-        result: 'locked',
-      },
-    )
-    const { service } = setup()
-    assert.deepEqual(await service.checkSharePassword(access(), 'faux', '192.0.2.1'), {
-      result: 'wrong',
-    })
-    const ok = await service.checkSharePassword(access(), 'secret', '192.0.2.1')
-    assert.equal(ok.result, 'ok')
-    assert.equal(service.isUnlocked(access(), 'device:r1'), true)
-    assert.equal(service.isUnlocked(access(), 'device:autre'), false)
-    assert.equal(service.isUnlocked(access(), undefined), false)
-  })
-
-  test('la page partagée trace la consultation et nomme le destinataire ; le téléchargement suit le partage', async () => {
-    const { service, calls } = setup()
-    await service.renderShared(access(), { downloadUrl: 'x/pdf', userAgent: null })
-    await service.renderShared(access({ allowDownload: true }), {
-      downloadUrl: 'x/pdf',
-      userAgent: null,
-    })
-    const [closed, open] = calls.pages as { notice: string; downloadUrl?: string }[]
-    assert.match(closed?.notice ?? '', /Destinataire : Alex Client\./)
-    assert.equal(closed?.downloadUrl, undefined)
-    assert.equal(open?.downloadUrl, 'x/pdf')
-
-    await assert.rejects(service.sharedPdf(access(), null), ForbiddenError)
-    await service.sharedPdf(access({ allowDownload: true }), null)
-    assert.deepEqual(calls.views, [
-      { recipientId: 'r1', downloaded: false },
-      { recipientId: 'r1', downloaded: false },
-      { recipientId: 'r1', downloaded: true },
-    ])
   })
 })
 
@@ -616,12 +471,6 @@ describe('version envoyée ou archivée', () => {
   const commercial = userWith(['commercial'])
   /** Version stored with this status. */
   const stored = (status: CvVersion['status']) => ({ ...version, status }) as CvVersion
-  const share = {
-    recipients: [{ name: 'Alex', email: 'alex@client.example' }],
-    expiresInDays: 30,
-    allowDownload: false,
-  }
-
   test('le contenu et la mise en page ne se modifient plus, même identiques ou avec un nom valide', async () => {
     for (const status of ['sent', 'archived'] as const) {
       const { service, calls } = setup({ version: stored(status) })
@@ -704,40 +553,6 @@ describe('version envoyée ou archivée', () => {
     )
     assert.deepEqual(calls.updated, [])
   })
-
-  test('une version archivée ne se partage plus, une version envoyée se partage à d’autres destinataires', async () => {
-    const archived = setup({ version: stored('archived') })
-    await assert.rejects(archived.service.createShare(commercial, 'v1', share), VersionLockedError)
-    assert.deepEqual(archived.calls.shares, [])
-
-    const sent = setup({ version: stored('sent') })
-    const issued = await sent.service.createShare(commercial, 'v1', share)
-    assert.equal(issued.recipients.length, 1)
-    assert.equal(sent.calls.shares.length, 1)
-  })
-
-  test('un partage créé pendant l’archivage est refusé sous le verrou', async () => {
-    const { service, calls } = setup({ version: stored('ready'), writing: stored('archived') })
-    await assert.rejects(service.createShare(commercial, 'v1', share), VersionLockedError)
-    assert.deepEqual(calls.shares, [])
-  })
-
-  test('un lien d’une version archivée ne s’ouvre plus, même resté actif en base', async () => {
-    const open = access()
-    assert.ok(await setup({ stored: open }).service.openShare('valid'))
-    const archived = { ...open, version: stored('archived') }
-    assert.equal(await setup({ stored: archived }).service.openShare('valid'), null)
-    const sent = { ...open, version: stored('sent') }
-    assert.ok(await setup({ stored: sent }).service.openShare('valid'))
-  })
-
-  test('la révocation d’un partage ou d’un destinataire reste permise sur une version envoyée ou archivée', async () => {
-    for (const status of ['sent', 'archived'] as const) {
-      const { service } = setup({ version: stored(status) })
-      await service.revokeShare(commercial, 's1')
-      await service.revokeRecipient(commercial, 'r1')
-    }
-  })
 })
 
 describe('aperçu d’une version non enregistrée', () => {
@@ -804,13 +619,7 @@ describe('aperçu d’une version non enregistrée', () => {
 
 describe('consultant désactivé', () => {
   const commercial = userWith(['commercial'])
-  const share = {
-    recipients: [{ name: 'Alex', email: 'alex@client.example' }],
-    expiresInDays: 30,
-    allowDownload: false,
-  }
-
-  test('ses versions ne se créent, ne se modifient, ne se dupliquent, ne se suppriment ni ne se partagent plus', async () => {
+  test('ses versions ne se créent, ne se modifient, ne se dupliquent, ni ne se suppriment plus', async () => {
     const { service, calls } = setup({ consultantActive: false })
     const refused = [
       service.createVersion(commercial, 'c1', AO),
@@ -819,18 +628,15 @@ describe('consultant désactivé', () => {
       service.duplicateVersion(commercial, 'v1', {}),
       service.deleteVersion(commercial, 'v1'),
       service.resyncVersion(commercial, 'v1', { take: [] }),
-      service.createShare(commercial, 'v1', share),
     ]
     for (const attempt of refused) await assert.rejects(attempt, ConsultantInactiveError)
-    assert.deepEqual([calls.created, calls.updated, calls.removed, calls.shares], [[], [], [], []])
+    assert.deepEqual([calls.created, calls.updated, calls.removed], [[], [], []])
   })
 
-  test('ses versions se lisent encore, et leurs liens se révoquent', async () => {
+  test('ses versions se lisent encore', async () => {
     const { service } = setup({ consultantActive: false })
     await service.getVersion(commercial, 'v1')
     await service.renderVersion(commercial, 'v1')
-    await service.revokeShare(commercial, 's1')
-    await service.revokeRecipient(commercial, 'r1')
   })
 
   test('le consultant désactivé est refusé avant la règle de la version', async () => {
@@ -970,34 +776,19 @@ describe('état du consultant d’une version', () => {
 })
 
 describe('ingénieur d’affaires', () => {
-  test('le CV partagé montre le commercial qui l’a partagé, sinon l’auteur de la version', async () => {
+  test('une version montre son auteur ; un CV maître, ou un auteur disparu, personne', async () => {
     const { service, calls } = setup()
     const user = userWith(['commercial'])
-    await service.renderShared(access({ createdBy: 'sharer', allowDownload: true }), {
-      downloadUrl: 'x/pdf',
-      userAgent: null,
-    })
-    await service.sharedPdf(access({ createdBy: null, allowDownload: true }), null)
     await service.renderVersion(user, 'v1')
     await service.versionPdf(user, 'v1')
-    const contacts = [...calls.pages, ...calls.pdfs].map(
-      (options) => (options as { contact?: { email: string } }).contact?.email,
-    )
-    assert.deepEqual(contacts, [
-      'sharer@example.com',
-      'author@example.com',
-      'author@example.com',
-      'author@example.com',
-    ])
-  })
-
-  test('sans compte connu, ni CV maître, aucun encart', async () => {
-    const { service, calls } = setup()
-    await service.renderShared(access({ createdBy: 'gone' }), { downloadUrl: 'x', userAgent: null })
-    await service.renderMasterCv(userWith(['consultant'], 'c1'), 'c1')
+    await service.renderMasterCv(user, 'c1')
+    const orphan = setup({ version: { ...version, createdBy: 'gone' } })
+    await orphan.service.renderVersion(user, 'v1')
     assert.deepEqual(
-      calls.pages.map((options) => (options as { contact?: unknown }).contact),
-      [undefined, undefined],
+      [...calls.pages, ...calls.pdfs, ...orphan.calls.pages].map(
+        (options) => (options as { contact?: { email: string } }).contact?.email,
+      ),
+      ['author@example.com', undefined, 'author@example.com', undefined],
     )
   })
 })

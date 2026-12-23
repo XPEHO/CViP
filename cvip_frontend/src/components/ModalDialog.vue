@@ -36,10 +36,11 @@ async function sync(open: boolean): Promise<void> {
     opener = active === document.body || active?.contains(clicked) ? clicked : active
     element.showModal()
     await nextTick()
+    // Of a group of radio buttons, the keyboard reaches the chosen one only.
     const target =
       element.querySelector<HTMLElement>('[data-autofocus]') ??
       element.querySelector<HTMLElement>(
-        '.dialog__body :is(input, select, textarea):not(:disabled)',
+        '.dialog__body :is(input:not([type=radio]), input:checked, select, textarea):not(:disabled)',
       )
     target?.focus()
   } else if (!open && element.open) {

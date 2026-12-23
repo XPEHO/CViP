@@ -36,7 +36,9 @@ export const COLORS = {
   degreeText: '#166534',
   /** Level badge of a language. */
   languageText: '#1e40af',
-  /** Background around the sheet on screen, and around the password form. */
+  /** Watermark of a shared PDF, drawn almost transparent over the CV. */
+  watermark: '#475569',
+  /** Background around the sheet on screen, and around the pages of the shared space. */
   desk: '#eef1f5',
 } as const
 
@@ -51,6 +53,8 @@ export const SIZES = {
   name: { fontSize: 18, lineHeight: 1.45 },
   job: { fontSize: 12, lineHeight: 1.3, marginTop: 3 },
   subtitle: { fontSize: 8.5, marginTop: 2.5 },
+  /** Text repeated over a shared PDF, on two columns whose rows alternate. */
+  watermark: { opacity: 0.2, angle: 28, left: 15, columnGap: 280, top: 60, rowGap: 112, rows: 8 },
   logoWidth: 103.5,
   /** Round photo of the header, and its gap with the name. */
   photo: { size: 52, gap: 10 },

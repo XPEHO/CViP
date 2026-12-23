@@ -1,4 +1,4 @@
-/** Validation of the CV content and layout sent by the frontend, and JSON form of the CVs, versions and shares. */
+/** Validation of the CV content and layout sent by the frontend, and JSON form of the CVs and versions. */
 import type { Request } from 'express'
 import {
   CEFR_LEVELS,
@@ -16,16 +16,14 @@ import type {
 } from 'cvip_cv_render/document'
 import type { CvVersion } from '../entities/CvVersion.ts'
 import { CV_VERSION_STATUSES } from '../entities/CvVersion.ts'
-import type { ShareRecipient } from '../entities/Share.ts'
 import type { ConsultantSummary, StoredCv } from '../repositories/cv.repository.ts'
-import type { ShareWithRecipients, VersionListItem } from '../repositories/version.repository.ts'
+import type { VersionListItem } from '../repositories/version.repository.ts'
 import type { VersionDraft, VersionUpdate } from '../services/cv.service.ts'
 import type { DiffSection } from '../services/version-diff.ts'
 import type { TakenGaps } from '../services/version-resync.ts'
 import { validationError } from '../utils/api-error.ts'
 import {
   parseDate as optionalDate,
-  parseEmail,
   parseEnum,
   parseInteger,
   parseList,
@@ -283,36 +281,6 @@ export const getVersionCopy = (req: Request): { name?: string; clientId?: string
   return parseNaming(body)
 }
 
-/** Most recipients of one share: each one costs a password hash, computed while the request waits. */
-export const MAX_SHARE_RECIPIENTS = 20
-
-/** Share creation: recipients, validity in days (30 by default, 90 at most) and PDF download. */
-export const getShareRequest = (
-  req: Request,
-): {
-  recipients: { name: string; email: string }[]
-  expiresInDays: number
-  allowDownload: boolean
-} => {
-  const body = object(req.body ?? {}, 'body')
-  const recipients = list(body.recipients, 'recipients').map((item, i) => {
-    const recipient = object(item, `recipients[${i}]`)
-    return {
-      name: name(recipient.name, `recipients[${i}].name`),
-      email: parseEmail(recipient.email, `recipients[${i}].email`),
-    }
-  })
-  if (recipients.length === 0) throw validationError('Au moins un destinataire est requis')
-  if (recipients.length > MAX_SHARE_RECIPIENTS) {
-    throw validationError(`Au plus ${MAX_SHARE_RECIPIENTS} destinataires par partage`)
-  }
-  return {
-    recipients,
-    expiresInDays: optionalInt(body.expires_in_days, 'expires_in_days', 1, 90) ?? 30,
-    allowDownload: body.allow_download === true,
-  }
-}
-
 /** JSON of a version layout, in the API snake_case. */
 export const toCvLayoutResponse = (layout: CvLayout) => ({
   order: layout.order,
@@ -376,43 +344,9 @@ export const toConsultantResponse = (consultant: ConsultantSummary) => ({
   first_name: consultant.firstName,
   last_name: consultant.lastName,
   job_title: consultant.jobTitle,
+  years_of_experience: consultant.yearsOfExperience,
   cv_updated_at: consultant.cvUpdatedAt,
   cv_confirmed_at: consultant.cvConfirmedAt,
   active: consultant.active,
   skills: consultant.skills,
-})
-
-/** JSON of a new share; each token and password appear only in this response. */
-export const toIssuedShareResponse = (share: {
-  expiresAt: Date
-  allowDownload: boolean
-  recipients: { recipient: ShareRecipient; token: string; password: string }[]
-}) => ({
-  expires_at: share.expiresAt,
-  allow_download: share.allowDownload,
-  recipients: share.recipients.map(({ recipient, token, password }) => ({
-    id: recipient.id,
-    name: recipient.name,
-    email: recipient.email,
-    path: `/p/${token}`,
-    password,
-  })),
-})
-
-/** JSON of a share, its recipients and their views. */
-export const toShareResponse = (share: ShareWithRecipients) => ({
-  id: share.id,
-  expires_at: share.expiresAt,
-  allow_download: share.allowDownload,
-  revoked_at: share.revokedAt,
-  created_at: share.createdAt,
-  recipients: share.recipients.map((r) => ({
-    id: r.id,
-    name: r.name,
-    email: r.email,
-    revoked_at: r.revokedAt,
-    views: r.views,
-    downloads: r.downloads,
-    last_viewed_at: r.lastViewedAt,
-  })),
 })

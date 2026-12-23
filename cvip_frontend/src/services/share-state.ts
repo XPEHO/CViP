@@ -3,13 +3,6 @@
 /** State of a share; a revocation wins over an expiry. */
 export type ShareState = 'active' | 'expired' | 'revoked'
 
-/** French labels of the share states. */
-export const SHARE_STATE_LABELS: Record<ShareState, string> = {
-  active: 'Actif',
-  expired: 'Expiré',
-  revoked: 'Accès retiré',
-}
-
 /** State of the share at the given time. */
 export function shareState(
   share: { revoked_at: string | null; expires_at: string },

@@ -6,7 +6,9 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import { listAllClients } from '@/api/clients/clients.api'
 import type { ClientSummary } from '@/api/clients/clients.api'
 import * as cvApi from '@/api/cv/cv.api'
-import type { CvContent, CvVersion, DiffSection, Share } from '@/api/cv/cv.api'
+import type { CvContent, CvVersion, DiffSection } from '@/api/cv/cv.api'
+import * as sharesApi from '@/api/shares/shares.api'
+import type { Share } from '@/api/shares/shares.api'
 import { ApiError } from '@/api/core/api-error'
 import RichTextField from '@/components/RichTextField.vue'
 import { useToast } from '@/composables/useToast'
@@ -16,19 +18,24 @@ import VersionView from './VersionView.vue'
 
 vi.mock('@/api/cv/cv.api', async (original) => ({
   ...(await original<typeof import('@/api/cv/cv.api')>()),
-  createShare: vi.fn<typeof cvApi.createShare>(),
   deleteVersion: vi.fn<typeof cvApi.deleteVersion>(),
   duplicateVersion: vi.fn<typeof cvApi.duplicateVersion>(),
   getVersion: vi.fn<typeof cvApi.getVersion>(),
   getVersionDiff: vi.fn<typeof cvApi.getVersionDiff>(),
-  listShares: vi.fn<typeof cvApi.listShares>(),
   previewVersion: vi.fn<typeof cvApi.previewVersion>(),
   previewVersionDraft: vi.fn<typeof cvApi.previewVersionDraft>(),
   resyncVersion: vi.fn<typeof cvApi.resyncVersion>(),
-  revokeRecipient: vi.fn<typeof cvApi.revokeRecipient>(),
-  revokeShare: vi.fn<typeof cvApi.revokeShare>(),
   updateVersion: vi.fn<typeof cvApi.updateVersion>(),
   versionPdf: vi.fn<typeof cvApi.versionPdf>(),
+}))
+vi.mock('@/api/shares/shares.api', async (original) => ({
+  ...(await original<typeof import('@/api/shares/shares.api')>()),
+  addShareRecipients: vi.fn<typeof sharesApi.addShareRecipients>(),
+  createShare: vi.fn<typeof sharesApi.createShare>(),
+  listShares: vi.fn<typeof sharesApi.listShares>(),
+  revokeRecipient: vi.fn<typeof sharesApi.revokeRecipient>(),
+  revokeShare: vi.fn<typeof sharesApi.revokeShare>(),
+  updateShareExpiry: vi.fn<typeof sharesApi.updateShareExpiry>(),
 }))
 vi.mock('@/api/clients/clients.api')
 vi.mock('@/api/core/http-client', () => ({
@@ -206,7 +213,7 @@ describe('VersionView', () => {
     useToast().dismiss()
     vi.mocked(cvApi.previewVersion).mockResolvedValue('<p>rendu</p>')
     vi.mocked(cvApi.previewVersionDraft).mockResolvedValue('<p>brouillon</p>')
-    vi.mocked(cvApi.listShares).mockResolvedValue([])
+    vi.mocked(sharesApi.listShares).mockResolvedValue([])
     vi.mocked(cvApi.getVersionDiff).mockResolvedValue(GAPS)
     vi.mocked(cvApi.updateVersion).mockImplementation(async (id, values) => {
       const { content, layout, name, status } = { ...version(), ...values }
@@ -532,7 +539,7 @@ describe('VersionView', () => {
     }
 
     beforeEach(() => {
-      vi.mocked(cvApi.createShare).mockResolvedValue({
+      vi.mocked(sharesApi.createShare).mockResolvedValue({
         expires_at: '2999-01-01T00:00:00Z',
         recipients: [LINK],
       })
@@ -541,7 +548,7 @@ describe('VersionView', () => {
     it('dit ce que le client verra, enregistre, partage, puis donne les liens', async () => {
       const { wrapper } = await mountPage()
       await wrapper.get('input[aria-label="Afficher Secteurs"]').setValue(false)
-      vi.mocked(cvApi.listShares).mockResolvedValue([SHARE])
+      vi.mocked(sharesApi.listShares).mockResolvedValue([SHARE])
 
       await button(wrapper, 'Partager').trigger('click')
       const dialog = openDialog(wrapper, 'Partager cette version')
@@ -552,7 +559,7 @@ describe('VersionView', () => {
       await sendShare(wrapper)
 
       expect(cvApi.updateVersion).toHaveBeenCalledOnce()
-      expect(cvApi.createShare).toHaveBeenCalledWith('v1', {
+      expect(sharesApi.createShare).toHaveBeenCalledWith('v1', {
         recipients: [{ name: 'Alex Exemple', email: 'alex@example.org' }],
         expires_in_days: 15,
         allow_download: false,
@@ -578,7 +585,7 @@ describe('VersionView', () => {
       await sendShare(wrapper)
       await button(openDialog(wrapper, 'Liens à transmettre'), 'Fermer').trigger('click')
 
-      vi.mocked(cvApi.createShare).mockResolvedValue({
+      vi.mocked(sharesApi.createShare).mockResolvedValue({
         expires_at: '2999-01-01T00:00:00Z',
         recipients: [{ ...LINK, id: 'l2', name: 'Lou Exemple' }],
       })
@@ -589,7 +596,7 @@ describe('VersionView', () => {
       expect(names.map((name) => name.text())).toEqual(['Alex Exemple', 'Lou Exemple'])
     })
 
-    it('affiche et copie un mot de passe, et le dit quand le navigateur refuse', async () => {
+    it('affiche et copie un mot de passe', async () => {
       const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue()
       vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } })
       const { wrapper } = await mountPage({ status: 'sent' })
@@ -602,16 +609,10 @@ describe('VersionView', () => {
       await button(links, 'Copier le mot de passe de Alex Exemple').trigger('click')
       await flushPromises()
       expect(writeText).toHaveBeenCalledWith(LINK.password)
-      expect(links.get('output').text()).toBe('Mot de passe de Alex Exemple copié')
-
-      writeText.mockRejectedValue(new Error('refus'))
-      await button(links, 'Copier le lien de Alex Exemple').trigger('click')
-      await flushPromises()
-      expect(links.get('output').text()).toBe('Copie refusée par le navigateur')
     })
 
     it('garde la fenêtre et ce qui est saisi quand le partage échoue', async () => {
-      vi.mocked(cvApi.createShare).mockRejectedValue(
+      vi.mocked(sharesApi.createShare).mockRejectedValue(
         new ApiError('CONSULTANT_INACTIVE', 409, 'Consultant désactivé.'),
       )
       const { wrapper } = await mountPage()
@@ -722,7 +723,7 @@ describe('VersionView', () => {
 
   describe('version envoyée ou archivée', () => {
     it('se lit avec ses partages, sans rubrique à modifier', async () => {
-      vi.mocked(cvApi.listShares).mockResolvedValue([SHARE])
+      vi.mocked(sharesApi.listShares).mockResolvedValue([SHARE])
       const { wrapper } = await mountPage({ status: 'sent' })
 
       expect(wrapper.find('[data-title]').exists()).toBe(false)
@@ -737,7 +738,7 @@ describe('VersionView', () => {
     })
 
     it('nomme ceux dont l’archivage coupe l’accès', async () => {
-      vi.mocked(cvApi.listShares).mockResolvedValue([SHARE])
+      vi.mocked(sharesApi.listShares).mockResolvedValue([SHARE])
       const { wrapper } = await mountPage({ status: 'sent' })
       await button(wrapper, 'Archiver').trigger('click')
 
@@ -756,19 +757,19 @@ describe('VersionView', () => {
     })
 
     it('retire un accès, puis tous, seulement après confirmation', async () => {
-      vi.mocked(cvApi.listShares).mockResolvedValue([SHARE])
+      vi.mocked(sharesApi.listShares).mockResolvedValue([SHARE])
       const { wrapper } = await mountPage({ status: 'sent' })
 
       await button(wrapper, 'Retirer l’accès de Alex Exemple').trigger('click')
       const one = openDialog(wrapper, 'Retirer cet accès ?')
       expect(one.text()).toContain('Alex Exemple ne pourra plus ouvrir « AO fictif »')
       await button(one, 'Garder l’accès').trigger('click')
-      expect(cvApi.revokeRecipient).not.toHaveBeenCalled()
+      expect(sharesApi.revokeRecipient).not.toHaveBeenCalled()
 
       await button(wrapper, 'Retirer l’accès de Alex Exemple').trigger('click')
       await button(openDialog(wrapper, 'Retirer cet accès ?'), 'Retirer l’accès').trigger('click')
       await flushPromises()
-      expect(cvApi.revokeRecipient).toHaveBeenCalledWith('r1')
+      expect(sharesApi.revokeRecipient).toHaveBeenCalledWith('r1')
       expect(toast()).toBe('Accès retiré')
 
       await button(wrapper, 'Retirer tous les accès').trigger('click')
@@ -776,7 +777,7 @@ describe('VersionView', () => {
       expect(all.text()).toContain('C’est définitif')
       await button(all, 'Retirer tous les accès').trigger('click')
       await flushPromises()
-      expect(cvApi.revokeShare).toHaveBeenCalledWith('s1')
+      expect(sharesApi.revokeShare).toHaveBeenCalledWith('s1')
     })
 
     it('ne se supprime qu’archivée, après confirmation', async () => {
@@ -799,7 +800,7 @@ describe('VersionView', () => {
     it.each(['draft', 'ready', 'sent', 'archived'] as const)(
       'une version %s d’un consultant désactivé n’offre aucune écriture',
       async (status) => {
-        vi.mocked(cvApi.listShares).mockResolvedValue([SHARE])
+        vi.mocked(sharesApi.listShares).mockResolvedValue([SHARE])
         const { wrapper } = await mountPage({ status, consultant_active: false })
 
         expect(wrapper.get('.alert').text()).toContain('Consultant désactivé')
@@ -810,7 +811,7 @@ describe('VersionView', () => {
     )
 
     it('sans le droit d’écrire, montre la version et ses partages', async () => {
-      vi.mocked(cvApi.listShares).mockResolvedValue([SHARE])
+      vi.mocked(sharesApi.listShares).mockResolvedValue([SHARE])
       const { wrapper } = await mountPage({}, false)
 
       expect(wrapper.text()).toContain('Vous pouvez lire cette version, pas la modifier.')

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ageLabel, freshestDate, isStale } from './cv-freshness'
+import { ageLabel, freshestDate, freshnessText, isStale } from './cv-freshness'
 
 const NOW = new Date('2026-11-27T12:00:00Z')
 
@@ -30,5 +30,14 @@ describe('isStale', () => {
   it('signale un CV non mis à jour depuis au moins le nombre de mois donné', () => {
     expect(isStale('2026-05-27T12:00:00Z', NOW, 6)).toBe(true)
     expect(isStale('2026-05-28T12:00:00Z', NOW, 6)).toBe(false)
+  })
+})
+
+describe('freshnessText', () => {
+  it('distingue une mise à jour d’une confirmation', () => {
+    expect(freshnessText(NOW.toISOString(), null, NOW)).toBe('Mis à jour aujourd’hui')
+    expect(freshnessText('2026-03-01T12:00:00Z', NOW.toISOString(), NOW)).toBe(
+      'Confirmé à jour aujourd’hui',
+    )
   })
 })

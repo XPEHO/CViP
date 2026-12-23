@@ -107,6 +107,11 @@ export const assertCan = (user: AuthUser, capability: Capability): void => {
   if (!can(user, capability)) throw new ForbiddenError()
 }
 
+/** Throws unless the user may read the CVs of this consultant: their own, or any for the roles that read them all. */
+export const assertCanRead = (user: AuthUser, consultantId: string): void => {
+  if (!can(user, 'readAllCvs') && user.consultantId !== consultantId) throw new ForbiddenError()
+}
+
 /**
  * Whether the actor may manage an account holding these roles: HR manages the consultant accounts,
  * the administrator every account.
@@ -260,7 +265,7 @@ export const createAuthService = (
           )
       }
       // One transaction: a failure never leaves the roles changed and the state not (or the reverse).
-      const updated = await repository.updateAccount(userId, change)
+      const updated = await repository.updateAccount(userId, change, actor.id)
       if (!updated) throw new UserNotFoundError()
       return updated
     },

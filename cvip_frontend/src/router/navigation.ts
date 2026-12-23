@@ -3,10 +3,12 @@ import type { Component } from 'vue'
 import {
   Building2,
   CalendarRange,
+  Eye,
   FileUser,
   FolderKanban,
   GraduationCap,
   Library,
+  Send,
   Sparkles,
   UserCog,
   Users,
@@ -67,12 +69,20 @@ const GROUPS: DeclaredGroup[] = [
     ],
   },
   {
+    title: 'Suivi',
+    area: false,
+    entries: [
+      { name: RouteName.MyShares, label: 'Qui a reçu mon CV', short: 'Qui a reçu', icon: Eye },
+    ],
+  },
+  {
     title: 'Commerce',
     area: true,
     entries: [
       { name: RouteName.Consultants, label: 'Consultants', icon: Users },
       { name: RouteName.Clients, label: 'Clients', icon: Building2 },
       { name: RouteName.Projects, label: 'Projets', icon: FolderKanban },
+      { name: RouteName.Shares, label: 'Partages', icon: Send },
     ],
   },
   {

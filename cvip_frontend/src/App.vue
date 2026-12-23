@@ -1,8 +1,8 @@
 <script setup lang="ts">
 /** Shared layout: skip link, folding side bar (bottom bar on a phone) with the navigation of the user, their account menu, and the current view. */
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
-import { KeyRound, LogOut, Menu, PanelLeftClose, PanelLeftOpen } from '@lucide/vue'
+import { ArrowLeftRight, LogOut, Menu, PanelLeftClose, PanelLeftOpen } from '@lucide/vue'
 import { ROLE_LABELS } from '@/api/auth/auth.api'
 import ActionMenu from '@/components/ActionMenu.vue'
 import type { MenuAction } from '@/components/ActionMenu.vue'
@@ -13,6 +13,8 @@ import { useStoredFlag } from '@/composables/useStoredFlag'
 import { canOpen } from '@/router/home'
 import { currentOf, navigationFor } from '@/router/navigation'
 import { RouteName } from '@/router/route-name'
+import { countOf } from '@/services/text'
+import { useAccessRequestsStore } from '@/stores/access-requests'
 import { useSessionStore } from '@/stores/session'
 
 const session = useSessionStore()
@@ -43,18 +45,46 @@ const navigation = computed(() => {
 })
 const entries = computed(() => navigation.value.flatMap((group) => group.entries))
 
-/** Most entries of the bottom bar, « Tout » aside. */
-const BAR_SIZE = 4
-/** Entries of the bottom bar; « Tout » gives the others. */
-const barEntries = computed(() => entries.value.slice(0, BAR_SIZE))
-/** Whether the current page is one of the entries that only « Tout » gives. */
-const currentInMore = computed(() =>
-  entries.value.slice(BAR_SIZE).some(({ name }) => currentOf(name, route)),
+/** Access requests waiting for a decision, for those who may answer them. */
+const requests = useAccessRequestsStore()
+const answersRequests = computed(() => entries.value.some(({ name }) => name === RouteName.Shares))
+// Read again on each page, for a count that follows what clients and colleagues do; the page of the shares
+// reads them itself.
+watch(
+  () => [answersRequests.value, route.name],
+  ([answers, page]) => {
+    // Only a reminder: the page of the shares says why it could not be read.
+    if (!answers) requests.clear()
+    else if (page !== RouteName.Shares) requests.load().catch(() => undefined)
+  },
+  { immediate: true },
 )
+/** Number of things to deal with on the page of an entry. */
+const countFor = (name: RouteName): number =>
+  name === RouteName.Shares ? requests.items.length : 0
+/** What the number says, read after the name of the entry. */
+const countText = (name: RouteName): string =>
+  countOf(countFor(name), 'demande d’accès', 'demandes d’accès')
+/** Name of an entry followed by its number, for a button that shows neither in full. */
+const labelOf = (label: string, name: RouteName): string =>
+  countFor(name) ? `${label}, ${countText(name)}` : label
+
+/** Most buttons of the bottom bar, « Tout » included. */
+const BAR_SIZE = 5
+/** Entries of the bottom bar; « Tout » gives the others. */
+const barEntries = computed(() =>
+  entries.value.length > BAR_SIZE ? entries.value.slice(0, BAR_SIZE - 1) : entries.value,
+)
+/** Entries that only « Tout » gives. */
+const moreEntries = computed(() => entries.value.slice(barEntries.value.length))
+/** Whether the current page is one of the entries that only « Tout » gives. */
+const currentInMore = computed(() => moreEntries.value.some(({ name }) => currentOf(name, route)))
+/** Entry of « Tout » that has things to deal with, which the bar would hide. */
+const waitingInMore = computed(() => moreEntries.value.find(({ name }) => countFor(name)))
 /** Every entry, for the « Tout » menu of the bottom bar. */
 const allEntries = computed<MenuAction[]>(() =>
   entries.value.map(({ name, label, icon }) => ({
-    label,
+    label: labelOf(label, name),
     icon,
     run: () => router.push({ name }),
   })),
@@ -81,7 +111,7 @@ const accountActions = computed<MenuAction[]>(() => [
     : [
         {
           label: 'Changer le mot de passe',
-          icon: KeyRound,
+          icon: ArrowLeftRight,
           run: () => router.push({ name: RouteName.ChangePassword }),
         },
       ]),
@@ -109,6 +139,15 @@ const accountActions = computed<MenuAction[]>(() => [
           >
             <component :is="entry.icon" aria-hidden="true" :size="20" />
             <span class="sidebar__label">{{ entry.label }}</span>
+            <span v-if="countFor(entry.name)" class="visually-hidden">{{
+              countText(entry.name)
+            }}</span>
+            <span
+              v-if="countFor(entry.name)"
+              class="count"
+              :data-count="countFor(entry.name)"
+              aria-hidden="true"
+            />
           </RouterLink>
         </template>
       </nav>
@@ -150,21 +189,33 @@ const accountActions = computed<MenuAction[]>(() => [
         v-for="entry in barEntries"
         :key="entry.name"
         :to="{ name: entry.name }"
-        :aria-label="entry.label"
+        :aria-label="labelOf(entry.label, entry.name)"
         :aria-current="currentOf(entry.name, route)"
         class="bottombar__entry"
       >
         <component :is="entry.icon" aria-hidden="true" :size="20" />
         <span>{{ entry.short ?? entry.label }}</span>
+        <span
+          v-if="countFor(entry.name)"
+          class="count"
+          :data-count="countFor(entry.name)"
+          aria-hidden="true"
+        />
       </RouterLink>
       <ActionMenu
-        v-if="entries.length > barEntries.length"
-        label="Tout le menu"
+        v-if="moreEntries.length"
+        :label="waitingInMore ? labelOf('Tout le menu', waitingInMore.name) : 'Tout le menu'"
         :actions="allEntries"
         :button-class="['bottombar__entry', { 'bottombar__entry--current': currentInMore }]"
       >
         <Menu aria-hidden="true" :size="20" />
         <span>Tout</span>
+        <span
+          v-if="waitingInMore"
+          class="count"
+          :data-count="countFor(waitingInMore.name)"
+          aria-hidden="true"
+        />
       </ActionMenu>
     </nav>
   </div>
@@ -374,6 +425,38 @@ $phone: 56.25rem;
   }
 }
 
+// Number of things to deal with, on the entry of the menu that leads to them.
+.count {
+  min-width: 1.375rem;
+  margin-left: auto;
+  padding: 0 0.375rem;
+  border-radius: 0.6875rem;
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
+  font-size: 0.75rem;
+  font-weight: 800;
+  line-height: 1.375rem;
+  text-align: center;
+
+  // Drawn from an attribute: the number is not part of the visible name of the entry, which is read in full elsewhere.
+  &::before {
+    content: attr(data-count);
+  }
+
+  .shell--folded .sidebar & {
+    position: absolute;
+    top: 0;
+    right: 0;
+  }
+
+  .bottombar & {
+    position: absolute;
+    top: 0.125rem;
+    left: calc(50% + 0.375rem);
+    margin: 0;
+  }
+}
+
 .shell--folded .sidebar {
   align-items: center;
   padding-inline: 0.625rem;
@@ -462,8 +545,9 @@ $phone: 56.25rem;
 
   &__entry,
   :deep(.bottombar__entry) {
+    position: relative;
     display: grid;
-    flex: 1 1 0;
+    flex: 1 1 auto;
     justify-items: center;
     align-content: center;
     gap: 0.0625rem;

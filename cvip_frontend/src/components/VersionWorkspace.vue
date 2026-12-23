@@ -2,8 +2,8 @@
 /** Screen of a version: its bar (name, status, client, actions), a panel and the CV side by side, one at a time on a narrow screen. */
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
-import { STATUS_LABELS } from '@/api/cv/cv.api'
-import type { CvVersion, VersionStatus } from '@/api/cv/cv.api'
+import type { CvVersion } from '@/api/cv/cv.api'
+import VersionStatusBadge from '@/components/VersionStatusBadge.vue'
 import { RouteName } from '@/router/route-name'
 import { fullName } from '@/services/person'
 import { countOf } from '@/services/text'
@@ -29,14 +29,6 @@ defineSlots<{
   sheet: () => unknown
 }>()
 
-/** Colour of the badge of each status. */
-const BADGES: Record<VersionStatus, string> = {
-  draft: '',
-  ready: 'badge--primary',
-  sent: 'badge--success',
-  archived: 'badge--warning',
-}
-
 const consultant = computed(() => fullName(props.version.content))
 const tabs = computed<{ id: WorkspaceTab; label: string }[]>(() => [
   { id: 'panel', label: props.panelLabel },
@@ -60,9 +52,7 @@ const tabs = computed<{ id: WorkspaceTab; label: string }[]>(() => [
         </nav>
         <div class="bar__title">
           <h1>{{ version.name }}</h1>
-          <span :class="['badge', BADGES[version.status]]">{{
-            STATUS_LABELS[version.status]
-          }}</span>
+          <VersionStatusBadge :status="version.status" />
           <span v-if="version.client" class="hint">pour {{ version.client.name }}</span>
           <span v-if="pages" class="hint">Environ {{ countOf(pages, 'page', 'pages') }}</span>
         </div>
