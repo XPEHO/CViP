@@ -3,7 +3,13 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { CEFR_LEVELS, CV_DOCUMENT_FORMAT } from '../dist/document.js'
-import { DEFAULT_LAYOUT, renderCvPage, renderCvPasswordPage, renderCvPdf } from '../dist/index.js'
+import {
+  CV_SECTION_IDS,
+  DEFAULT_LAYOUT,
+  renderCvPage,
+  renderCvPasswordPage,
+  renderCvPdf,
+} from '../dist/index.js'
 
 const content = {
   firstName: 'Camille',
@@ -84,8 +90,25 @@ const contrast = (a, b) => {
   return (light + 0.05) / (dark + 0.05)
 }
 
-test('le format des documents stockés est le format 2', () => {
-  assert.equal(CV_DOCUMENT_FORMAT, 2)
+test('nomme sur chaque bloc la rubrique de la présentation dont il vient', () => {
+  const html = page()
+  const names = [...html.matchAll(/ data-section="(\w+)"/g)].map(([, name]) => name)
+  for (const name of names) assert.ok(CV_SECTION_IDS.includes(name), name)
+  assert.equal(names[0], 'summary')
+  assert.match(html, /data-section="experience" aria-labelledby="s-missions"/)
+  assert.match(html, /data-section="education" aria-labelledby="s-training"/)
+  assert.doesNotMatch(html, /<section (?![^>]*data-section)/)
+})
+
+test('laisse les polices de côté sur demande', () => {
+  assert.match(page(), /@font-face/)
+  const light = page({}, {}, { fonts: false })
+  assert.doesNotMatch(light, /@font-face/)
+  assert.equal(light.slice(light.indexOf('<body>')), page().slice(page().indexOf('<body>')))
+})
+
+test('le format des documents stockés est le format 3', () => {
+  assert.equal(CV_DOCUMENT_FORMAT, 3)
 })
 
 test('le rendu HTML contient le CV, la mention de confidentialité et noindex', async () => {
@@ -147,7 +170,7 @@ test('repères : bandeau, mention de confidentialité hors du contenu principal,
   assert.match(html, /<a href="cv\/pdf" download>Télécharger le PDF<\/a>/)
   assert.match(
     html,
-    /<section class="cv-section" aria-labelledby="s-missions"><h2 id="s-missions">/,
+    /<section class="cv-section" data-section="experience" aria-labelledby="s-missions"><h2 id="s-missions">/,
   )
 })
 
@@ -168,26 +191,26 @@ test('le logo XPEHO est le fichier officiel inchangé, avec un texte de remplace
   assert.ok(html.includes(`<img src="data:image/png;base64,${logo}" alt="XPEHO">`))
 })
 
-test('les compétences sont groupées par catégorie, les compétences mises en avant en tête et sans marque', async () => {
+test('les compétences sont groupées par catégorie dans l’ordre du CV, les masquées absentes', async () => {
   const html = await page({
     skills: [
+      { name: 'Node.js', category: 'Web', level: 4, years: 5 },
       { name: 'Vue.js', category: 'Web', level: 5, years: 6 },
-      { name: 'Node.js', category: 'Web', level: 4, years: 5, featured: true },
-      { name: 'Kotlin', category: 'Mobile', level: 3, years: 2, featured: true, hidden: true },
-      { name: 'PostgreSQL', category: 'Data', level: 4, years: 4, featured: true },
+      { name: 'Kotlin', category: 'Mobile', level: 3, years: 2, hidden: true },
+      { name: 'PostgreSQL', category: 'Data', level: 4, years: 4 },
     ],
   })
-  assert.match(html, /7 ans d&#39;expérience • Spécialiste Node\.js, PostgreSQL/)
   assert.doesNotMatch(html, /Kotlin|Mobile/)
   const skills = text(html.slice(html.indexOf('id="s-skills"')))
   assert.ok(skills.indexOf('Web') < skills.indexOf('Node.js'))
   assert.ok(skills.indexOf('Node.js') < skills.indexOf('Vue.js'))
   assert.ok(skills.indexOf('Vue.js') < skills.indexOf('Data'))
-  assert.doesNotMatch(html, /featured|mise en avant/i)
 })
 
-test('sans compétence mise en avant, pas de ligne « Spécialiste »', async () => {
-  assert.doesNotMatch(await page(), /Spécialiste/)
+test('sous le titre, les années d’expérience seules, sans ligne « Spécialiste »', async () => {
+  const html = await page()
+  assert.match(html, /<p class="cv-subtitle">7 ans d&#39;expérience<\/p>/)
+  assert.doesNotMatch(html, /Spécialiste/)
 })
 
 test('le niveau d’une compétence est écrit en texte', async () => {
@@ -208,7 +231,7 @@ test('les tuiles : expérience globale, puis les catégories choisies par le com
     {},
     { featuredCategories: ['DevOps', 'Inconnue', 'Développement & web', 'Autre', 'En trop'] },
   )
-  const tiles = /<ul class="cv-tiles" aria-label="Chiffres clés">(.*?)<\/ul>/.exec(html)?.[1] ?? ''
+  const tiles = /<ul class="cv-tiles"[^>]*>(.*?)<\/ul>/.exec(html)?.[1] ?? ''
   assert.equal(
     text(tiles).trim(),
     '7 ans Expérience globale DevOps Docker Développement &amp; web Vue.js / Node.js',

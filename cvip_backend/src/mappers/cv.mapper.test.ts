@@ -1,18 +1,16 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import {
-  CV_SECTION_IDS,
-  MAX_FEATURED_CATEGORIES,
-  MAX_FEATURED_SKILLS,
-} from 'cvip_cv_render/document'
+import { CV_SECTION_IDS, MAX_FEATURED_CATEGORIES } from 'cvip_cv_render/document'
 import { fakeReq } from '../test-utils/http.ts'
 import { ApiError } from '../utils/api-error.ts'
 import {
+  getNewVersion,
+  getResyncRequest,
   getShareRequest,
+  getVersionCopy,
   getVersionUpdate,
   MAX_SHARE_RECIPIENTS,
   parseCvContent,
-  parseVersionContent,
   parseCvLayout,
   toCvContentResponse,
   toCvLayoutResponse,
@@ -24,8 +22,8 @@ const isValidation = (err: unknown) => err instanceof ApiError && err.code === '
 const body = (overrides: Record<string, unknown> = {}) => ({
   summary: '  Développeuse **Vue**  ',
   skills: [
-    { name: 'Vue.js', level: 5, years: 6, hidden: false, featured: false },
-    { name: 'Node.js', level: 4, years: 3, featured: true },
+    { name: 'Vue.js', level: 5, years: 6, hidden: false },
+    { name: 'Node.js', level: 4, years: 3, hidden: true },
   ],
   languages: [{ code: 'en', level: 'C1' }],
   experiences: [
@@ -40,13 +38,13 @@ const body = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 })
 
-test('parseCvContent lit le snake_case, coupe les blancs, ignore la photo et omet hidden et featured à false', () => {
+test('parseCvContent lit le snake_case, coupe les blancs, ignore la photo et omet hidden à false', () => {
   const content = parseCvContent({ ...body(), photo_url: 'https://tracker.example/x.png' })
   assert.equal(content.summary, 'Développeuse **Vue**')
   assert.equal(content.photoUrl, null)
   assert.deepEqual(content.skills, [
     { name: 'Vue.js', category: null, level: 5, years: 6 },
-    { name: 'Node.js', category: null, level: 4, years: 3, featured: true },
+    { name: 'Node.js', category: null, level: 4, years: 3, hidden: true },
   ])
   assert.equal(content.experiences[0]?.startDate, '2024-01-01')
   assert.equal(content.experiences[0]?.kind, 'mission')
@@ -72,36 +70,6 @@ test('parseCvContent refuse le HTML, une date ou un niveau invalides et une exp�
   }
 })
 
-test('parseCvContent ne garde pas en avant une compétence masquée', () => {
-  const content = parseCvContent(
-    body({ skills: [{ name: 'Vue.js', level: 5, years: 6, hidden: true, featured: true }] }),
-  )
-  assert.deepEqual(content.skills, [
-    { name: 'Vue.js', category: null, level: 5, years: 6, hidden: true },
-  ])
-})
-
-test(`parseVersionContent refuse plus de ${MAX_FEATURED_SKILLS} compétences en avant`, () => {
-  /** Skills put forward, plus one hidden that does not count. */
-  const skills = (count: number) => [
-    ...Array.from({ length: count }, (_, i) => ({ name: `S${i}`, featured: true })),
-    { name: 'Masquée', hidden: true, featured: true },
-  ]
-  assert.equal(parseVersionContent(body({ skills: skills(MAX_FEATURED_SKILLS) })).skills.length, 6)
-  assert.throws(
-    () => parseVersionContent(body({ skills: skills(MAX_FEATURED_SKILLS + 1) })),
-    (err: unknown) => isValidation(err) && /au plus 5 compétences mises en avant/.test(String(err)),
-  )
-})
-
-test('parseCvContent ne limite pas les compétences en avant : la limite ne vaut que pour une version', () => {
-  const skills = Array.from({ length: MAX_FEATURED_SKILLS + 1 }, (_, i) => ({
-    name: `S${i}`,
-    featured: true,
-  }))
-  assert.equal(parseCvContent(body({ skills })).skills.length, MAX_FEATURED_SKILLS + 1)
-})
-
 test('parseCvContent accepte une certification qui expire le jour même de son obtention', () => {
   const certifications = [{ title: 'C', obtained_on: '2024-03-01', expires_on: '2024-03-01' }]
   assert.equal(parseCvContent(body({ certifications })).certifications[0]?.expiresOn, '2024-03-01')
@@ -116,7 +84,7 @@ test('toCvContentResponse renvoie le contenu lu par parseCvContent', () => {
       body({
         certifications,
         ai_expertise: 'Revue de code assistée',
-        skills: [{ name: 'Node.js', category: 'Back-end', level: 4, years: 3, featured: true }],
+        skills: [{ name: 'Node.js', category: 'Back-end', level: 4, years: 3, hidden: true }],
         experiences: [
           { kind: 'previous', company: 'A', title: 'B', start_date: '2024-01-01', hidden: true },
         ],
@@ -133,7 +101,7 @@ test('toCvContentResponse renvoie le contenu lu par parseCvContent', () => {
     category: 'Back-end',
     level: 4,
     years: 3,
-    featured: true,
+    hidden: true,
   })
 })
 
@@ -169,6 +137,57 @@ test('getVersionUpdate refuse un champ inconnu et un statut invalide', () => {
   })
   assert.throws(() => getVersionUpdate(fakeReq({ body: { consultant_id: 'x' } })), isValidation)
   assert.throws(() => getVersionUpdate(fakeReq({ body: { status: 'published' } })), isValidation)
+})
+
+const CLIENT_ID = '0b5f3f0e-6f0a-4d0b-9c43-0d5f0f6f2a11'
+const GAP_ID = '0123456789abcdef'
+
+test('getVersionUpdate lit le client et les écarts tranchés', () => {
+  assert.deepEqual(
+    getVersionUpdate(fakeReq({ body: { client_id: CLIENT_ID, settled_gaps: [GAP_ID] } })),
+    { clientId: CLIENT_ID, settledGaps: [GAP_ID] },
+  )
+  assert.deepEqual(getVersionUpdate(fakeReq({ body: { client_id: null } })), { clientId: null })
+  for (const invalid of [
+    { client_id: 'banque' },
+    { settled_gaps: 'tout' },
+    { settled_gaps: ['autre'] },
+    { settled_gaps: [12] },
+  ]) {
+    assert.throws(
+      () => getVersionUpdate(fakeReq({ body: invalid })),
+      isValidation,
+      JSON.stringify(invalid),
+    )
+  }
+})
+
+test('getResyncRequest exige les écarts à reprendre et lit le brouillon s’il est donné', () => {
+  assert.deepEqual(getResyncRequest(fakeReq({ body: { take: [GAP_ID] } })), { take: [GAP_ID] })
+  const read = getResyncRequest(fakeReq({ body: { take: [], content: body(), layout: {} } }))
+  assert.equal(read.content?.summary, 'Développeuse **Vue**')
+  assert.equal(read.layout?.anonymized, false)
+  for (const invalid of [{}, { take: ['x'] }, { take: [], include_texts: true }]) {
+    assert.throws(
+      () => getResyncRequest(fakeReq({ body: invalid })),
+      isValidation,
+      JSON.stringify(invalid),
+    )
+  }
+})
+
+test('getNewVersion et getVersionCopy lisent le nom et le client', () => {
+  assert.deepEqual(getNewVersion(fakeReq({ body: { name: ' AO ' } })), {
+    name: 'AO',
+    clientId: null,
+  })
+  assert.throws(() => getNewVersion(fakeReq({ body: {} })), isValidation)
+  assert.deepEqual(getVersionCopy(fakeReq({})), {})
+  assert.deepEqual(getVersionCopy(fakeReq({ body: { name: 'Copie', client_id: null } })), {
+    name: 'Copie',
+    clientId: null,
+  })
+  assert.throws(() => getVersionCopy(fakeReq({ body: { name: ' ' } })), isValidation)
 })
 
 test('getShareRequest : 30 jours par défaut, 90 au plus, téléchargement explicite', () => {

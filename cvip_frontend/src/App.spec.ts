@@ -17,6 +17,7 @@ async function mountApp(
     history: createMemoryHistory(),
     routes: [
       { path: '/', name: RouteName.Home, component: { template: '<p>vue</p>' } },
+      { path: '/large', component: { template: '<p>large</p>' }, meta: { wide: true } },
       {
         path: '/mon-cv',
         name: RouteName.MyCv,
@@ -114,6 +115,9 @@ describe('App', () => {
 
     const header = wrapper.get('header')
     expect(header.get('a').attributes('aria-label')).toBe('CViP, accueil')
+    expect(header.get('a img').attributes('src')).toBe('/cvip-logo-dark.svg')
+    // The mark stands for the name: no text repeats it.
+    expect(header.get('a').text()).toBe('')
     const nav = header.get('nav').text()
     expect(nav).toContain('Mon CV')
     expect(nav).toContain('Mes compétences')
@@ -168,6 +172,18 @@ describe('App', () => {
     expect(again.find('button[aria-label="Déplier le menu"]').exists()).toBe(true)
   })
 
+  it('le menu s’ouvre replié sur une page large, sans changer le choix fait ailleurs', async () => {
+    const wrapper = await mountApp(true)
+    await wrapper.vm.$router.push('/large')
+    expect(wrapper.get('.shell').classes()).toContain('shell--folded')
+
+    await wrapper.get('button[aria-label="Déplier le menu"]').trigger('click')
+    expect(wrapper.get('.shell').classes()).not.toContain('shell--folded')
+    await wrapper.get('button[aria-label="Replier le menu"]').trigger('click')
+    await wrapper.vm.$router.push('/')
+    expect(wrapper.get('.shell').classes()).not.toContain('shell--folded')
+  })
+
   it('la barre du téléphone passe par « Tout » quand la place manque', async () => {
     const consultant = await mountApp(true)
     expect(consultant.findAll('.bottombar__entry').map((entry) => entry.text())).toEqual([
@@ -183,6 +199,21 @@ describe('App', () => {
     expect(bar[4]!.classes()).not.toContain('bottombar__entry--current')
     await bar[4]!.trigger('click')
     expect(both.findAll('[role=menuitem]').map((item) => item.text())).toContain('Clients')
+  })
+
+  it('ouvre une autre fiche de la même page sans rien garder de la première', async () => {
+    const wrapper = await mountApp(true)
+    const router = wrapper.vm.$router
+    router.addRoute({ path: '/fiches/:id', component: { template: '<input>' } })
+    await router.push('/fiches/a')
+    await flushPromises()
+    await wrapper.get('main input').setValue('saisie')
+    await router.push('/fiches/a?onglet=1')
+    await flushPromises()
+    expect(wrapper.get<HTMLInputElement>('main input').element.value).toBe('saisie')
+    await router.push('/fiches/b')
+    await flushPromises()
+    expect(wrapper.get<HTMLInputElement>('main input').element.value).toBe('')
   })
 
   it('montre l’entrée Référentiels à qui peut modifier les référentiels', async () => {

@@ -38,8 +38,8 @@ L'application s'articule autour de cinq modules ; le principe central est un **C
 ### 3.1 CV maître du consultant
 
 1. Rubriques du CV :
-   1. Identité et titre (prénom, nom ou initiales, intitulé de poste, années d'expérience, photo optionnelle).
-   2. Résumé / accroche.
+   1. Identité et titre (prénom, nom ou initiales, titre du CV, années d'expérience, photo optionnelle).
+   2. Synthèse (accroche).
    3. Compétences techniques et fonctionnelles, avec niveau (ex. 1 à 5) et années de pratique ; leur catégorie vient de la liste du référentiel (§3.5.2) et regroupe les compétences sur le CV. Le consultant ordonne ses compétences et ses catégories.
    4. Expertise IA : usage professionnel de l'IA par le consultant (outils, pratiques, gains obtenus en mission), rubrique propre du CV.
    5. Langues avec niveau (CECRL A1–C2).
@@ -55,12 +55,12 @@ L'application s'articule autour de cinq modules ; le principe central est un **C
 
 ### 3.2 Versions commerciales du CV
 
-1. Un commercial crée une version à partir du CV maître d'un consultant, éventuellement rattachée à une opportunité ou un client.
-2. Dans une version, il peut : masquer ou réordonner des rubriques et des expériences, réécrire le résumé, l'expertise IA et le titre, choisir et ordonner les compétences et leurs catégories, choisir jusqu'à 3 catégories de compétences adaptées à l'appel d'offres (présentées en tuiles chiffrées sous le profil, après l'expérience globale déduite des années d'expérience), anonymiser (initiales à la place du nom, pas de photo).
+1. Un commercial crée une version à partir du CV maître d'un consultant, éventuellement rattachée à un client choisi dans la liste des clients (non archivés). Ce client se change tant que la version n'est pas envoyée ; le consultant en voit le nom, le CV partagé ne le montre jamais.
+2. Dans une version, il peut : masquer ou réordonner des rubriques et des expériences, réécrire le titre, la synthèse, l'expertise IA, le texte des expériences, les secteurs d'activité et les centres d'intérêt, choisir et ordonner les compétences et leurs catégories, choisir jusqu'à 3 catégories de compétences adaptées à l'appel d'offres (présentées en tuiles chiffrées sous le profil, après l'expérience globale déduite des années d'expérience), anonymiser (initiales à la place du nom, pas de photo).
 3. Choix de la langue (FR / EN) et du modèle de mise en page.
-4. Une version est un instantané : si le CV maître change ensuite, la version n'est pas modifiée automatiquement ; un indicateur signale l'écart (CV maître modifié, ou compétence renommée, fusionnée ou recatégorisée dans le référentiel) et propose de resynchroniser. La resynchronisation reprend le contenu du CV maître et garde les choix du commercial : titre, résumé et expertise IA réécrits (sauf demande contraire), rubriques et expériences masquées ou réordonnées, choix et ordre des compétences et des catégories, catégories présentées en tuiles, anonymisation.
-5. Statuts d'une version : brouillon, prête, envoyée, archivée. Une version envoyée ou archivée ne se modifie plus et ne se resynchronise pas : le client garde ce qu'il a reçu ; pour envoyer une version corrigée, le commercial la duplique (la copie repart en brouillon), puis la partage. Une version envoyée peut encore être renommée, archivée et partagée à d'autres destinataires. Archiver une version révoque ses liens, et une version archivée ne se partage plus.
-6. Duplication d'une version existante.
+4. Une version est un instantané : si le CV maître change ensuite, la version n'est pas modifiée automatiquement ; un indicateur signale les écarts (CV maître modifié, ou compétence renommée, fusionnée ou recatégorisée dans le référentiel). Un écart est ce que le CV maître a changé, pas ce que le commercial a réécrit, masqué ou réordonné dans la version. Le commercial les tranche un par un, ou tous à la fois : « reprendre » met la valeur du CV maître dans la version, « garder ma version » écarte ce changement, qui ne revient que si le CV maître change de nouveau au même endroit. Un ajout écarté est donc proposé à nouveau, en entier, s'il est ensuite modifié dans le CV maître. Ce choix ne vaut que pour la version où il est fait : les autres versions gardent leur proposition. Les autres choix du commercial ne bougent pas : textes réécrits, rubriques et expériences masquées ou réordonnées, choix et ordre des compétences et des catégories, catégories présentées en tuiles, anonymisation.
+5. Statuts d'une version : brouillon, prête, envoyée, archivée. Une version envoyée ou archivée ne se modifie plus et ne se resynchronise pas : le client garde ce qu'il a reçu ; pour envoyer une version corrigée, le commercial la duplique (la copie repart en brouillon), puis la partage. Une version envoyée peut encore être renommée, archivée et partagée à d'autres destinataires. Archiver une version révoque ses liens, et une version archivée ne se partage plus. Seule une version archivée se supprime, après confirmation : la suppression est définitive et efface aussi ses partages, leurs destinataires et l'historique des consultations.
+6. Duplication d'une version existante, sous un nom et pour un client au choix.
 
 ### 3.3 Génération HTML et partage client
 
@@ -163,7 +163,7 @@ Le CV maître est stocké en données structurées dans la base ; aucun fichier 
 | --- | --- | --- |
 | Consultant, compétences (liées au référentiel, avec niveau), langues, formations, certifications, expériences | Tables relationnelles PostgreSQL | Recherche multicritère, liens avec les missions, cohérence du référentiel |
 | Versions commerciales | Instantané en JSONB (sélection, ordre, textes réécrits) | Version figée, comparable au maître pour signaler un écart |
-| Textes libres (résumé, description de mission) | Markdown simple ou texte enrichi limité (gras, listes) | Pas de HTML libre, qui casserait les gabarits |
+| Textes libres (synthèse, description de mission) | Markdown simple ou texte enrichi limité (gras, listes) | Pas de HTML libre, qui casserait les gabarits |
 | Champs traduisibles | Une valeur FR et une valeur EN par champ | CV bilingues sans dupliquer le CV |
 | Échange et portabilité | Export / import au format JSON Resume | Droit à la portabilité RGPD, intégrations futures |
 
@@ -203,7 +203,7 @@ Ces questions conditionnent le modèle de données ou le chiffrage ; les cocher 
 
 - [ ] Un commercial peut-il modifier le contenu factuel (dates, compétences) ou seulement sélectionner, réordonner et reformuler ?
 - [ ] Le consultant doit-il voir, voire valider, les versions faites à partir de son CV ?
-- [x] Une version doit-elle se mettre à jour quand le CV maître change, ou rester figée (instantané) ? **Décision : figée ; le commercial la resynchronise à la demande tant qu'elle n'est pas envoyée (§3.2.4).**
+- [x] Une version doit-elle se mettre à jour quand le CV maître change, ou rester figée (instantané) ? **Décision : figée ; le commercial reprend ou garde chaque écart, tant qu'elle n'est pas envoyée (§3.2.4).**
 - [x] Une version déjà partagée peut-elle encore être modifiée ? **Décision : non ; une version envoyée ou archivée se duplique pour être corrigée et renvoyée par un nouveau lien. Archiver une version révoque ses liens et empêche de la partager (§3.2.5).**
 - [ ] Faut-il rattacher une version à une opportunité / un appel d'offres ? Existe-t-il un CRM à connecter ?
 

@@ -1,6 +1,6 @@
 /** Guard of a form with unsaved changes: asks before leaving the page, and before closing the tab. */
 import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
-import { onBeforeRouteLeave } from 'vue-router'
+import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 import { useSessionStore } from '@/stores/session'
 
 /** Guard of a page whose changes are lost when leaving it: `asking` opens the confirmation dialog, `stay`, `leave` or `saveAndLeave` answers it. */
@@ -16,12 +16,16 @@ export function useUnsavedChanges(isDirty: () => boolean) {
     answer = null
   }
 
-  onBeforeRouteLeave(() => {
+  /** Whether the page may be left, asked when it has unsaved changes. */
+  function mayLeave(): true | Promise<boolean> {
     // The session has ended (logout or expiry): staying would leave a form that can no longer be saved.
     if (!session.user || !isDirty()) return true
     asking.value = true
     return new Promise<boolean>((resolve) => (answer = resolve))
-  })
+  }
+  onBeforeRouteLeave(mayLeave)
+  // The same page for another record; a change of the query alone stays on it.
+  onBeforeRouteUpdate((to, from) => to.path === from.path || mayLeave())
 
   /** Asks the browser to confirm closing or reloading the tab; it shows its own message. */
   function onBeforeUnload(event: BeforeUnloadEvent): void {

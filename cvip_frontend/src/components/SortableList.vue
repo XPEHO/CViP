@@ -1,6 +1,6 @@
 <script setup lang="ts" generic="T">
 /** List whose items change place: dragged by their `SortGrip`, or as a whole (`whole`), and moved with the arrow keys. */
-import { computed, provide, ref } from 'vue'
+import { computed, onUpdated, provide, ref, watch } from 'vue'
 import { SORTABLE, useSortable } from '@/composables/useSortable'
 
 const props = defineProps<{
@@ -29,6 +29,18 @@ const sortable = useSortable({
 })
 provide(SORTABLE, sortable)
 
+/** Whether the order just changed: only then do the items slide to their place, not when one of them grows. */
+const reordered = ref(false)
+watch(
+  () => props.items.map(props.itemKey).join('\n'),
+  () => {
+    reordered.value = true
+  },
+)
+onUpdated(() => {
+  reordered.value = false
+})
+
 /** Whether the items themselves are pressed and moved. */
 const handled = computed(() => props.whole && !props.locked)
 
@@ -49,7 +61,7 @@ async function onKeydown(event: KeyboardEvent, index: number): Promise<void> {
 <template>
   <!-- `css` off: only the moves are animated, an item removed disappears at once. -->
   <ol ref="list" class="sortable">
-    <TransitionGroup name="sort" :css="false">
+    <TransitionGroup :name="reordered ? 'sort' : 'still'" :css="false">
       <li
         v-for="(item, index) in items"
         :key="itemKey(item)"

@@ -1,9 +1,8 @@
 <script setup lang="ts">
-/** Recipients of a share with their views, downloads and revocation button. */
+/** Recipients of a share with their views and downloads. */
 import type { Share } from '@/api/cv/cv.api'
 
-defineProps<{ share: Share; canEdit: boolean }>()
-const emit = defineEmits<{ revoke: [recipientId: string] }>()
+defineProps<{ share: Share }>()
 
 /** Date and time of the last view, or a dash. */
 const lastView = (date: string | null) => (date ? new Date(date).toLocaleString('fr-FR') : '—')
@@ -22,7 +21,7 @@ const lastView = (date: string | null) => (date ? new Date(date).toLocaleString(
           <th scope="col">Consultations</th>
           <th scope="col">Téléchargements</th>
           <th scope="col">Dernière consultation</th>
-          <th scope="col"><span class="visually-hidden">Actions</span></th>
+          <th scope="col"><span class="visually-hidden">Accès</span></th>
         </tr>
       </thead>
       <tbody>
@@ -35,16 +34,7 @@ const lastView = (date: string | null) => (date ? new Date(date).toLocaleString(
           <td>{{ recipient.downloads }}</td>
           <td>{{ lastView(recipient.last_viewed_at) }}</td>
           <td>
-            <span v-if="recipient.revoked_at" class="badge">Révoqué</span>
-            <button
-              v-else-if="canEdit && !share.revoked_at"
-              type="button"
-              class="btn btn--small btn--danger"
-              :aria-label="`Révoquer le lien de ${recipient.name}`"
-              @click="emit('revoke', recipient.id)"
-            >
-              Révoquer
-            </button>
+            <span v-if="recipient.revoked_at" class="badge">Accès retiré</span>
           </td>
         </tr>
       </tbody>

@@ -233,6 +233,13 @@ const extraPaths: Json = {
 const uuid: Json = { type: 'string', format: 'uuid' }
 /** Nullable variant of a schema. */
 const nullable = (schema: Json): Json => ({ ...schema, nullable: true })
+/** Client given to a version. */
+const versionClientId: Json = {
+  ...nullable(uuid),
+  description: 'Client actif pour qui la version est préparée, `null` pour aucun',
+}
+/** Identifiers of differences between a version and the master CV. */
+const gapIds: Json = array({ type: 'string', pattern: '^[0-9a-f]{16}$' })
 
 /** Contact fields of an account, shown as the business engineer on the CVs it sends. */
 const accountContact: Record<string, Json> = {
@@ -725,11 +732,6 @@ const schemas: Json = {
       level: nullable({ type: 'integer', minimum: 1, maximum: MAX_SKILL_LEVEL }),
       years: nullable({ type: 'integer', minimum: 0, maximum: 60 }),
       hidden: { type: 'boolean', description: 'Version seulement : compétence absente du CV' },
-      featured: {
-        type: 'boolean',
-        description:
-          'Version seulement : nommée sous le titre (« Spécialiste … ») et placée en tête ; 5 au plus, jamais une compétence masquée',
-      },
     },
   },
   CvContent: {
@@ -756,7 +758,10 @@ const schemas: Json = {
           },
         },
       }),
-      sectors: array({ type: 'string' }),
+      sectors: {
+        ...array({ type: 'string' }),
+        description: 'Secteurs du référentiel pour le CV maître ; saisie libre dans une version',
+      },
       interests: { type: 'string' },
     },
   },
@@ -796,13 +801,17 @@ const schemas: Json = {
     properties: {
       id: uuid,
       consultant_id: uuid,
+      client: {
+        ...nullable({ type: 'object', properties: { id: uuid, name: { type: 'string' } } }),
+        description: 'Client pour qui la version est préparée ; jamais montré sur le CV',
+      },
       name: { type: 'string' },
       status: { type: 'string', enum: [...CV_VERSION_STATUSES] },
       source_updated_at: date,
       outdated: {
         type: 'boolean',
         description:
-          'Le CV maître a changé depuis l’instantané, ou le référentiel a renommé, fusionné ou recatégorisé une de ses compétences',
+          'Il reste au moins un écart à reprendre ou à garder : le CV maître a changé, ou le référentiel a renommé, fusionné ou recatégorisé une de ses compétences',
       },
       created_at: date,
       updated_at: date,
@@ -825,15 +834,25 @@ const schemas: Json = {
       },
     ],
   },
-  VersionCreate: { type: 'object', required: ['name'], properties: { name: { type: 'string' } } },
-  ResyncRequest: {
+  VersionCreate: {
+    type: 'object',
+    required: ['name'],
+    properties: { name: { type: 'string' }, client_id: versionClientId },
+  },
+  VersionCopy: {
     type: 'object',
     properties: {
-      include_texts: {
-        type: 'boolean',
-        default: false,
-        description: 'Reprend aussi le titre, la synthèse et l’expertise IA du CV maître',
-      },
+      name: { type: 'string', description: 'Par défaut, celui de l’original suivi de « (copie) »' },
+      client_id: { ...versionClientId, description: 'Par défaut, celui de l’original' },
+    },
+  },
+  ResyncRequest: {
+    type: 'object',
+    required: ['take'],
+    properties: {
+      take: { ...gapIds, description: 'Écarts à reprendre, par leur `id`' },
+      content: ref('CvContent'),
+      layout: ref('CvLayout'),
     },
   },
   VersionDiff: {
@@ -847,12 +866,23 @@ const schemas: Json = {
           section: { type: 'string', enum: [...DIFF_SECTION_IDS] },
           entries: array({
             type: 'object',
-            required: ['kind', 'name'],
+            required: ['id', 'kind'],
             properties: {
+              id: {
+                type: 'string',
+                description:
+                  'Désigne ce que le CV maître a changé : un nouveau changement au même endroit donne un autre identifiant',
+              },
               kind: { type: 'string', enum: [...DIFF_KINDS] },
               name: {
                 type: 'string',
                 description: 'Absent pour la valeur unique d’une rubrique (titre, synthèse…)',
+              },
+              start_date: {
+                type: 'string',
+                format: 'date',
+                description:
+                  'Début d’une expérience : la distingue d’une autre dans la même société',
               },
               details: {
                 ...array({
@@ -880,28 +910,31 @@ const schemas: Json = {
       }),
     },
   },
-  ResyncedVersion: {
-    allOf: [
-      ref('Version'),
-      {
-        type: 'object',
-        properties: {
-          removed_featured_categories: {
-            ...array({ type: 'string' }),
-            description:
-              'Catégories retirées des tuiles : plus aucune compétence affichée ne les porte',
-          },
-        },
+  ResyncedDraft: {
+    type: 'object',
+    properties: {
+      content: ref('CvContent'),
+      layout: ref('CvLayout'),
+      removed_featured_categories: {
+        ...array({ type: 'string' }),
+        description:
+          'Catégories retirées des tuiles : plus aucune compétence affichée ne les porte',
       },
-    ],
+    },
   },
   VersionUpdate: {
     type: 'object',
     properties: {
       name: { type: 'string' },
       status: { type: 'string', enum: [...CV_VERSION_STATUSES] },
+      client_id: versionClientId,
       content: ref('CvContent'),
       layout: ref('CvLayout'),
+      settled_gaps: {
+        ...gapIds,
+        description:
+          'Écarts tranchés, repris ou gardés : ils ne comptent plus, sauf nouveau changement du CV maître au même endroit. Un identifiant inconnu est ignoré',
+      },
     },
   },
   ShareRequest: {
@@ -1236,7 +1269,7 @@ const domainPaths: Json = {
       requestBody: { required: true, ...json(ref('VersionCreate')) },
       responses: {
         201: { description: 'Version', ...json(ref('Version')) },
-        400: validation,
+        400: errorResponse('`VALIDATION_ERROR`, `VERSION_INVALID_REFERENCE`'),
         404: missing('CONSULTANT_NOT_FOUND'),
         409: conflict(['CONSULTANT_INACTIVE']),
       },
@@ -1254,26 +1287,40 @@ const domainPaths: Json = {
     }),
     patch: withAccess('writeVersions', {
       tags: ['Versions'],
-      summary: 'Modifie le nom, le statut, le contenu ou la mise en page',
+      summary: 'Modifie le nom, le client, le statut, le contenu ou la mise en page',
       description:
-        'Une version envoyée ou archivée ne se modifie plus : le client garde ce qu’il a reçu, et on la duplique pour corriger. Toute requête qui contient `content` ou `layout` est refusée en entier (`VERSION_LOCKED`), même si les valeurs sont identiques. Une version envoyée accepte son nom et le passage à « Archivée » ; une version archivée n’accepte que son nom. Ni l’une ni l’autre ne revient en « Brouillon » ou « Prête », et une version archivée ne repasse pas en « Envoyée ». Passer une version en « Archivée » révoque, dans la même transaction, ses partages et ses destinataires encore actifs : leurs liens répondent « n’est plus disponible ».',
+        'Une version envoyée ou archivée ne se modifie plus : le client garde ce qu’il a reçu, et on la duplique pour corriger. Toute requête qui contient `content`, `layout` ou `settled_gaps`, ou qui change le client, est refusée en entier (`VERSION_LOCKED`), même si les valeurs sont identiques. Un nouveau client doit exister et ne pas être archivé (`VERSION_INVALID_REFERENCE`). Une version envoyée accepte son nom et le passage à « Archivée » ; une version archivée n’accepte que son nom. Ni l’une ni l’autre ne revient en « Brouillon » ou « Prête », et une version archivée ne repasse pas en « Envoyée ». Passer une version en « Archivée » révoque, dans la même transaction, ses partages et ses destinataires encore actifs : leurs liens répondent « n’est plus disponible ».',
       parameters: [idParam],
       requestBody: { required: true, ...json(ref('VersionUpdate')) },
       responses: {
         200: { description: 'Version', ...json(ref('Version')) },
-        400: validation,
+        400: errorResponse('`VALIDATION_ERROR`, `VERSION_INVALID_REFERENCE`'),
         404: missing('VERSION_NOT_FOUND'),
         409: conflict(['VERSION_LOCKED', 'CONSULTANT_INACTIVE']),
+      },
+    }),
+    delete: withAccess('writeVersions', {
+      tags: ['Versions'],
+      summary: 'Supprime définitivement une version archivée',
+      description:
+        'Efface aussi ses partages, leurs destinataires et l’historique des consultations. Une version qui n’est pas archivée est refusée (`VERSION_NOT_ARCHIVED`).',
+      parameters: [idParam],
+      responses: {
+        204: noContent,
+        404: missing('VERSION_NOT_FOUND'),
+        409: conflict(['VERSION_NOT_ARCHIVED', 'CONSULTANT_INACTIVE']),
       },
     }),
   },
   '/versions/{id}/duplicate': {
     post: withAccess('writeVersions', {
       tags: ['Versions'],
-      summary: 'Duplique une version',
+      summary: 'Duplique une version en brouillon, avec ses écarts non tranchés',
       parameters: [idParam],
+      requestBody: { required: false, ...json(ref('VersionCopy')) },
       responses: {
         201: { description: 'Copie', ...json(ref('Version')) },
+        400: errorResponse('`VALIDATION_ERROR`, `VERSION_INVALID_REFERENCE`'),
         404: missing('VERSION_NOT_FOUND'),
         409: conflict(['CONSULTANT_INACTIVE']),
       },
@@ -1284,7 +1331,7 @@ const domainPaths: Json = {
       tags: ['Versions'],
       summary: 'Écarts de la version avec le CV maître, rubrique par rubrique',
       description:
-        'Le CV maître est la source : « added » = le maître l’a et pas la version, « removed » = la version l’a encore et pas le maître, « modified » = les deux l’ont, avec `before` (version) et `after` (maître). Le masquage, la mise en avant et la mise en page de la version ne comptent pas. Liste vide : la version est à jour. Rien n’est écrit.',
+        'Ce que le CV maître a changé depuis la dernière comparaison et que la version n’a pas encore repris ni gardé : « added » = le maître l’a ajouté, ou a modifié un élément que la version n’a pas (refusé ou retiré), « removed » = il ne l’a plus et la version l’a encore, « modified » = il l’a changé, avec `before` (version) et `after` (maître). Un texte réécrit dans la version, le masquage, l’ordre et la mise en page ne sont pas des écarts. Liste vide : la version est à jour. Rien n’est écrit.',
       parameters: [idParam],
       responses: {
         200: { description: 'Écarts', ...json(ref('VersionDiff')) },
@@ -1295,16 +1342,19 @@ const domainPaths: Json = {
   '/versions/{id}/resync': {
     post: withAccess('writeVersions', {
       tags: ['Versions'],
-      summary: 'Resynchronise la version avec le CV maître',
+      summary: 'Reprend des écarts du CV maître dans la version, sans l’enregistrer',
       description:
-        'Reprend le contenu du CV maître (identité, compétences et catégories, expériences, formations, certifications, langues, secteurs, centres d’intérêt) et garde les choix de la version : textes réécrits (sauf `include_texts`), rubriques, masquage et ordre des expériences, compétences mises en avant, catégories encore portées par une compétence affichée, anonymisation. Le CV maître n’est pas modifié. Une version envoyée ou archivée est refusée (`VERSION_LOCKED`) : on la duplique.',
+        'Renvoie le contenu et la mise en page une fois les écarts de `take` repris ; **rien n’est écrit** : on enregistre avec `PATCH /versions/{id}`, ces écarts dans `settled_gaps`. Part de `content` et `layout` s’ils sont donnés (saisie en cours), sinon de la version enregistrée. Seuls les champs changés dans le CV maître sont repris ; l’ordre, le masquage et les autres textes de la version ne bougent pas. Un écart qui n’existe plus est refusé (`VERSION_GAP_CHANGED`), comme une version envoyée ou archivée (`VERSION_LOCKED`) : on la duplique.',
       parameters: [idParam],
-      requestBody: { required: false, ...json(ref('ResyncRequest')) },
+      requestBody: { required: true, ...json(ref('ResyncRequest')) },
       responses: {
-        200: { description: 'Version resynchronisée', ...json(ref('ResyncedVersion')) },
+        200: {
+          description: 'Contenu et mise en page à enregistrer',
+          ...json(ref('ResyncedDraft')),
+        },
         400: validation,
         404: missing('VERSION_NOT_FOUND'),
-        409: conflict(['VERSION_LOCKED', 'CONSULTANT_INACTIVE']),
+        409: conflict(['VERSION_GAP_CHANGED', 'VERSION_LOCKED', 'CONSULTANT_INACTIVE']),
       },
     }),
   },
@@ -1319,7 +1369,7 @@ const domainPaths: Json = {
       tags: ['Versions'],
       summary: 'Rendu HTML d’une version avec des modifications non enregistrées',
       description:
-        'Corps : `content` et/ou `layout`, validés comme à l’enregistrement ; ce qui manque vient de la version enregistrée. N’écrit rien. La catégorie des compétences est celle de la version enregistrée. Une version envoyée ou archivée, ou d’un consultant désactivé, ne change plus : sa page est celle de ses valeurs enregistrées.',
+        'Corps : `content` et/ou `layout`, validés comme à l’enregistrement ; ce qui manque vient de la version enregistrée. N’écrit rien. La catégorie des compétences est celle de la version enregistrée ou du CV maître. Une version envoyée ou archivée, ou d’un consultant désactivé, ne change plus : sa page est celle de ses valeurs enregistrées.',
       parameters: [idParam],
       requestBody: {
         required: true,
@@ -1329,7 +1379,7 @@ const domainPaths: Json = {
         }),
       },
       responses: {
-        200: html('Page du CV tel qu’il serait une fois enregistré'),
+        200: html('Page du CV tel qu’il serait une fois enregistré, sans ses polices'),
         400: validation,
         404: missing('VERSION_NOT_FOUND'),
       },

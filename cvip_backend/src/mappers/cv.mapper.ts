@@ -5,7 +5,6 @@ import {
   CV_SECTION_IDS,
   EXPERIENCE_KINDS,
   MAX_FEATURED_CATEGORIES,
-  MAX_FEATURED_SKILLS,
   MAX_SKILL_LEVEL,
 } from 'cvip_cv_render/document'
 import type {
@@ -15,11 +14,14 @@ import type {
   CvSectionId,
   ExperienceKind,
 } from 'cvip_cv_render/document'
-import type { CvVersion, CvVersionStatus } from '../entities/CvVersion.ts'
+import type { CvVersion } from '../entities/CvVersion.ts'
 import { CV_VERSION_STATUSES } from '../entities/CvVersion.ts'
 import type { ShareRecipient } from '../entities/Share.ts'
 import type { ConsultantSummary, StoredCv } from '../repositories/cv.repository.ts'
-import type { ShareWithRecipients, VersionSummary } from '../repositories/version.repository.ts'
+import type { ShareWithRecipients, VersionListItem } from '../repositories/version.repository.ts'
+import type { VersionDraft, VersionUpdate } from '../services/cv.service.ts'
+import type { DiffSection } from '../services/version-diff.ts'
+import type { TakenGaps } from '../services/version-resync.ts'
 import { validationError } from '../utils/api-error.ts'
 import {
   parseDate as optionalDate,
@@ -30,6 +32,7 @@ import {
   parseMarkdown as markdown,
   parseName as name,
   parseObject as object,
+  parseUuid,
   rejectUnknownKeys,
 } from '../utils/validation.ts'
 
@@ -54,11 +57,10 @@ const optionalInt = (value: unknown, path: string, min: number, max: number): nu
 const experienceKind = (value: unknown, path: string): ExperienceKind =>
   value === null || value === undefined ? 'mission' : parseEnum(value, path, EXPERIENCE_KINDS)
 
-/** Optional boolean flag of an entry (`hidden`, `featured`), omitted when false. */
-const flag = <K extends string>(key: K, value: unknown) =>
-  (value === true ? { [key]: true } : {}) as Partial<Record<K, true>>
+/** Mark of an entry a version hides, omitted when it is shown. */
+const hiddenFlag = (value: unknown): { hidden?: true } => (value === true ? { hidden: true } : {})
 
-/** CV content (`identity` fields come from the consultant record and are ignored for the master CV; the master CV does not store `hidden` and `featured` either, and a skill category always comes from the referential). */
+/** CV content (`identity` fields come from the consultant record and are ignored for the master CV; the master CV does not store `hidden` either, and a skill category always comes from the referential). */
 export const parseCvContent = (value: unknown): CvContent => {
   const body = object(value, 'content')
   return {
@@ -76,9 +78,7 @@ export const parseCvContent = (value: unknown): CvContent => {
         category: optionalName(skill.category, `skills[${i}].category`),
         level: optionalInt(skill.level, `skills[${i}].level`, 1, MAX_SKILL_LEVEL),
         years: optionalInt(skill.years, `skills[${i}].years`, 0, 60),
-        ...flag('hidden', skill.hidden),
-        // A hidden skill is not on the CV, so it cannot be put forward either.
-        ...flag('featured', skill.hidden !== true && skill.featured),
+        ...hiddenFlag(skill.hidden),
       }
     }),
     languages: list(body.languages ?? [], 'languages').map((item, i) => {
@@ -131,21 +131,12 @@ export const parseCvContent = (value: unknown): CvContent => {
         skills: list(experience.skills ?? [], `experiences[${i}].skills`).map((skill, j) =>
           name(skill, `experiences[${i}].skills[${j}]`),
         ),
-        ...flag('hidden', experience.hidden),
+        ...hiddenFlag(experience.hidden),
       }
     }),
     sectors: list(body.sectors ?? [], 'sectors').map((sector, i) => name(sector, `sectors[${i}]`)),
     interests: markdown(body.interests, 'interests'),
   }
-}
-
-/** CV content of a version: as `parseCvContent`, with at most `MAX_FEATURED_SKILLS` skills put forward. */
-export const parseVersionContent = (value: unknown): CvContent => {
-  const content = parseCvContent(value)
-  if (content.skills.filter((skill) => skill.featured).length > MAX_FEATURED_SKILLS) {
-    throw validationError(`skills : au plus ${MAX_FEATURED_SKILLS} compétences mises en avant`)
-  }
-  return content
 }
 
 /** Version layout: order and hidden sections taken from the known sections, skill categories put forward, anonymization flag. */
@@ -190,7 +181,7 @@ export const toCvContentResponse = (content: CvContent) => ({
   years_of_experience: content.yearsOfExperience,
   summary: content.summary,
   ai_expertise: content.aiExpertise,
-  skills: content.skills,
+  skills: content.skills.map(({ referentialIds: _referentialIds, ...skill }) => skill),
   languages: content.languages,
   education: content.education,
   certifications: content.certifications.map((c) => ({
@@ -213,40 +204,62 @@ export const toCvContentResponse = (content: CvContent) => ({
   interests: content.interests,
 })
 
-/** Version update: name, status, content and layout, each optional. */
-export const getVersionUpdate = (
-  req: Request,
-): { name?: string; status?: CvVersionStatus; content?: CvContent; layout?: CvLayout } => {
+/** Client of a version, `null` for none. */
+const clientId = (value: unknown): string | null =>
+  value === null || value === undefined ? null : parseUuid(value, 'client_id')
+
+/** Most differences decided at once: every item of every list of a CV, taken from both sides. */
+const MAX_GAPS = 1500
+
+/** Identifiers of differences with the master CV. */
+const gapIds = (value: unknown, path: string): string[] =>
+  parseList(value, path, MAX_GAPS).map((id, i) => {
+    if (typeof id !== 'string' || !/^[0-9a-f]{16}$/.test(id)) {
+      throw validationError(`${path}[${i}] n’est pas un identifiant d’écart`)
+    }
+    return id
+  })
+
+/** Name and client of a body, each optional. */
+const parseNaming = (
+  body: Record<string, unknown>,
+): { name?: string; clientId?: string | null } => ({
+  ...(body.name === undefined ? {} : { name: name(body.name, 'name') }),
+  ...(body.client_id === undefined ? {} : { clientId: clientId(body.client_id) }),
+})
+
+/** Content and layout of a body, each optional and validated as when saved. */
+const parseDraft = (body: Record<string, unknown>): VersionDraft => ({
+  ...(body.content === undefined ? {} : { content: parseCvContent(body.content) }),
+  ...(body.layout === undefined ? {} : { layout: parseCvLayout(body.layout) }),
+})
+
+/** Version update: name, status, client, content, layout and differences decided, each optional. */
+export const getVersionUpdate = (req: Request): VersionUpdate => {
   const body = object(req.body ?? {}, 'body')
-  rejectUnknownKeys(body, ['name', 'status', 'content', 'layout'])
-  const update: ReturnType<typeof getVersionUpdate> = {}
-  if (body.name !== undefined) update.name = name(body.name, 'name')
+  rejectUnknownKeys(body, ['name', 'status', 'client_id', 'content', 'layout', 'settled_gaps'])
+  const update: VersionUpdate = { ...parseNaming(body), ...parseDraft(body) }
   if (body.status !== undefined) {
     update.status = parseEnum(body.status, 'status', CV_VERSION_STATUSES)
   }
-  if (body.content !== undefined) update.content = parseVersionContent(body.content)
-  if (body.layout !== undefined) update.layout = parseCvLayout(body.layout)
+  if (body.settled_gaps !== undefined) {
+    update.settledGaps = gapIds(body.settled_gaps, 'settled_gaps')
+  }
   return update
 }
 
-/** Unsaved content and layout of a version to preview, each optional and validated as when saved. */
-export const getVersionDraft = (req: Request): { content?: CvContent; layout?: CvLayout } => {
+/** Unsaved content and layout of a version to preview. */
+export const getVersionDraft = (req: Request): VersionDraft => {
   const body = object(req.body ?? {}, 'body')
   rejectUnknownKeys(body, ['content', 'layout'])
-  const draft: ReturnType<typeof getVersionDraft> = {}
-  if (body.content !== undefined) draft.content = parseVersionContent(body.content)
-  if (body.layout !== undefined) draft.layout = parseCvLayout(body.layout)
-  return draft
+  return parseDraft(body)
 }
 
-/** Options of a resynchronization: whether the master title, summary and AI expertise replace the version's. */
-export const getResyncOptions = (req: Request): { includeTexts: boolean } => {
+/** Differences to take into a version, and its unsaved content and layout if any. */
+export const getResyncRequest = (req: Request): VersionDraft & { take: string[] } => {
   const body = object(req.body ?? {}, 'body')
-  rejectUnknownKeys(body, ['include_texts'])
-  if (body.include_texts !== undefined && typeof body.include_texts !== 'boolean') {
-    throw validationError('include_texts doit être un booléen')
-  }
-  return { includeTexts: body.include_texts === true }
+  rejectUnknownKeys(body, ['content', 'layout', 'take'])
+  return { ...parseDraft(body), take: gapIds(body.take, 'take') }
 }
 
 /** Date of last change of the master CV as the caller read it. */
@@ -257,9 +270,18 @@ export const getReadCvDate = (req: Request): Date => {
   return date
 }
 
-/** Name of a new version. */
-export const getVersionName = (req: Request): string =>
-  name(object(req.body ?? {}, 'body').name, 'name')
+/** Name and client of a new version. */
+export const getNewVersion = (req: Request): { name: string; clientId: string | null } => {
+  const body = object(req.body ?? {}, 'body')
+  return { name: name(body.name, 'name'), clientId: clientId(body.client_id) }
+}
+
+/** Name and client of the copy of a version, each kept from the original when not given. */
+export const getVersionCopy = (req: Request): { name?: string; clientId?: string | null } => {
+  const body = object(req.body ?? {}, 'body')
+  rejectUnknownKeys(body, ['name', 'client_id'])
+  return parseNaming(body)
+}
 
 /** Most recipients of one share: each one costs a password hash, computed while the request waits. */
 export const MAX_SHARE_RECIPIENTS = 20
@@ -308,13 +330,14 @@ export const toMasterCvResponse = (cv: StoredCv) => ({
 })
 
 /** JSON of a version as listed: without its content and layout. */
-export const toVersionSummaryResponse = (version: VersionSummary, outdated?: boolean) => ({
+export const toVersionSummaryResponse = (version: VersionListItem, outdated?: boolean) => ({
   id: version.id,
   consultant_id: version.consultantId,
+  client: version.client ? { id: version.client.id, name: version.client.name } : null,
   name: version.name,
   status: version.status,
   source_updated_at: version.sourceUpdatedAt,
-  // Only given where it was computed: the version no longer matches the master CV and can be resynchronized.
+  // Only given where it was computed: the master CV changed something the version has yet to take or refuse.
   outdated,
   created_at: version.createdAt,
   updated_at: version.updatedAt,
@@ -330,6 +353,21 @@ export const toVersionResponse = (
   consultant_active: consultantActive,
   content: toCvContentResponse(version.content),
   layout: toCvLayoutResponse(version.layout),
+})
+
+/** JSON of the differences between a version and the master CV. */
+export const toVersionDiffResponse = (sections: DiffSection[]) => ({
+  sections: sections.map(({ section, entries }) => ({
+    section,
+    entries: entries.map(({ startDate, ...entry }) => ({ ...entry, start_date: startDate })),
+  })),
+})
+
+/** JSON of a version once differences were taken into it, not saved, with the categories it no longer puts forward. */
+export const toResyncResponse = (taken: TakenGaps) => ({
+  content: toCvContentResponse(taken.content),
+  layout: toCvLayoutResponse(taken.layout),
+  removed_featured_categories: taken.removedCategories,
 })
 
 /** JSON of a consultant as listed for the commercial team. */

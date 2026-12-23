@@ -27,8 +27,8 @@ const FORMAT_1 = {
     photoUrl: null,
     summary: 'Profil',
     skills: [
+      { name: 'Inconnue', level: null, years: null, hidden: true },
       { name: 'vue.js', level: 5, years: 6, featured: true },
-      { name: 'Inconnue', level: null, years: null },
     ],
     languages: [],
     education: [],
@@ -49,11 +49,15 @@ const FORMAT_1 = {
   layout: { order: ['summary', 'skills', 'experience'], hidden: ['skills'], anonymized: false },
 }
 
-test('les versions stockées passent au format 2 puis en reviennent, sans changer leur date', async () => {
+test('les versions stockées passent au format actuel puis en reviennent, sans changer leur date', async () => {
   const { pool, url } = database
   // Back before the migration of the format 2, and so before the ones that follow it.
   await migrateBefore(url, FORMAT_2_MIGRATION)
-  await pool.query(`INSERT INTO skill (name, category) VALUES ('Vue.js', 'Front-end')`)
+  const {
+    rows: [known],
+  } = await pool.query(
+    `INSERT INTO skill (name, category) VALUES ('Vue.js', 'Front-end') RETURNING id`,
+  )
   const {
     rows: [consultant],
   } = await pool.query(
@@ -69,22 +73,24 @@ test('les versions stockées passent au format 2 puis en reviennent, sans change
   )
   /** Stored document of the version. */
   const stored = async () =>
-    (
-      await pool.query(
-        'SELECT content, layout, document_format, updated_at FROM cv_version WHERE id = $1',
-        [version.id],
-      )
-    ).rows[0]
+    (await pool.query('SELECT * FROM cv_version WHERE id = $1', [version.id])).rows[0]
 
   await migrate(url, 'up')
   const upgraded = await stored()
-  assert.equal(upgraded.document_format, 2)
+  assert.equal(upgraded.document_format, 3)
   assert.equal(upgraded.content.aiExpertise, '')
-  assert.deepEqual(
-    upgraded.content.skills.map((s: { category: unknown }) => s.category),
-    ['Front-end', null],
-  )
-  assert.equal(upgraded.content.skills[0].featured, true)
+  // The skill put forward is now first, without a mark.
+  assert.deepEqual(upgraded.content.skills, [
+    { name: 'vue.js', category: 'Front-end', level: 5, years: 6, referentialIds: [known.id] },
+    { name: 'Inconnue', category: null, level: null, years: null, hidden: true },
+  ])
+  // Compared to its own content from now on, without what it hides.
+  assert.deepEqual(upgraded.source_content, {
+    ...upgraded.content,
+    skills: [upgraded.content.skills[0], { ...FORMAT_1.content.skills[0], category: null }].map(
+      ({ hidden: _hidden, ...skill }) => skill,
+    ),
+  })
   assert.equal(upgraded.content.experiences[0].kind, 'mission')
   assert.deepEqual(upgraded.layout, {
     order: ['summary', 'skills', 'aiExpertise', 'experience'],
@@ -97,7 +103,12 @@ test('les versions stockées passent au format 2 puis en reviennent, sans change
   await migrateBefore(url, FORMAT_2_MIGRATION)
   const downgraded = await stored()
   assert.equal(downgraded.document_format, 1)
-  assert.deepEqual(downgraded.content, FORMAT_1.content)
+  // The mark is lost, the order that replaced it stays.
+  const [other, vue] = FORMAT_1.content.skills
+  assert.deepEqual(downgraded.content, {
+    ...FORMAT_1.content,
+    skills: [{ name: vue!.name, level: vue!.level, years: vue!.years }, other],
+  })
   assert.deepEqual(downgraded.layout, FORMAT_1.layout)
   assert.equal(downgraded.updated_at.toISOString(), '2026-01-01T00:00:00.000Z')
   await migrate(url, 'up')

@@ -1,6 +1,6 @@
 /** HTML page of a CV in the XPEHO template: one column in reading order, printable on A4, without any script. */
 import logoPng from '../assets/xpeho-logo.png'
-import type { CvContact } from './cv-document.ts'
+import type { CvContact, CvSectionId } from './cv-document.ts'
 import { LABELS } from './cv-view.ts'
 import type {
   CvView,
@@ -14,10 +14,11 @@ import { CV_FONT_FAMILY, fontFaceCss } from './fonts.ts'
 import { blocksToHtml, escapeHtml } from './markdown.ts'
 import { COLORS, COMPANY_FOOTER, CV_PAGE_TITLE, LOGO_AREA, SIZES } from './theme.ts'
 
-/** Options of the page: confidentiality notice and PDF link of a shared CV. */
+/** Options of the page: confidentiality notice and PDF link of a shared CV, and whether it carries its fonts. */
 export interface HtmlPageOptions {
   notice?: string
   downloadUrl?: string
+  fonts?: boolean
 }
 
 /** Percentage with three decimals. */
@@ -38,8 +39,7 @@ const u = (pt: number): string => `calc(${pt}*var(--pt))`
 /** CSS of the page: the sizes of the PDF (`SIZES`), in `rem` so the text follows the reader's font size. */
 const pageCss = (): string => {
   const S = SIZES
-  return `${fontFaceCss()}
-:root{--pt:calc(1rem/12);--brand-text:${COLORS.brandText};--brand-bar:${COLORS.brandBar};--brand-rule:${COLORS.brandRule};--ink:${COLORS.ink};--text:${COLORS.text};--muted:${COLORS.muted};--subtle:${COLORS.subtle};--paper:${COLORS.paper};--card:${COLORS.card};--border:${COLORS.border};--chip:${COLORS.chip};--dash:${COLORS.dash};--degree-tint:${COLORS.degreeTint};--degree-border:${COLORS.degreeBorder};--degree-text:${COLORS.degreeText};--language-text:${COLORS.languageText};--desk:${COLORS.desk}}
+  return `:root{--pt:calc(1rem/12);--brand-text:${COLORS.brandText};--brand-bar:${COLORS.brandBar};--brand-rule:${COLORS.brandRule};--ink:${COLORS.ink};--text:${COLORS.text};--muted:${COLORS.muted};--subtle:${COLORS.subtle};--paper:${COLORS.paper};--card:${COLORS.card};--border:${COLORS.border};--chip:${COLORS.chip};--dash:${COLORS.dash};--degree-tint:${COLORS.degreeTint};--degree-border:${COLORS.degreeBorder};--degree-text:${COLORS.degreeText};--language-text:${COLORS.languageText};--desk:${COLORS.desk}}
 *,*::before,*::after{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--desk);color:var(--text);font-family:"${CV_FONT_FAMILY}",system-ui,sans-serif;font-size:1rem;line-height:1.5}
@@ -128,8 +128,9 @@ body{background:#fff;print-color-adjust:exact;-webkit-print-color-adjust:exact}
 }`
 }
 
-/** CSS of the page, built once: it holds only constants, the fonts in base64 included. */
+/** CSS of the page and of its fonts in base64, built once: they hold only constants. */
 const PAGE_CSS = pageCss()
+const FONT_CSS = fontFaceCss()
 
 /** `<time>` of an ISO value with its label. */
 const time = ({ iso, label }: { iso: string; label: string }): string =>
@@ -201,21 +202,30 @@ const contactBox = (contact: CvContact): string => {
   return `<p class="cv-contact">${LABELS.contact}${name}<br><a href="mailto:${escapeHtml(contact.email)}">${escapeHtml(contact.email)}</a>${phone}</p>`
 }
 
+/**
+ * Section of the layout a block comes from, written in its `data-section` for the page that shows the CV: the
+ * two blocks of experiences name the same one, and the training block the first of its three.
+ */
+const sectionNameOf = ({ kind, id }: SectionView): string => {
+  if (kind === 'experiences') return 'experience' satisfies CvSectionId
+  return kind === 'training' ? ('education' satisfies CvSectionId) : id
+}
+
 /** Full HTML page of a CV view. */
 export const renderHtmlPage = (view: CvView, options: HtmlPageOptions = {}): string => {
   const photo = view.photoUrl
     ? `<img class="cv-photo" src="${escapeHtml(view.photoUrl)}" alt="">`
     : ''
-  const head = `<header class="cv-head"><div class="cv-identity">${photo}<div><h1 id="cv-name">${escapeHtml(view.name)}</h1>${
+  const head = `<header class="cv-head" data-section="summary"><div class="cv-identity">${photo}<div><h1 id="cv-name">${escapeHtml(view.name)}</h1>${
     view.jobTitle ? `<p class="cv-job">${escapeHtml(view.jobTitle)}</p>` : ''
   }${view.subtitle ? `<p class="cv-subtitle">${escapeHtml(view.subtitle)}</p>` : ''}</div></div><div class="cv-brand">${logoHtml('cv-logo')}${
     view.contact ? contactBox(view.contact) : ''
   }</div></header>`
   const summary = view.summary.length
-    ? `<section class="cv-profile" aria-labelledby="s-summary"><h2 id="s-summary">${LABELS.summary}</h2> ${blocksToHtml(view.summary)}</section>`
+    ? `<section class="cv-profile" data-section="summary" aria-labelledby="s-summary"><h2 id="s-summary">${LABELS.summary}</h2> ${blocksToHtml(view.summary)}</section>`
     : ''
   const tiles = view.tiles.length
-    ? `<ul class="cv-tiles" aria-label="Chiffres clés">${view.tiles
+    ? `<ul class="cv-tiles" data-section="summary" aria-label="Chiffres clés">${view.tiles
         .map(
           (tile) =>
             `<li><strong>${escapeHtml(tile.value)}</strong><span>${escapeHtml(tile.label)}</span></li>`,
@@ -225,7 +235,7 @@ export const renderHtmlPage = (view: CvView, options: HtmlPageOptions = {}): str
   const sections = view.sections
     .map(
       (section) =>
-        `<section class="cv-section" aria-labelledby="s-${section.id}"><h2 id="s-${section.id}">${escapeHtml(section.title)}</h2>${sectionBody(section)}</section>`,
+        `<section class="cv-section" data-section="${sectionNameOf(section)}" aria-labelledby="s-${section.id}"><h2 id="s-${section.id}">${escapeHtml(section.title)}</h2>${sectionBody(section)}</section>`,
     )
     .join('')
   const bar = options.downloadUrl
@@ -234,5 +244,5 @@ export const renderHtmlPage = (view: CvView, options: HtmlPageOptions = {}): str
   const notice = options.notice
     ? `<aside class="cvip-notice" aria-label="Confidentialité"><p role="note">${escapeHtml(options.notice)}</p></aside>`
     : ''
-  return `<!doctype html><html lang="fr-FR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex, nofollow"><title>${CV_PAGE_TITLE}</title><style>${PAGE_CSS}</style></head><body>${bar}${notice}<main class="cvip-desk"><article class="cv-sheet" aria-labelledby="cv-name">${head}${summary}${tiles}${sections}<footer class="cv-foot"><p>${escapeHtml(COMPANY_FOOTER)}</p></footer></article></main></body></html>`
+  return `<!doctype html><html lang="fr-FR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex, nofollow"><title>${CV_PAGE_TITLE}</title><style>${options.fonts === false ? '' : FONT_CSS}${PAGE_CSS}</style></head><body>${bar}${notice}<main class="cvip-desk"><article class="cv-sheet" aria-labelledby="cv-name">${head}${summary}${tiles}${sections}<footer class="cv-foot"><p>${escapeHtml(COMPANY_FOOTER)}</p></footer></article></main></body></html>`
 }

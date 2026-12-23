@@ -1,7 +1,11 @@
-/** Display of a person: initials and colour of their avatar. */
+/** Display of a person: full name, initials and colour of their avatar. */
 
 /** Number of colours the avatars are drawn from. */
 export const AVATAR_HUES = 6
+
+/** First and last name of a person. */
+export const fullName = ({ first_name, last_name }: { first_name: string; last_name: string }) =>
+  `${first_name} ${last_name}`
 
 /** Up to two initials of a name, or the first letters of an e-mail address. */
 export function initialsOf(name: string): string {

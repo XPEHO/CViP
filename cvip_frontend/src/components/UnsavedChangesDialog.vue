@@ -1,5 +1,6 @@
 <script setup lang="ts">
 /** Window shown when a page is left with unsaved changes: save and leave, leave without saving, or stay (the safe choice, focused). */
+import { Save } from '@lucide/vue'
 import ModalDialog from '@/components/ModalDialog.vue'
 
 defineProps<{
@@ -20,7 +21,7 @@ const emit = defineEmits<{ stay: []; leave: []; save: [] }>()
       </button>
       <button type="button" class="btn" data-autofocus @click="emit('stay')">Rester ici</button>
       <button type="button" class="btn btn--primary" :disabled="pending" @click="emit('save')">
-        Enregistrer et quitter
+        <Save aria-hidden="true" :size="16" />Enregistrer et quitter
       </button>
     </template>
   </ModalDialog>

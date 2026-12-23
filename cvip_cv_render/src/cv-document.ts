@@ -4,16 +4,16 @@
  * Format of a stored CvDocument (content and layout of a version): bump it on any change that older stored
  * documents do not satisfy, with a migration that upgrades the stored versions of the previous format.
  */
-export const CV_DOCUMENT_FORMAT = 2
+export const CV_DOCUMENT_FORMAT = 3
 
 /** CEFR language levels, from beginner to mastery. */
 export const CEFR_LEVELS = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'] as const
 
-/** Most skills a version puts forward: they are named in the line under the title of the CV. */
-export const MAX_FEATURED_SKILLS = 5
-
 /** Most skill categories a version puts forward: each one becomes a tile under the summary. */
 export const MAX_FEATURED_CATEGORIES = 3
+
+/** Skills named on the tile of a category: its first ones. */
+export const TILE_SKILLS = 3
 
 /** Highest skill level of a CV (levels go from 1 to it). */
 export const MAX_SKILL_LEVEL = 5
@@ -44,8 +44,8 @@ export interface CvSkill {
   level: number | null
   years: number | null
   hidden?: boolean
-  /** Put forward by a version: named under the title and listed first. */
-  featured?: boolean
+  /** Identifiers of the skill in the referential, those merged into it included: they outlive its name. Never sent to a client. */
+  referentialIds?: string[]
 }
 
 /** Spoken language (ISO 639-1 code) and its CEFR level. */

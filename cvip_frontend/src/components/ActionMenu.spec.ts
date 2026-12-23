@@ -30,6 +30,10 @@ function mountMenu() {
 const focused = () => document.activeElement?.textContent?.trim()
 
 describe('ActionMenu', () => {
+  it('a l’apparence d’un bouton icône, sauf demande contraire', () => {
+    expect(mountMenu().button.classes()).toEqual(['btn', 'btn--icon'])
+  })
+
   it('s’ouvre sur la première action et le dit', async () => {
     const { wrapper, button } = mountMenu()
     expect(button.attributes('aria-expanded')).toBe('false')

@@ -7,7 +7,7 @@ export type ShareState = 'active' | 'expired' | 'revoked'
 export const SHARE_STATE_LABELS: Record<ShareState, string> = {
   active: 'Actif',
   expired: 'Expiré',
-  revoked: 'Révoqué',
+  revoked: 'Accès retiré',
 }
 
 /** State of the share at the given time. */

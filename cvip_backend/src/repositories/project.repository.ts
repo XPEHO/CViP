@@ -15,6 +15,7 @@ import {
 } from '../services/project.errors.ts'
 import { isForeignKeyViolation, isUniqueViolation } from '../utils/pg-error.ts'
 import { escapeLike } from '../utils/validation.ts'
+import { isClientActive } from './client-lock.ts'
 import { periodStatus } from './period-status.ts'
 import { PROJECT_SKILLS, replaceSkills, withSkills } from './skill-links.ts'
 import { accountLabel } from './user.repository.ts'
@@ -201,13 +202,9 @@ export const createProjectRepository = (dataSource: DataSource): ProjectReposito
     create: async (values, skillIds) => {
       try {
         return await dataSource.transaction(async (manager) => {
-          // Locked against an archiving in progress, which this write waits for and then sees.
-          const client = await manager.findOne(Client, {
-            select: { id: true, archivedAt: true },
-            where: { id: values.clientId },
-            lock: { mode: 'pessimistic_read' },
-          })
-          if (!client || client.archivedAt) throw new ProjectInvalidReferenceError()
+          if (!(await isClientActive(manager, values.clientId))) {
+            throw new ProjectInvalidReferenceError()
+          }
           const { id } = await manager.save(manager.create(Project, values))
           await replaceSkills(manager, PROJECT_SKILLS, id, skillIds)
           return id

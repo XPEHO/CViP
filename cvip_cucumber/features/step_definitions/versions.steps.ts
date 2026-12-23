@@ -9,7 +9,7 @@ interface VersionContent {
   job_title: string
   summary: string
   ai_expertise: string
-  skills: { name: string; category: string | null; featured?: boolean }[]
+  skills: { name: string; category: string | null }[]
   experiences: { company: string; kind: string }[]
 }
 
@@ -33,21 +33,18 @@ Then('la version a pour titre {string}', assertJobTitle)
 Then('le CV a pour titre {string}', assertJobTitle)
 
 Then(
-  'les compétences mises en avant de la version sont :',
+  'les compétences de la version sont, dans l’ordre :',
   function (this: CvipWorld, table: DataTable) {
-    const featured = contentOf(this).skills.filter((skill) => skill.featured === true)
     assert.deepEqual(
-      featured.map((skill) => skill.name),
+      contentOf(this).skills.map((skill) => skill.name),
       valuesOf(this, table),
     )
   },
 )
 
-Then('aucune compétence du CV n’est mise en avant', function (this: CvipWorld) {
-  assert.deepEqual(
-    contentOf(this).skills.filter((skill) => skill.featured !== undefined),
-    [],
-  )
+Then('la version est préparée pour le client {string}', function (this: CvipWorld, name: string) {
+  const body = this.response.body as { client?: { name: string } | null } | null
+  assert.equal(body?.client?.name, this.fill(name))
 })
 
 Then(
@@ -115,6 +112,39 @@ interface VersionDiffBody {
     }[]
   }[]
 }
+
+Then(
+  'la rubrique {string} des écarts a un élément {string}',
+  function (this: CvipWorld, section: string, kind: string) {
+    const body = this.response.body as VersionDiffBody
+    const kinds = body.sections.find((s) => s.section === section)?.entries.map((e) => e.kind)
+    assert.deepEqual(kinds, [kind], JSON.stringify(body))
+  },
+)
+
+Then(
+  'la version a pour seule compétence {string}, masquée',
+  function (this: CvipWorld, name: string) {
+    const { content } = this.response.body as { content: { skills: unknown[] } }
+    // Whole: the identifiers of the referential stay on the server.
+    assert.deepEqual(content.skills, [
+      { name: this.fill(name), category: null, level: 3, years: 2, hidden: true },
+    ])
+  },
+)
+
+Then(
+  'l’expérience de la version chez {string} commence le {string} avec le texte {string}',
+  function (this: CvipWorld, company: string, start: string, description: string) {
+    const { content } = this.response.body as {
+      content: { experiences: { company: string; start_date: string; description: string }[] }
+    }
+    assert.deepEqual(
+      content.experiences.map((e) => [e.company, e.start_date, e.description]),
+      [[company, start, description]],
+    )
+  },
+)
 
 Then(
   'la rubrique {string} des écarts a un élément {string} où la version a {string} et le CV maître {string}',

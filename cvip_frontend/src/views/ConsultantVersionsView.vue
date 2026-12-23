@@ -39,7 +39,7 @@ async function load(): Promise<void> {
 /** Creates a version from the master CV and opens it. */
 async function create(): Promise<void> {
   await attempt(async () => {
-    const version = await createVersion(props.id, name.value)
+    const version = await createVersion(props.id, { name: name.value })
     await router.push({ name: RouteName.Version, params: { id: version.id } })
   })
 }

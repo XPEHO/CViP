@@ -6,6 +6,7 @@ import ConsultantShares from './ConsultantShares.vue'
 const VERSION: VersionSummary = {
   id: 'v1',
   consultant_id: 'c1',
+  client: null,
   name: 'AO Banque',
   status: 'sent',
   updated_at: '2027-01-01T00:00:00Z',

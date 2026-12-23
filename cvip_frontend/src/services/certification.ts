@@ -32,9 +32,3 @@ export function isExpiringSoon(
 ): boolean {
   return expiresOn !== null && expiresOn >= today && expiresOn <= addDays(today, days)
 }
-
-/** `YYYY-MM-DD` date shown as `MM/YYYY`. */
-export function formatMonth(date: string): string {
-  const [year, month] = date.split('-')
-  return `${month}/${year}`
-}

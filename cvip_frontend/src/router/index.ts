@@ -70,7 +70,7 @@ const router = createRouter({
       path: '/versions/:id',
       name: RouteName.Version,
       component: () => import('../views/VersionView.vue'),
-      meta: { access: 'readAllCvs', section: RouteName.Consultants },
+      meta: { access: 'readAllCvs', section: RouteName.Consultants, wide: true },
       props: true,
     },
     {

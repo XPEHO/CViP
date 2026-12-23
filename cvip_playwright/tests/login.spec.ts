@@ -9,6 +9,7 @@ test.describe('connexion', () => {
     await page.goto('/connexion')
 
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Connexion')
+    await expect(page.getByRole('img', { name: 'CViP' })).toBeVisible()
     await expect(page.getByText('CVthèque')).toBeVisible()
     await expect(page.getByLabel('Adresse e-mail')).toBeVisible()
     await expect(page.getByLabel('Mot de passe')).toHaveAttribute('type', 'password')

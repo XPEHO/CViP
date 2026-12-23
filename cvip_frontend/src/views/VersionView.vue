@@ -1,372 +1,303 @@
 <script setup lang="ts">
-/** Commercial version editor: title, summary and AI expertise rewritten, sections and entries shown or hidden, order, skill categories put forward, anonymization, resynchronization with the master CV, preview and sharing; a sent or archived version is read-only except its name and status, the version of a deactivated consultant is read-only altogether. */
-import { computed, nextTick, onMounted, ref } from 'vue'
-import { RouterLink, useRouter } from 'vue-router'
+/** Commercial version of a CV: edited section by section beside the CV the client will read; once sent, archived or out of reach of the user, only read, with its shares. */
 import {
-  EXPERIENCE_KIND_LABELS,
-  STATUS_LABELS,
+  computed,
+  defineAsyncComponent,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  watch,
+} from 'vue'
+import { useRouter } from 'vue-router'
+import {
+  Archive,
+  CircleMinus,
+  CircleCheckBig,
+  CopyPlus,
+  Download,
+  Eye,
+  PenLine,
+  Redo2,
+  Save,
+  Send,
+  Trash2,
+  Undo2,
+} from '@lucide/vue'
+import { listAllClients } from '@/api/clients/clients.api'
+import {
   createShare,
+  deleteVersion,
   duplicateVersion,
   getVersion,
-  getVersionDiff,
   listShares,
-  previewVersion,
-  previewVersionDraft,
-  resyncVersion,
   revokeRecipient,
   revokeShare,
   updateVersion,
   versionPdf,
 } from '@/api/cv/cv.api'
 import type {
-  CvExperience,
-  CvSkill,
   CvVersion,
-  DiffEntry,
-  DiffSection,
-  DiffSectionId,
   IssuedLink,
   NewShare,
   Share,
-  VersionStatus,
+  ShareRecipient,
+  VersionChanges,
 } from '@/api/cv/cv.api'
+import ActionMenu from '@/components/ActionMenu.vue'
+import type { MenuAction } from '@/components/ActionMenu.vue'
+import ActionNotice from '@/components/ActionNotice.vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
-import CvPreview from '@/components/CvPreview.vue'
-import CvPreviewButton from '@/components/CvPreviewButton.vue'
-import SectionOrder from '@/components/SectionOrder.vue'
-import SharePanel from '@/components/SharePanel.vue'
-import DiffGapLine from '@/components/DiffGapLine.vue'
-import MasterTextGap from '@/components/MasterTextGap.vue'
-import VersionDiffEntry from '@/components/VersionDiffEntry.vue'
+import CvSheet from '@/components/CvSheet.vue'
+import IssuedLinksDialog from '@/components/IssuedLinksDialog.vue'
+import ModalDialog from '@/components/ModalDialog.vue'
+import ShareDialog from '@/components/ShareDialog.vue'
+import UnsavedChangesDialog from '@/components/UnsavedChangesDialog.vue'
+import VersionGapsDialog from '@/components/VersionGapsDialog.vue'
+import VersionNameDialog from '@/components/VersionNameDialog.vue'
+import VersionReadingNotice from '@/components/VersionReadingNotice.vue'
+import VersionShares from '@/components/VersionShares.vue'
+import VersionWorkspace from '@/components/VersionWorkspace.vue'
+import type { WorkspaceTab } from '@/components/VersionWorkspace.vue'
 import { useActionStatus } from '@/composables/useActionStatus'
+import { useDraftHistory } from '@/composables/useDraftHistory'
+import { useDraftPreview } from '@/composables/useDraftPreview'
+import { useToast } from '@/composables/useToast'
+import { useUnsavedChanges } from '@/composables/useUnsavedChanges'
+import { useVersionGaps } from '@/composables/useVersionGaps'
 import { RouteName } from '@/router/route-name'
-import { moveItem, toggleItem } from '@/services/list'
-import { shareState } from '@/services/share-state'
-import { MAX_FEATURED_CATEGORIES, MAX_FEATURED_SKILLS } from '@/services/skills'
+import { fullName } from '@/services/person'
+import { openRecipients } from '@/services/share-text'
+import { countOf } from '@/services/text'
+import { drawnSections } from '@/services/version-draft'
+import type { EditorSection, VersionDraft } from '@/services/version-draft'
 import { useSessionStore } from '@/stores/session'
+
+// Loaded apart: its text editor is of no use to those who only read the version.
+const VersionPanel = defineAsyncComponent(() => import('@/components/VersionPanel.vue'))
 
 const props = defineProps<{ id: string }>()
 const router = useRouter()
 const session = useSessionStore()
-const canEdit = computed(() => session.can('writeVersions'))
+const toast = useToast()
 const { status, pending, attempt } = useActionStatus()
 
 const version = ref<CvVersion | null>(null)
-// Kept apart from the version: only its reading says it, the responses of the writes replace it without.
-const consultantInactive = ref(false)
+const shares = ref<Share[]>([])
+const { draft, dirty, canUndo, canRedo, reset, edit, undo, redo, markSaved } =
+  useDraftHistory<VersionDraft>()
+const preview = useDraftPreview(() => props.id, draft)
+const gaps = useVersionGaps(() => props.id, draft)
+
+const canEdit = computed(() => session.can('writeVersions'))
+const consultantInactive = computed(() => version.value?.consultant_active === false)
 /** Whether the version takes changes from this user: they write versions and its consultant is still active. */
 const canWrite = computed(() => canEdit.value && !consultantInactive.value)
-const preview = ref<string | null>(null)
-const shares = ref<Share[]>([])
-const issued = ref<IssuedLink[]>([])
-const diff = ref<DiffSection[]>([])
-// Whether the differences with the master CV are drawn in the editor.
-const diffShown = ref(false)
-const resyncAsked = ref(false)
-const resyncTexts = ref(false)
+const sent = computed(() => version.value?.status === 'sent')
+const archived = computed(() => version.value?.status === 'archived')
+/** Whether the content still changes: once the version is sent, the client keeps what was sent. */
+const editable = computed(() => canWrite.value && !sent.value && !archived.value)
+/** Whether changes would be lost. */
+const unsaved = computed(() => editable.value && dirty.value)
 
-const STATUSES = Object.keys(STATUS_LABELS) as VersionStatus[]
+const tab = ref<WorkspaceTab>('panel')
+const openSection = ref<EditorSection | null>('skills')
+const pages = ref<number | null>(null)
+const panel = ref<{ reveal: (section: EditorSection) => Promise<void> } | null>(null)
+const sheet = ref<InstanceType<typeof CvSheet> | null>(null)
 
-/** Whether `diff` holds the differences of the version as it is now. */
-let diffFresh = false
-
-/** Forgets the differences: the version changed, they are read again when next shown. */
-function invalidateDiff(): void {
-  diff.value = []
-  diffFresh = false
-}
-
-/** Reads the differences with the master CV, only when they are shown, out of date and the version is outdated. */
-async function loadDiff(): Promise<void> {
-  if (!diffShown.value || diffFresh || !version.value?.outdated) return
-  try {
-    diff.value = await getVersionDiff(props.id)
-    diffFresh = true
-  } catch {
-    // The notice already says the master CV changed; the detail is a help, so its failure leaves the page usable.
-  }
-}
-
-/** Shows or hides the differences, reading them the first time they are shown. */
-async function toggleDiff(): Promise<void> {
-  diffShown.value = !diffShown.value
-  await loadDiff()
-}
-
-/** Rewritten texts, which a report takes from the master CV only when asked to. */
-const TEXT_SECTIONS = ['jobTitle', 'summary', 'aiExpertise'] as const
-
-/** Sections whose differences are drawn beside the fields of the editor. */
-const INLINE_SECTIONS: ReadonlySet<DiffSectionId> = new Set([
-  ...TEXT_SECTIONS,
-  'experiences',
-  'skills',
-])
-
-/** Entries of each section of the differences, none while they are hidden. */
-const entriesBySection = computed(
-  () => new Map(diffShown.value ? diff.value.map((s) => [s.section, s.entries]) : []),
-)
-
-/** Entries of a section of the differences. */
-const entriesOf = (section: DiffSectionId): DiffEntry[] => entriesBySection.value.get(section) ?? []
-
-/** Matching key of an item of the version: case and surrounding spaces ignored. */
-const gapKey = (section: DiffSectionId, name: string): string =>
-  `${section}|${name.trim().toLowerCase()}`
-
-/** Gaps of the items the version holds (changed or dropped from the master CV), by section and name. */
-const gapsByName = computed(() => {
-  const gaps = new Map<string, DiffEntry>()
-  for (const [section, entries] of entriesBySection.value)
-    for (const entry of entries)
-      if (entry.kind !== 'added' && entry.name !== undefined)
-        gaps.set(gapKey(section, entry.name), entry)
-  return gaps
-})
-
-/** Value the master CV holds for a rewritten text, when it differs from the version's. */
-const masterText = (
-  section: DiffSectionId,
-): { before: string | null; after: string | null } | null =>
-  entriesOf(section)[0]?.changes?.[0] ?? null
-
-/** First rewritten text whose master value differs: the only one to carry the note about the texts option. */
-const firstTextGap = computed(() => TEXT_SECTIONS.find((section) => masterText(section)))
-
-/** Classes of the frame around a rewritten text the master CV changed. */
-const textFrame = (section: DiffSectionId): string[] =>
-  masterText(section) ? ['gap-box', 'gap-box--modified'] : []
-
-/** Entries the master CV has that the version lacks. */
-const added = (section: DiffSectionId): DiffEntry[] =>
-  entriesOf(section).filter((entry) => entry.kind === 'added')
-
-/** Gap of an item of the version, found by its name: dropped from the master CV, or changed there. */
-const gapOf = (section: DiffSectionId, name: string): DiffEntry | undefined =>
-  gapsByName.value.get(gapKey(section, name))
-
-/** Classes of the box that tints an item by how the master CV differs for it, none when it does not. */
-const gapClass = (entry: DiffEntry | undefined): string[] =>
-  entry ? ['gap-box', `gap-box--${entry.kind}`] : []
-
-/** Gap of a skill of the version, found by its name. */
-const skillGap = (skill: CvSkill): DiffEntry | undefined => gapOf('skills', skill.name)
-
-/** Gap of an experience of the version, named as the differences name it. */
-const experienceGap = (experience: CvExperience): DiffEntry | undefined =>
-  gapOf('experiences', `${experience.company} (${experience.start_date})`)
-
-/** Sections the editor does not show: their differences are listed apart. */
-const otherGaps = computed(() =>
-  diffShown.value ? diff.value.filter((s) => !INLINE_SECTIONS.has(s.section)) : [],
-)
-
-/** Loads the version, its preview and its shares, together. */
+/** Loads the version, its rendering, its shares and its differences with the master CV. */
 async function load(): Promise<void> {
-  await attempt(async () => {
-    const [loaded, html, list] = await Promise.all([
-      getVersion(props.id),
-      previewVersion(props.id),
-      listShares(props.id),
-    ])
+  const loading = attempt(async () => {
+    const [loaded, list] = await Promise.all([getVersion(props.id), listShares(props.id)])
     version.value = loaded
-    invalidateDiff()
-    await loadDiff()
-    consultantInactive.value = loaded.consultant_active === false
-    savedStatus.value = loaded.status
-    preview.value = html
     shares.value = list
+    reset({ content: loaded.content, layout: loaded.layout, settled: [] })
+    await gaps.load(loaded.outdated)
   })
+  await Promise.all([preview.load(), loading])
+}
+onMounted(load)
+
+// Changes of the draft.
+
+/** Takes a change of the draft, with a message that undoes it when there is one. */
+function change(next: VersionDraft, message?: string, field?: string): void {
+  // The message on screen would undo this change instead of its own.
+  toast.dismiss()
+  edit(next, field)
+  if (message) toast.show(message, undo)
 }
 
-/** Whether the limit of skills put forward is reached. */
-const featuredFull = computed(
-  () =>
-    (version.value?.content.skills.filter((skill) => skill.featured).length ?? 0) >=
-    MAX_FEATURED_SKILLS,
-)
+/** Opens a section picked on the CV and brings the panel to it. */
+async function pick(section: EditorSection): Promise<void> {
+  openSection.value = section
+  tab.value = 'panel'
+  await panel.value?.reveal(section)
+}
 
-/** Shows or hides a skill; a hidden skill is no longer put forward, nor its category once it has no skill shown. */
-function toggleSkill(skill: CvSkill): void {
-  skill.hidden = !skill.hidden
-  if (!skill.hidden || !version.value) return
-  skill.featured = false
-  const { layout } = version.value
-  layout.featured_categories = layout.featured_categories.filter((category) =>
-    categories.value.includes(category),
+/** Brings the CV to the section opened in the panel. */
+function follow(section: EditorSection | null): void {
+  openSection.value = section
+  if (section) sheet.value?.scrollTo(section)
+}
+watch(tab, async (shown) => {
+  if (shown !== 'sheet' || !openSection.value || !editable.value) return
+  await nextTick()
+  sheet.value?.scrollTo(openSection.value)
+})
+
+/** Sends changes of the version, those of the draft included when asked. */
+async function send(values: VersionChanges, withDraft: boolean): Promise<void> {
+  const current = withDraft ? draft.value : null
+  const saved = await updateVersion(props.id, {
+    ...(current && {
+      content: current.content,
+      layout: current.layout,
+      settled_gaps: current.settled,
+    }),
+    ...values,
+  })
+  // What is typed stays as typed: the fields would lose their cursor to the same text, tidied by the server.
+  if (current) {
+    markSaved(current, { ...current, settled: [] })
+    gaps.forget(current.settled)
+  }
+  version.value = saved
+}
+
+/** Saves the draft; returns whether it was. */
+const save = (): Promise<boolean> => attempt(() => send({}, true))
+
+/** Saves the draft ahead of an action on the stored version; returns whether the action can go on. */
+const saveFirst = async (): Promise<boolean> => !unsaved.value || (await save())
+
+/** Saves the draft and says so. */
+async function saveNow(): Promise<void> {
+  if (!unsaved.value || pending.value || !(await save())) return
+  toast.show('Version enregistrée')
+  // The master CV may have changed while the version was edited; what is shown stays if this fails.
+  await gaps.load(version.value?.outdated).catch(() => undefined)
+}
+
+/** Goes back one change; the message on screen, which offers to undo that same change, goes with it. */
+function goBack(): void {
+  toast.dismiss()
+  undo()
+}
+
+/** Puts back the last change undone. */
+function goForth(): void {
+  toast.dismiss()
+  redo()
+}
+
+/** Shortcuts of the page: save anywhere, undo and redo outside the fields, which undo their own typing. */
+function onKeydown(event: KeyboardEvent): void {
+  if (!(event.ctrlKey || event.metaKey) || event.altKey || !editable.value) return
+  // Behind an open window, the page changes no more.
+  if (dialog.value || asking.value) return
+  const key = event.key.toLowerCase()
+  if (key === 's') {
+    event.preventDefault()
+    void saveNow()
+    return
+  }
+  const back = key === 'z' && !event.shiftKey
+  const forth = key === 'y' || (key === 'z' && event.shiftKey)
+  const target = event.target as HTMLElement
+  const typing = target.matches('input:not([type=checkbox]), textarea') || target.isContentEditable
+  if (typing || !(back || forth)) return
+  event.preventDefault()
+  if (back) goBack()
+  else goForth()
+}
+onMounted(() => document.addEventListener('keydown', onKeydown))
+onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
+
+const { asking, stay, leave, saveAndLeave } = useUnsavedChanges(() => unsaved.value)
+
+// Windows, one at a time.
+
+/** Window over the page; the ones that cut an access say whose. */
+type Dialog =
+  | {
+      name:
+        'gaps' | 'client-view' | 'share' | 'links' | 'duplicate' | 'rename' | 'archive' | 'delete'
+    }
+  | { name: 'revoke-recipient'; recipient: ShareRecipient }
+  | { name: 'revoke-share'; share: Share }
+const dialog = ref<Dialog | null>(null)
+/** Whether a window is the one open. */
+const isOpen = (name: Dialog['name']): boolean => dialog.value?.name === name
+
+/** Opens a window, without the message of what was done before. */
+function show(next: Dialog): void {
+  status.value = null
+  dialog.value = next
+}
+
+/** Closes the window. */
+function close(): void {
+  dialog.value = null
+  status.value = null
+}
+
+/** Error of the action asked in the window open, `null` when there is none. */
+const dialogError = computed(() => (status.value?.kind === 'error' ? status.value.text : null))
+
+const clients = ref<{ id: string; name: string }[]>([])
+/** Opens the window that names the version, its clients loaded. */
+async function showNaming(name: 'duplicate' | 'rename'): Promise<void> {
+  const loaded = await attempt(async () => {
+    clients.value = await listAllClients()
+  })
+  if (loaded) show({ name })
+}
+
+/** Decides a difference in the draft; the window closes with the last one. */
+function decide(next: VersionDraft, done: string): void {
+  change(next)
+  if (gaps.count.value > 0) {
+    status.value = { kind: 'success', text: done }
+    return
+  }
+  close()
+  toast.show('Cette version est à jour', undo)
+}
+
+/** Takes differences from the master CV into the draft. */
+async function takeGaps(ids: string[]): Promise<void> {
+  const current = draft.value
+  if (!current) return
+  const taken = await attempt(async () => {
+    const { draft: next, lost } = await gaps.take(current, ids)
+    const tiles = lost.length ? `, ${lost.join(', ')} hors du haut du CV` : ''
+    decide(next, `${ids.length > 1 ? 'Écarts repris' : 'Écart repris'}${tiles}`)
+  })
+  // The master CV may have changed since: what is shown is read again, the message staying.
+  if (!taken) await gaps.load(true).catch(() => undefined)
+}
+
+/** Keeps the side of the version of a difference. */
+function keepGap(id: string): void {
+  if (draft.value) decide(gaps.keep(draft.value, id), 'Votre version est gardée')
+}
+
+/** Marks the version as ready to be shared, or as a draft again. */
+async function mark(next: 'draft' | 'ready'): Promise<void> {
+  const previous = next === 'ready' ? 'draft' : 'ready'
+  if (!(await attempt(() => send({ status: next }, false)))) return
+  toast.show(next === 'ready' ? 'Version prête à partager' : 'Version repassée en brouillon', () =>
+    attempt(() => send({ status: previous }, false)),
   )
 }
 
-/** Categories of the skills shown, in the order of the CV: the tiles the commercial may choose from. */
-const categories = computed(() => [
-  ...new Set(
-    (version.value?.content.skills ?? [])
-      .filter((skill) => !skill.hidden && skill.category)
-      .map((skill) => skill.category as string),
-  ),
-])
-
-/** Puts a skill category forward as a tile, or takes it back. */
-function toggleCategory(category: string): void {
-  if (!version.value) return
-  const { layout } = version.value
-  layout.featured_categories = toggleItem(layout.featured_categories, category)
-}
-
-/** Whether the limit of categories put forward is reached; a category no longer shown does not count. */
-const categoriesFull = computed(
-  () =>
-    (version.value?.layout.featured_categories.filter((category) =>
-      categories.value.includes(category),
-    ).length ?? 0) >= MAX_FEATURED_CATEGORIES,
-)
-
-/** Moves an experience up (-1) or down (+1) in the version. */
-function moveExperience(index: number, delta: number): void {
-  if (!version.value) return
-  const { content } = version.value
-  content.experiences = moveItem(content.experiences, index, delta)
-}
-
-/** Whether the preview beside the editor shows changes not saved yet. */
-const previewIsDraft = ref(false)
-
-/** Rendering of the version with the changes being typed, or of the saved one when it takes none; `null` on failure. */
-async function draftPreview(): Promise<string | null> {
-  if (!version.value) return null
-  if (!canWrite.value || locked.value) return preview.value
-  const { content, layout } = version.value
-  let html: string | null = null
-  await attempt(async () => {
-    html = await previewVersionDraft(props.id, { content, layout })
-  })
-  return html
-}
-
-/** Refreshes the preview beside the editor with the changes being typed. */
-async function refreshPreview(): Promise<void> {
-  const html = await draftPreview()
-  if (html === null) return
-  preview.value = html
-  previewIsDraft.value = canWrite.value && !locked.value
-}
-
-/** Status as saved, not as being edited: a sent or archived version keeps what the client received. */
-const savedStatus = ref<VersionStatus | null>(null)
-/** Whether the version was sent or archived: a duplicate takes the changes instead. */
-const locked = computed(() => savedStatus.value === 'sent' || savedStatus.value === 'archived')
-/** Whether the version was archived: its links are cut and it is no longer shared. */
-const archived = computed(() => savedStatus.value === 'archived')
-/** Statuses the select offers: a sent version only goes on to archived, an archived one stays so. */
-const statusOptions = computed<VersionStatus[]>(() => {
-  if (savedStatus.value === 'archived') return ['archived']
-  return savedStatus.value === 'sent' ? ['sent', 'archived'] : STATUSES
-})
-
-const archiveAsked = ref(false)
-/** Whether saving now moves the version to archived, which asks for a confirmation first. */
-const archiving = computed(
-  () => version.value?.status === 'archived' && savedStatus.value !== 'archived',
-)
-/** Personal links still usable, the ones archiving cuts. */
-const activeLinks = computed(() => {
-  const now = new Date()
-  return shares.value
-    .filter((share) => shareState(share, now) === 'active')
-    .flatMap((share) => share.recipients)
-    .filter((recipient) => !recipient.revoked_at).length
-})
-
-/** Saves the version, then refreshes the preview; a locked version only sends its name and status. */
-async function save(): Promise<void> {
-  if (!version.value) return
-  const { name, status: versionStatus, content, layout } = version.value
-  const values = locked.value
-    ? { name, status: versionStatus }
-    : { name, status: versionStatus, content, layout }
-  const archiveNow = archiving.value
-  await attempt(
-    async () => {
-      const { outdated } = version.value ?? {}
-      version.value = { ...(await updateVersion(props.id, values)), outdated }
-      savedStatus.value = version.value.status
-      invalidateDiff()
-      const [, html] = await Promise.all([loadDiff(), previewVersion(props.id)])
-      preview.value = html
-      previewIsDraft.value = false
-      // Archiving revoked the links in the same operation.
-      if (archiveNow) shares.value = await listShares(props.id)
-    },
-    archiveNow ? 'Version archivée : ses liens sont coupés.' : 'Version enregistrée.',
-  )
-}
-
-/** Saves the version, after a confirmation when it is being archived. */
-async function submit(): Promise<void> {
-  if (archiving.value) archiveAsked.value = true
-  else await save()
-}
-
-/** Closes the archiving confirmation, the focus back on the save button. */
-async function closeArchive(): Promise<void> {
-  archiveAsked.value = false
-  await nextTick()
-  document.getElementById('version-save')?.focus()
-}
-
-/** Gives up archiving: the status goes back to the saved one. */
-async function cancelArchive(): Promise<void> {
-  if (version.value && savedStatus.value) version.value.status = savedStatus.value
-  await closeArchive()
-}
-
-/** Archives the version once confirmed. */
-async function confirmArchive(): Promise<void> {
-  await closeArchive()
-  await save()
-}
-
-/** Closes the confirmation, the focus back on the button that opened it. */
-async function closeResync(): Promise<void> {
-  resyncAsked.value = false
-  // Once closed: closing gives the focus back to what had it before, the page itself in WebKit, which does
-  // not focus a clicked button.
-  await nextTick()
-  document.getElementById('resync-open')?.focus()
-}
-
-/** Asks to confirm a resynchronization, its texts option unchecked. */
-function askResync(): void {
-  resyncTexts.value = false
-  resyncAsked.value = true
-}
-
-/** Brings the version up to date with the master CV, then names the tiles it lost. */
-async function resync(): Promise<void> {
-  await closeResync()
-  let removed: string[] = []
-  const done = await attempt(async () => {
-    const { removed_featured_categories: lost, ...resynced } = await resyncVersion(props.id, {
-      include_texts: resyncTexts.value,
-    })
-    removed = lost
-    version.value = resynced
-    savedStatus.value = resynced.status
-    invalidateDiff()
-    const [, html] = await Promise.all([loadDiff(), previewVersion(props.id)])
-    preview.value = html
-    previewIsDraft.value = false
-  })
-  if (!done) return
-  const label = removed.length > 1 ? 'Catégories retirées' : 'Catégorie retirée'
-  const tiles = removed.length ? ` ${label} des tuiles : ${removed.join(', ')}.` : ''
-  status.value = { kind: 'success', text: `Version resynchronisée avec le CV maître.${tiles}` }
-}
-
-/** Downloads the PDF of the version. */
+/** Downloads the PDF of the version, its changes saved first. */
 async function downloadPdf(): Promise<void> {
-  await attempt(async () => {
+  const saves = unsaved.value
+  if (!(await saveFirst())) return
+  const done = await attempt(async () => {
     const url = URL.createObjectURL(await versionPdf(props.id))
     const link = document.createElement('a')
     link.href = url
@@ -374,539 +305,438 @@ async function downloadPdf(): Promise<void> {
     link.click()
     URL.revokeObjectURL(url)
   })
+  if (done) toast.show(saves ? 'Version enregistrée, puis PDF préparé' : 'PDF préparé')
 }
 
-/** Duplicates the version and opens the copy. */
-async function duplicate(): Promise<void> {
+/** Changes the name of the version, and its client. */
+async function rename(values: VersionChanges): Promise<void> {
+  if (!(await attempt(() => send(values, false)))) return
+  close()
+  toast.show('Version renommée')
+}
+
+/** Duplicates the version, its changes saved first, and opens the copy. */
+async function duplicate(values: { name?: string; client_id?: string | null }): Promise<void> {
+  if (!(await saveFirst())) return
+  let copy = null as CvVersion | null
   await attempt(async () => {
-    const copy = await duplicateVersion(props.id)
-    await router.push({ name: RouteName.Version, params: { id: copy.id } })
-    await load()
+    copy = await duplicateVersion(props.id, values)
   })
+  if (!copy) return
+  close()
+  await router.push({ name: RouteName.Version, params: { id: copy.id } })
+  toast.show('Copie créée')
 }
 
-/** Creates the personal links of the recipients. */
+const issued = ref<IssuedLink[]>([])
+/** Creates the links of the recipients, the changes saved first. */
 async function share(values: NewShare): Promise<void> {
+  if (!(await saveFirst())) return
+  const done = await attempt(async () => {
+    const { recipients } = await createShare(props.id, values)
+    // Those of a former share stay until they are passed on: their passwords are shown nowhere else.
+    issued.value = [...issued.value, ...recipients]
+  })
+  if (!done) return
+  show({ name: 'links' })
+  if (version.value) version.value = { ...version.value, status: 'sent' }
   await attempt(async () => {
-    issued.value = (await createShare(props.id, values)).recipients
     shares.value = await listShares(props.id)
-    if (version.value) version.value.status = 'sent'
-    savedStatus.value = 'sent'
   })
 }
 
-/** Revokes a recipient or a whole share, then refreshes the list. */
-async function revoke(kind: 'recipient' | 'share', id: string): Promise<void> {
-  await attempt(async () => {
-    await (kind === 'recipient' ? revokeRecipient(id) : revokeShare(id))
-    shares.value = await listShares(props.id)
-  }, 'Accès révoqué.')
+/** Forgets the links once they were passed on. */
+function forgetLinks(): void {
+  issued.value = []
+  close()
 }
 
-onMounted(load)
+/** Cuts an access, then reads the shares again. */
+async function revoke(call: () => Promise<void>, done: string): Promise<void> {
+  const ok = await attempt(async () => {
+    await call()
+    shares.value = await listShares(props.id)
+  })
+  if (!ok) return
+  close()
+  toast.show(done)
+}
+
+/** Cuts the access of the recipient named in the window. */
+async function cutRecipient(): Promise<void> {
+  if (dialog.value?.name !== 'revoke-recipient') return
+  const { id } = dialog.value.recipient
+  await revoke(() => revokeRecipient(id), 'Accès retiré')
+}
+
+/** Cuts every access of the share of the window. */
+async function cutShare(): Promise<void> {
+  if (dialog.value?.name !== 'revoke-share') return
+  const { id } = dialog.value.share
+  await revoke(() => revokeShare(id), 'Tous les accès sont retirés')
+}
+
+/** Number of links the window is about to cut. */
+const cutLinks = computed(() =>
+  dialog.value?.name === 'revoke-share'
+    ? openRecipients([dialog.value.share], new Date()).length
+    : 0,
+)
+
+/** Goes to the versions of the consultant. */
+const backToConsultant = () =>
+  router.push({
+    name: RouteName.ConsultantVersions,
+    params: { id: version.value?.consultant_id ?? '' },
+  })
+
+/** Archives the version, its changes saved with it, and goes back to the consultant. */
+async function archive(): Promise<void> {
+  if (!(await attempt(() => send({ status: 'archived' }, unsaved.value)))) return
+  close()
+  await backToConsultant()
+  toast.show('Version archivée')
+}
+
+/** Deletes the version for good and goes back to the consultant. */
+async function remove(): Promise<void> {
+  if (!(await attempt(() => deleteVersion(props.id)))) return
+  close()
+  await backToConsultant()
+  toast.show('Version supprimée')
+}
+
+/** Recipients whose access the archiving cuts. */
+const cutNames = computed(() => {
+  const names = openRecipients(shares.value, new Date()).map(({ name }) => name)
+  return new Intl.ListFormat('fr').format(names)
+})
+
+const person = computed(() => (version.value ? fullName(version.value.content) : ''))
+const readSections = computed(() => (draft.value ? drawnSections(draft.value) : []))
+
+/** Actions of the menu while the version is edited. */
+const editActions = computed<MenuAction[]>(() => [
+  version.value?.status === 'ready'
+    ? { label: 'Repasser en brouillon', icon: Undo2, run: () => mark('draft') }
+    : { label: 'Marquer comme prête', icon: CircleCheckBig, run: () => mark('ready') },
+  { label: 'Voir comme le client', icon: Eye, run: () => show({ name: 'client-view' }) },
+  { label: 'Télécharger le PDF', icon: Download, run: downloadPdf },
+  { label: 'Dupliquer', icon: CopyPlus, run: () => showNaming('duplicate') },
+  { label: 'Renommer ou changer de client', icon: PenLine, run: () => showNaming('rename') },
+  { label: 'Archiver', icon: Archive, danger: true, run: () => show({ name: 'archive' }) },
+])
+/** Actions of the menu once the version is sent or archived. */
+const frozenActions = computed<MenuAction[]>(() => [
+  ...(sent.value
+    ? [
+        {
+          label: 'Partager à d’autres destinataires',
+          icon: Send,
+          run: () => show({ name: 'share' }),
+        },
+      ]
+    : []),
+  { label: 'Télécharger le PDF', icon: Download, run: downloadPdf },
+  { label: 'Renommer', icon: PenLine, run: () => show({ name: 'rename' }) },
+  ...(archived.value
+    ? [
+        {
+          label: 'Supprimer définitivement',
+          icon: Trash2,
+          danger: true,
+          run: () => show({ name: 'delete' }),
+        },
+      ]
+    : []),
+])
 </script>
 
 <template>
-  <section v-if="version" class="page version">
-    <header class="page-header">
-      <div>
-        <p class="page-header__eyebrow">
-          <RouterLink :to="{ name: RouteName.Consultants }">Consultants</RouterLink>
-          /
-          <RouterLink
-            :to="{ name: RouteName.ConsultantVersions, params: { id: version.consultant_id } }"
-          >
-            {{ version.content.first_name }} {{ version.content.last_name }}
-          </RouterLink>
-        </p>
-        <h1>Versions de CV</h1>
-        <p class="page-header__subtitle">{{ version.name }}</p>
-      </div>
-      <div class="actions">
-        <button v-if="canWrite" class="btn" type="button" @click="duplicate">Dupliquer</button>
-        <CvPreviewButton
-          label="Prévisualiser en HTML"
-          title="Aperçu de la version en grand"
-          :load="draftPreview"
-        />
-        <button class="btn" type="button" @click="downloadPdf">Exporter en PDF</button>
-        <button
-          v-if="canWrite"
-          id="version-save"
-          class="btn btn--primary"
-          type="submit"
-          form="version-form"
-          :disabled="pending"
-        >
-          Enregistrer
-        </button>
-      </div>
-    </header>
-    <output v-if="status" :class="`message message--${status.kind}`">{{ status.text }}</output>
-    <p v-if="consultantInactive" class="alert">
-      <strong>Consultant désactivé</strong> : cette version reste lisible, mais elle ne se modifie,
-      ne se duplique ni ne se partage plus, et ses liens sont coupés.
-      <template v-if="canEdit"
-        >Les RH ou un administrateur peuvent rouvrir ces actions par la réactivation de son compte ;
-        les liens coupés le restent.</template
-      >
-    </p>
-    <div v-if="version.outdated && !consultantInactive" class="alert alert--actions">
-      <p class="alert__text">
-        <strong>Le CV maître a changé</strong> depuis cette version (elle reste figée).
-        <template v-if="canEdit && locked"
-          >Elle est figée : dupliquez-la pour envoyer une version à jour, le client garde celle
-          qu’il a reçue.</template
-        >
-        <template v-else-if="canEdit"
-          >« Reporter dans cette version » reprend ses changements en gardant vos choix.</template
-        >
-      </p>
-      <div class="alert__actions">
-        <button id="diff-toggle" class="btn" type="button" @click="toggleDiff">
-          {{ diffShown ? 'Masquer les écarts' : 'Afficher les écarts' }}
-        </button>
-        <button
-          v-if="canWrite && !locked"
-          id="resync-open"
-          class="btn btn--warning"
-          type="button"
-          :disabled="pending"
-          @click="askResync"
-        >
-          Reporter dans cette version
-        </button>
-      </div>
-    </div>
-    <p v-if="locked && !consultantInactive" class="alert locked-notice">
-      <template v-if="archived">
-        <strong>Version archivée</strong> : ses liens sont coupés et elle ne se partage plus. Seul
-        son nom se modifie.
-        <template v-if="canEdit"
-          >Pour l’envoyer de nouveau avec des corrections, dupliquez-la.</template
-        >
-      </template>
-      <template v-else>
-        <strong>Version envoyée</strong> : le client garde ce qu’il a reçu, son contenu, sa mise en
-        page et son anonymisation ne se modifient plus.
-        <template v-if="canEdit"
-          >Vous pouvez la renommer, l’archiver ou la partager à d’autres destinataires ; pour la
-          corriger, dupliquez-la.</template
-        >
-      </template>
-    </p>
-    <ConfirmDialog
-      :open="resyncAsked"
-      title="Reporter les écarts dans cette version ?"
-      confirm-label="Reporter dans cette version"
-      cancel-label="Annuler"
-      @confirm="resync"
-      @cancel="closeResync"
+  <template v-if="version && draft">
+    <VersionWorkspace
+      v-model:tab="tab"
+      :version="version"
+      :pages="pages"
+      :panel-label="editable ? 'Modifier' : 'Partages'"
     >
-      <p class="resync-text">
-        La version reprend le CV maître actuel : identité, compétences et leurs catégories,
-        expériences, formations, certifications, langues, secteurs et centres d’intérêt.
-      </p>
-      <p class="resync-text">
-        Elle garde vos choix : titre, synthèse et expertise IA réécrits, rubriques, expériences
-        masquées et leur ordre, compétences mises en avant, catégories encore portées par une
-        compétence affichée, anonymisation.
-      </p>
-      <p class="check resync-option resync-text">
-        <input id="resync-texts" v-model="resyncTexts" type="checkbox" />
-        <label for="resync-texts"
-          >Reprendre aussi le titre, la synthèse et l’expertise IA du CV maître</label
+      <template v-if="editable" #state>
+        <span :class="['state', { 'state--dirty': dirty }]">{{
+          dirty ? 'Modifications non enregistrées' : 'Enregistré'
+        }}</span>
+      </template>
+      <template #actions>
+        <template v-if="editable">
+          <button
+            type="button"
+            class="btn btn--icon"
+            aria-label="Annuler la dernière action"
+            title="Annuler la dernière action (Ctrl+Z)"
+            :disabled="!canUndo"
+            @click="goBack"
+          >
+            <Undo2 aria-hidden="true" :size="18" />
+          </button>
+          <button
+            type="button"
+            class="btn btn--icon"
+            aria-label="Rétablir"
+            title="Rétablir (Ctrl+Y)"
+            :disabled="!canRedo"
+            @click="goForth"
+          >
+            <Redo2 aria-hidden="true" :size="18" />
+          </button>
+          <button type="button" class="btn" :disabled="!dirty || pending" @click="saveNow">
+            <Save aria-hidden="true" :size="16" />Enregistrer
+          </button>
+          <button type="button" class="btn btn--primary" @click="show({ name: 'share' })">
+            <Send aria-hidden="true" :size="16" />Partager
+          </button>
+          <ActionMenu label="Autres actions" :actions="editActions" />
+        </template>
+        <template v-else-if="canWrite">
+          <button type="button" class="btn btn--primary" @click="showNaming('duplicate')">
+            <CopyPlus aria-hidden="true" :size="16" />Dupliquer pour modifier
+          </button>
+          <button v-if="!archived" type="button" class="btn" @click="show({ name: 'archive' })">
+            <Archive aria-hidden="true" :size="16" />Archiver
+          </button>
+          <ActionMenu label="Autres actions" :actions="frozenActions" />
+        </template>
+        <button v-else type="button" class="btn" @click="downloadPdf">
+          <Download aria-hidden="true" :size="16" />Télécharger le PDF
+        </button>
+      </template>
+
+      <template v-if="(status && !dialog) || preview.failed.value" #notices>
+        <output v-if="status && !dialog" :class="`message message--${status.kind}`">{{
+          status.text
+        }}</output>
+        <output v-if="preview.failed.value" class="alert">
+          Le CV affiché n’est pas à jour : son aperçu n’a pas pu être préparé.
+        </output>
+      </template>
+
+      <template #panel>
+        <ActionNotice
+          v-if="gaps.count.value"
+          action-label="Voir les écarts"
+          :icon="Eye"
+          @act="show({ name: 'gaps' })"
         >
-      </p>
-      <p class="resync-text">Les modifications non enregistrées de cette page seront perdues.</p>
-    </ConfirmDialog>
+          <strong>Le CV maître a changé.</strong>
+          {{ countOf(gaps.count.value, 'écart', 'écarts') }} avec cette version.
+          <template v-if="canWrite && !editable">Une copie pourra les reprendre.</template>
+        </ActionNotice>
+        <VersionPanel
+          v-if="editable"
+          ref="panel"
+          :open="openSection"
+          :draft="draft"
+          @update:open="follow"
+          @change="change"
+        />
+        <template v-else>
+          <VersionReadingNotice
+            :status="version.status"
+            :consultant-inactive="consultantInactive"
+            :can-edit="canEdit"
+          />
+          <ActionNotice
+            v-if="issued.length"
+            action-label="Revoir les liens"
+            :icon="Eye"
+            @act="show({ name: 'links' })"
+          >
+            <strong>Liens à transmettre.</strong> Leurs mots de passe seront oubliés.
+          </ActionNotice>
+          <VersionShares
+            :shares="shares"
+            :title="`${person}, ${version.name}`"
+            :client="version.client?.name ?? null"
+            :can-revoke="canWrite"
+            @revoke-recipient="show({ name: 'revoke-recipient', recipient: $event })"
+            @revoke-share="show({ name: 'revoke-share', share: $event })"
+          />
+        </template>
+      </template>
+
+      <template #sheet>
+        <CvSheet
+          ref="sheet"
+          :html="preview.html.value"
+          title="Aperçu de la version"
+          :clickable="editable"
+          :selected="editable ? openSection : null"
+          @pick="pick"
+          @pages="pages = $event"
+        />
+      </template>
+    </VersionWorkspace>
+
+    <VersionGapsDialog
+      :open="isOpen('gaps')"
+      :sections="gaps.sections.value"
+      :readonly="!editable"
+      :pending="pending"
+      :message="isOpen('gaps') ? status : null"
+      @take="takeGaps"
+      @keep="keepGap"
+      @close="close"
+    />
+    <ModalDialog
+      :open="isOpen('client-view')"
+      title="Voir comme le client"
+      layout="wide"
+      @close="close"
+    >
+      <CvSheet
+        v-if="isOpen('client-view')"
+        :html="preview.html.value"
+        title="CV vu par le client"
+      />
+      <template #actions>
+        <button type="button" class="btn" data-autofocus @click="close">Fermer</button>
+      </template>
+    </ModalDialog>
+    <ShareDialog
+      :open="isOpen('share')"
+      :client="version.client?.name ?? null"
+      :person="draft.layout.anonymized ? null : person"
+      :sections="readSections"
+      :dirty="unsaved"
+      :freezes="editable"
+      :pending="pending"
+      :error="dialogError"
+      @submit="share"
+      @close="close"
+    />
+    <IssuedLinksDialog :open="isOpen('links')" :links="issued" @done="forgetLinks" @close="close" />
+    <VersionNameDialog
+      :open="isOpen('duplicate')"
+      title="Dupliquer la version"
+      :confirm-label="unsaved ? 'Enregistrer et dupliquer' : 'Dupliquer et modifier'"
+      :confirm-icon="CopyPlus"
+      hint="La version d’origine et ses accès ne changent pas."
+      :name="`${version.name}, copie`"
+      :client="version.client"
+      :clients="clients"
+      :pending="pending"
+      :error="dialogError"
+      @submit="duplicate"
+      @close="close"
+    />
+    <VersionNameDialog
+      :open="isOpen('rename')"
+      title="Renommer la version"
+      confirm-label="Renommer"
+      :confirm-icon="PenLine"
+      :name="version.name"
+      :client="version.client"
+      :clients="editable ? clients : undefined"
+      :pending="pending"
+      :error="dialogError"
+      @submit="rename"
+      @close="close"
+    />
     <ConfirmDialog
-      id="archive-dialog"
-      :open="archiveAsked"
+      :open="isOpen('archive')"
       title="Archiver cette version ?"
       confirm-label="Archiver"
-      cancel-label="Annuler"
-      @confirm="confirmArchive"
-      @cancel="cancelArchive"
+      :confirm-icon="Archive"
+      cancel-label="Ne pas archiver"
+      :pending="pending"
+      :error="dialogError"
+      @confirm="archive"
+      @cancel="close"
     >
-      <p class="resync-text">
-        Une version archivée ne se modifie plus, sauf son nom, et ne se partage plus. Pour la
-        corriger, il faudra la dupliquer.
+      <p>
+        « {{ version.name }} »
+        <template v-if="cutNames"
+          >est encore ouverte à <strong>{{ cutNames }}</strong>. Ces accès seront coupés.</template
+        >
+        <template v-else>n’est ouverte à personne en ce moment.</template>
       </p>
-      <p v-if="activeLinks" class="resync-text">
-        <strong>
-          {{
-            activeLinks === 1
-              ? '1 lien actif sera coupé'
-              : `${activeLinks} liens actifs seront coupés`
-          }}
-        </strong>
-        : leurs destinataires verront « Ce CV n’est plus disponible ».
-      </p>
-      <p v-else class="resync-text">Aucun lien actif à couper.</p>
+      <p>Vous pourrez toujours la relire et la dupliquer.</p>
     </ConfirmDialog>
-
-    <form id="version-form" class="editor" @submit.prevent="submit">
-      <fieldset class="card" :disabled="!canWrite">
-        <legend>Version</legend>
-        <div class="field">
-          <label for="name">Nom de la version</label>
-          <input id="name" v-model="version.name" type="text" required />
-        </div>
-        <div class="field">
-          <label for="status">Statut</label>
-          <select
-            id="status"
-            v-model="version.status"
-            :disabled="archived"
-            aria-describedby="status-hint"
-          >
-            <option v-for="s in statusOptions" :key="s" :value="s">{{ STATUS_LABELS[s] }}</option>
-          </select>
-          <p v-if="!archived && !consultantInactive" id="status-hint" class="hint">
-            « Envoyée » et « Archivée » sont définitives : la version ne se modifie plus et ne
-            revient pas en brouillon ; pour la corriger, on la duplique. « Archivée » coupe aussi
-            ses liens.
-          </p>
-        </div>
-      </fieldset>
-
-      <fieldset class="card" :disabled="!canWrite || locked">
-        <legend>Contenu adapté</legend>
-        <div :class="textFrame('jobTitle')">
-          <div class="field">
-            <label for="job-title">Titre affiché</label>
-            <input id="job-title" v-model="version.content.job_title" type="text" />
-          </div>
-          <MasterTextGap
-            v-if="masterText('jobTitle')"
-            v-bind="masterText('jobTitle')!"
-            :note="firstTextGap === 'jobTitle'"
-          />
-        </div>
-        <div :class="textFrame('summary')">
-          <div class="field">
-            <label for="summary">Synthèse</label>
-            <textarea id="summary" v-model="version.content.summary" rows="6" />
-          </div>
-          <MasterTextGap
-            v-if="masterText('summary')"
-            v-bind="masterText('summary')!"
-            :note="firstTextGap === 'summary'"
-          />
-        </div>
-        <div :class="textFrame('aiExpertise')">
-          <div class="field">
-            <label for="ai-expertise">Expertise IA</label>
-            <textarea id="ai-expertise" v-model="version.content.ai_expertise" rows="4" />
-          </div>
-          <MasterTextGap
-            v-if="masterText('aiExpertise')"
-            v-bind="masterText('aiExpertise')!"
-            :note="firstTextGap === 'aiExpertise'"
-          />
-        </div>
-        <p class="group-label">Expériences affichées</p>
-        <div
-          v-for="(experience, i) in version.content.experiences"
-          :key="`e${i}`"
-          :class="['check check--boxed experience', gapClass(experienceGap(experience))]"
-        >
-          <input
-            :id="`exp-${i}`"
-            type="checkbox"
-            :checked="!experience.hidden"
-            @change="experience.hidden = !experience.hidden"
-          />
-          <label :for="`exp-${i}`"
-            >{{ experience.title }} — {{ experience.company }}
-            <span v-if="experience.kind === 'previous'" class="experience__kind"
-              >({{ EXPERIENCE_KIND_LABELS.previous }})</span
-            >
-          </label>
-          <span v-if="experience.hidden" class="badge">Masquée</span>
-          <button
-            type="button"
-            class="btn btn--small"
-            :aria-label="`Monter l’expérience ${experience.title || i + 1}`"
-            @click="moveExperience(i, -1)"
-          >
-            ↑
-          </button>
-          <button
-            type="button"
-            class="btn btn--small"
-            :aria-label="`Descendre l’expérience ${experience.title || i + 1}`"
-            @click="moveExperience(i, 1)"
-          >
-            ↓
-          </button>
-          <DiffGapLine v-if="experienceGap(experience)" :entry="experienceGap(experience)!" />
-        </div>
-        <ul class="ghosts">
-          <li v-for="entry in added('experiences')" :key="entry.name">
-            <VersionDiffEntry section="experiences" :entry="entry" />
-          </li>
-        </ul>
-        <p id="skills-label" class="group-label">Compétences affichées</p>
-        <p id="featured-hint" class="hint featured-hint">
-          Les compétences mises en avant ({{ MAX_FEATURED_SKILLS }} au plus) sont nommées sous le
-          titre du CV et passent en tête.
-        </p>
-        <ul class="skills" aria-labelledby="skills-label">
-          <li
-            v-for="(skill, i) in version.content.skills"
-            :key="`s${i}`"
-            :class="['skill', gapClass(skillGap(skill))]"
-          >
-            <input
-              :id="`skill-${i}`"
-              type="checkbox"
-              :checked="!skill.hidden"
-              @change="toggleSkill(skill)"
-            />
-            <label :for="`skill-${i}`" class="skill__name">{{ skill.name }}</label>
-            <input
-              :id="`skill-featured-${i}`"
-              type="checkbox"
-              :checked="skill.featured === true"
-              :disabled="skill.hidden || (featuredFull && !skill.featured)"
-              :aria-label="`Mettre en avant ${skill.name}`"
-              aria-describedby="featured-hint"
-              @change="skill.featured = !skill.featured"
-            />
-            <label :for="`skill-featured-${i}`" class="skill__featured">Mettre en avant</label>
-            <DiffGapLine v-if="skillGap(skill)" :entry="skillGap(skill)!" />
-          </li>
-          <li v-for="entry in added('skills')" :key="entry.name">
-            <VersionDiffEntry section="skills" :entry="entry" />
-          </li>
-        </ul>
-      </fieldset>
-
-      <fieldset class="card" :disabled="!canWrite || locked">
-        <legend>Présentation</legend>
-        <div class="check">
-          <input id="anonymized" v-model="version.layout.anonymized" type="checkbox" />
-          <label for="anonymized">Anonymiser (initiales, sans photo)</label>
-        </div>
-        <p id="categories-label" class="group-label">Catégories mises en avant</p>
-        <p v-if="categories.length" id="categories-hint" class="hint">
-          Choisissez les catégories de compétences ({{ MAX_FEATURED_CATEGORIES }} au plus) qui
-          répondent à l'appel d'offres : elles apparaissent en tuiles sous le profil, après
-          l'expérience globale.
-        </p>
-        <p v-else id="categories-empty" class="hint">
-          Aucune compétence affichée n'a de catégorie. Les catégories viennent du référentiel de
-          compétences, tenu par les RH ; elles sont copiées dans la version à sa création et à
-          chaque resynchronisation avec le CV maître.
-        </p>
-        <ul v-if="categories.length" class="categories" aria-labelledby="categories-label">
-          <li v-for="(category, i) in categories" :key="category" class="check">
-            <input
-              :id="`category-${i}`"
-              type="checkbox"
-              :checked="version.layout.featured_categories.includes(category)"
-              :disabled="categoriesFull && !version.layout.featured_categories.includes(category)"
-              aria-describedby="categories-hint"
-              @change="toggleCategory(category)"
-            />
-            <label :for="`category-${i}`">{{ category }}</label>
-          </li>
-        </ul>
-        <p class="group-label">Rubriques (ordre d'affichage)</p>
-        <SectionOrder
-          v-model:order="version.layout.order"
-          v-model:hidden="version.layout.hidden"
-          :gaps="otherGaps"
-        />
-      </fieldset>
-    </form>
-
-    <div class="preview">
-      <div class="preview__head">
-        <p class="preview__label">Aperçu</p>
-        <button
-          v-if="canWrite && !locked"
-          class="btn btn--small"
-          type="button"
-          :disabled="pending"
-          @click="refreshPreview"
-        >
-          Actualiser l’aperçu
-        </button>
-      </div>
-      <output v-if="previewIsDraft" class="preview__note">
-        Aperçu non enregistré : il montre vos modifications en cours, qui ne sont enregistrées
-        qu’après « Enregistrer ».
-      </output>
-      <CvPreview :html="preview" title="Aperçu de la version" />
-    </div>
-
-    <SharePanel
-      :shares="shares"
-      :issued="issued"
-      :can-edit="canEdit"
-      :archived="archived"
-      :consultant-inactive="consultantInactive"
-      @create="share"
-      @revoke-recipient="revoke('recipient', $event)"
-      @revoke-share="revoke('share', $event)"
+    <ConfirmDialog
+      :open="isOpen('delete')"
+      title="Supprimer définitivement ?"
+      confirm-label="Supprimer"
+      :confirm-icon="Trash2"
+      cancel-label="Garder la version"
+      :pending="pending"
+      :error="dialogError"
+      @confirm="remove"
+      @cancel="close"
+    >
+      <p>
+        « {{ version.name }} » et l’historique de ses consultations seront effacés.
+        <strong>Cette action ne s’annule pas.</strong>
+      </p>
+    </ConfirmDialog>
+    <ConfirmDialog
+      :open="isOpen('revoke-recipient')"
+      title="Retirer cet accès ?"
+      confirm-label="Retirer l’accès"
+      :confirm-icon="CircleMinus"
+      cancel-label="Garder l’accès"
+      :pending="pending"
+      :error="dialogError"
+      @confirm="cutRecipient"
+      @cancel="close"
+    >
+      <p v-if="dialog?.name === 'revoke-recipient'">
+        <strong>{{ dialog.recipient.name }}</strong> ne pourra plus ouvrir « {{ version.name }} ».
+        Les autres destinataires gardent leur accès.
+      </p>
+    </ConfirmDialog>
+    <ConfirmDialog
+      :open="isOpen('revoke-share')"
+      title="Retirer tous les accès ?"
+      confirm-label="Retirer tous les accès"
+      :confirm-icon="CircleMinus"
+      :pending="pending"
+      :error="dialogError"
+      @confirm="cutShare"
+      @cancel="close"
+    >
+      <p>
+        <strong>{{ cutLinks > 1 ? `Les ${cutLinks} liens` : 'Le lien' }}</strong> de «
+        {{ version.name }} »
+        <template v-if="version.client">pour {{ version.client.name }}</template>
+        {{ cutLinks > 1 ? 'cesseront' : 'cessera' }} de fonctionner. C’est définitif : il faudra
+        partager à nouveau.
+      </p>
+    </ConfirmDialog>
+    <UnsavedChangesDialog
+      :open="asking"
+      :pending="pending"
+      @stay="stay"
+      @leave="leave"
+      @save="saveAndLeave(save, null)"
     />
-  </section>
+  </template>
   <section v-else class="page">
     <output v-if="status" class="message message--error">{{ status.text }}</output>
   </section>
 </template>
 
 <style scoped lang="scss">
-// Editor on the left, preview on the right; header, notices and sharing take the full width.
-.version {
-  display: grid;
-  grid-template-columns: minmax(18rem, 32rem) minmax(0, 1fr);
-  gap: 0 1.5rem;
-  align-items: start;
-
-  > .page-header,
-  > .alert,
-  > .message,
-  > :last-child {
-    grid-column: 1 / -1;
-  }
-
-  @media (width <= 60rem) {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-// Notice and its buttons: the text first, the buttons beside it or under it on a narrow screen.
-.alert--actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem 1rem;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.alert__text {
-  flex: 1 1 20rem;
-  margin: 0;
-}
-
-.alert__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-}
-
-.editor {
-  grid-column: 1;
-  min-width: 0;
-}
-
-.preview {
-  grid-column: 2;
-  min-width: 0;
-
-  @media (width <= 60rem) {
-    grid-column: 1;
-  }
-
-  &__head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.75rem;
-    margin: 0 0 0.5rem;
-  }
-
-  &__note {
-    display: block;
-    margin: 0 0 0.5rem;
-    font-size: 0.875rem;
-  }
-
-  &__label {
-    margin: 0;
-    color: var(--color-muted);
-    font-size: 0.75rem;
+.state {
+  &--dirty {
+    color: var(--color-warning);
     font-weight: 700;
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
-  }
-}
-
-.categories {
-  margin: 0 0 1rem;
-  padding: 0;
-  list-style: none;
-}
-
-// Paragraphs of the confirmation: their spacing belongs here, the dialog only frames them.
-.resync-text {
-  margin: 0 0 0.75rem;
-}
-
-// A long option label stays beside its box instead of wrapping under it.
-.resync-option label {
-  flex: 1 1 0;
-  min-width: 0;
-}
-
-// Label stretched so the move buttons line up from one experience to the next.
-.experience label {
-  flex: 1;
-}
-
-.ghosts {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-// Item the master CV no longer has: struck through, and named so by its tag.
-.experience.gap-box--removed label,
-.skill.gap-box--removed .skill__name {
-  text-decoration: line-through;
-}
-
-// A skill keeps its separator as a dashed line when it is boxed.
-.skill.gap-box {
-  border-bottom: 1px dashed var(--gap-line);
-}
-
-.experience__kind {
-  color: var(--color-muted);
-  font-size: 0.875rem;
-}
-
-.featured-hint {
-  margin: -0.25rem 0 0.5rem;
-}
-
-// One row per skill: shown on the left, put forward on the right.
-.skills {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.skill {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.25rem 0.625rem;
-  min-height: 2.25rem;
-  border-bottom: 1px solid var(--color-border-soft);
-
-  &__name {
-    flex: 1 1 8rem;
-    font-weight: 600;
   }
 
-  &__featured {
-    color: var(--color-muted);
-    font-size: 0.875rem;
+  // No room for it on a phone, where « Enregistrer » is only active with something to save: still read aloud.
+  @media (width <= 40rem) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 }
 </style>

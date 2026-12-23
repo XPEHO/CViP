@@ -78,6 +78,7 @@ export function version(overrides: Record<string, unknown> = {}) {
   return {
     id: 'v1',
     consultant_id: 'c1',
+    client: null,
     name: 'AO fictif — Client exemple',
     status: 'sent',
     content: cvContent(),
@@ -160,5 +161,19 @@ export const SKILL_LEVELS = [
   active: true,
 }))
 
-/** Placeholder HTML returned by the previews of the rendered CV. */
-export const PREVIEW_HTML = '<html lang="fr"><body><h1>Aperçu fictif</h1></body></html>'
+/** Section of the placeholder CV, titled as the renderer titles its own. */
+const previewSection = (id: string, title: string): string =>
+  `<section class="cv-section" data-section="${id}" aria-labelledby="s-${id}"><h2 id="s-${id}">${title}</h2><p>Contenu fictif.</p></section>`
+
+/** Placeholder HTML returned by the previews of the rendered CV, with the blocks the editor of a version reads. */
+export const PREVIEW_HTML = `<html lang="fr"><head><title>CV fictif</title><style>
+body { margin: 0; font-family: sans-serif; }
+.cv-sheet { max-width: 794px; margin: 0 auto; padding: 60px; box-sizing: border-box; }
+.cv-section { min-height: 260px; }
+</style></head><body><main class="cv-sheet">
+<header class="cv-head" data-section="summary"><h1>Aperçu fictif</h1></header>
+${previewSection('skills', 'Compétences')}
+${previewSection('experience', 'Parcours professionnel')}
+${previewSection('education', 'Formations')}
+${previewSection('sectors', 'Secteurs')}
+</main></body></html>`

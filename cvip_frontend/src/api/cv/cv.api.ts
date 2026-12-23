@@ -19,19 +19,6 @@ export type CvSectionId =
   | 'sectors'
   | 'interests'
 
-/** Labels of the CV sections. */
-export const SECTION_LABELS: Record<CvSectionId, string> = {
-  summary: 'Profil',
-  experience: 'Expériences',
-  skills: 'Compétences',
-  aiExpertise: 'Expertise IA',
-  languages: 'Langues',
-  education: 'Formation',
-  certifications: 'Certifications',
-  sectors: 'Secteurs d’activité',
-  interests: 'Centres d’intérêt',
-}
-
 /** Skill of a CV (level 1 to 5); its category comes from the skills referential. */
 export interface CvSkill {
   name: string
@@ -39,8 +26,6 @@ export interface CvSkill {
   level: number | null
   years: number | null
   hidden?: boolean
-  /** Put forward by a version: named under the title and listed first. */
-  featured?: boolean
 }
 
 /** Kind of an experience: a mission for XPEHO, or a position held before. */
@@ -111,6 +96,8 @@ export const STATUS_LABELS: Record<VersionStatus, string> = {
 export interface VersionSummary {
   id: string
   consultant_id: string
+  /** Client the version is prepared for, `null` for none. */
+  client: { id: string; name: string } | null
   name: string
   status: VersionStatus
   outdated?: boolean
@@ -213,29 +200,44 @@ export const previewMasterCvDraft = (consultantId: string, content: CvContent): 
 export const listVersions = (consultantId: string): Promise<VersionSummary[]> =>
   request(`/consultants/${consultantId}/versions`)
 
-/** Creates a version from the master CV. */
-export const createVersion = (consultantId: string, name: string): Promise<CvVersion> =>
+/** Creates a version from the master CV, for a client or none. */
+export const createVersion = (
+  consultantId: string,
+  values: { name: string; client_id?: string | null },
+): Promise<CvVersion> =>
   request(`/consultants/${consultantId}/versions`, {
     method: 'POST',
-    body: JSON.stringify({ name }),
+    body: JSON.stringify(values),
   })
 
 /** One version. */
 export const getVersion = (id: string): Promise<CvVersion> => request(`/versions/${id}`)
 
-/** Updates a version (name, status, content, layout). */
-export const updateVersion = (
-  id: string,
-  values: Partial<Pick<CvVersion, 'name' | 'status' | 'content' | 'layout'>>,
-): Promise<CvVersion> =>
+/** Changes of a version; `settled_gaps` names the differences taken or kept, which then no longer count. */
+export type VersionChanges = Partial<
+  Pick<CvVersion, 'name' | 'status' | 'content' | 'layout'> & {
+    client_id: string | null
+    settled_gaps: string[]
+  }
+>
+
+/** Updates a version. */
+export const updateVersion = (id: string, values: VersionChanges): Promise<CvVersion> =>
   request(`/versions/${id}`, { method: 'PATCH', body: JSON.stringify(values) })
 
-/** Duplicates a version. */
-export const duplicateVersion = (id: string): Promise<CvVersion> =>
-  request(`/versions/${id}/duplicate`, { method: 'POST' })
+/** Duplicates a version; the copy keeps the client and takes a name of its own unless they are given. */
+export const duplicateVersion = (
+  id: string,
+  values: { name?: string; client_id?: string | null } = {},
+): Promise<CvVersion> =>
+  request(`/versions/${id}/duplicate`, { method: 'POST', body: JSON.stringify(values) })
 
-/** Version brought up to date with the master CV, and the categories it no longer puts forward. */
-export interface ResyncedVersion extends CvVersion {
+/** Deletes an archived version for good, with its shares and their views. */
+export const deleteVersion = (id: string): Promise<void> =>
+  request(`/versions/${id}`, { method: 'DELETE' })
+
+/** Content and layout of a version once differences are taken, and the categories it no longer puts forward. */
+export interface ResyncedDraft extends Pick<CvVersion, 'content' | 'layout'> {
   removed_featured_categories: string[]
 }
 
@@ -266,6 +268,9 @@ export type DiffField =
   | 'summary'
   | 'aiExpertise'
   | 'interests'
+  | 'name'
+  | 'degree'
+  | 'company'
   | 'category'
   | 'level'
   | 'years'
@@ -275,6 +280,7 @@ export type DiffField =
   | 'obtainedOn'
   | 'expiresOn'
   | 'title'
+  | 'startDate'
   | 'endDate'
   | 'description'
   | 'skills'
@@ -294,8 +300,12 @@ export interface DiffDetail {
 
 /** One item that differs, named unless it is the single value of its section: `changes` when it is modified, `details` when it is added or removed. */
 export interface DiffEntry {
+  /** Names what the master CV changed: a further change there gives another one. */
+  id: string
   kind: DiffKind
   name?: string
+  /** First day of an experience (`YYYY-MM-DD`). */
+  start_date?: string
   changes?: DiffChange[]
   details?: DiffDetail[]
 }
@@ -310,12 +320,12 @@ export interface DiffSection {
 export const getVersionDiff = (id: string): Promise<DiffSection[]> =>
   request<{ sections: DiffSection[] }>(`/versions/${id}/diff`).then(({ sections }) => sections)
 
-/** Resynchronizes a version with the master CV; `include_texts` also takes back its title, summary and AI expertise. */
+/** Takes differences of the master CV into a version, or into the changes being typed when given; saves nothing. */
 export const resyncVersion = (
   id: string,
-  options: { include_texts: boolean },
-): Promise<ResyncedVersion> =>
-  request(`/versions/${id}/resync`, { method: 'POST', body: JSON.stringify(options) })
+  values: { take: string[] } & Partial<Pick<CvVersion, 'content' | 'layout'>>,
+): Promise<ResyncedDraft> =>
+  request(`/versions/${id}/resync`, { method: 'POST', body: JSON.stringify(values) })
 
 /** HTML rendering of a version. */
 export const previewVersion = (id: string): Promise<string> =>
