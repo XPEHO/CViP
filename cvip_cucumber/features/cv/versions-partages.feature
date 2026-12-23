@@ -25,7 +25,7 @@ Fonctionnalité: Versions commerciales et partage au client
     Quand je lis "/consultants/{item:cible.consultant_id}/versions"
     Alors la liste contient 2 éléments
 
-  Scénario: Une version réécrit le titre, met des compétences en avant et réordonne les expériences
+  Scénario: Une version réécrit le titre et réordonne les compétences et les expériences
     Quand j’envoie une requête PATCH sur "/versions/{id:version}" avec le corps :
       """
       {
@@ -33,9 +33,9 @@ Fonctionnalité: Versions commerciales et partage au client
           "first_name": "Camille", "last_name": "{tag}", "job_title": "Tech lead Vue", "years_of_experience": 8,
           "summary": "Synthèse **réécrite** pour l’appel d’offres.",
           "skills": [
+            { "name": "PostgreSQL", "level": 4, "years": 4 },
             { "name": "Vue.js", "level": 5, "years": 6 },
-            { "name": "PostgreSQL", "level": 4, "years": 4, "featured": true },
-            { "name": "Kotlin", "level": 2, "years": 1, "featured": false }
+            { "name": "Kotlin", "level": 2, "years": 1 }
           ],
           "languages": [], "education": [], "certifications": [],
           "experiences": [
@@ -48,15 +48,16 @@ Fonctionnalité: Versions commerciales et partage au client
       """
     Alors je reçois le statut 200
     Et la version a pour titre "Tech lead Vue"
-    Et les compétences mises en avant de la version sont :
+    Et les compétences de la version sont, dans l’ordre :
       | PostgreSQL |
+      | Vue.js     |
+      | Kotlin     |
     Et les expériences de la version sont, dans l’ordre :
       | Autre client  |
       | Client fictif |
     Quand je lis "/versions/{id:version}/preview"
     Alors je reçois le statut 200
     Et la réponse contient le texte "Tech lead Vue"
-    Et la réponse contient le texte "Spécialiste PostgreSQL"
 
   Scénario: L'aperçu d'une version montre les modifications non enregistrées sans rien écrire
     Quand j’envoie une requête PATCH sur "/versions/{id:version}" avec le corps :
@@ -145,8 +146,8 @@ Fonctionnalité: Versions commerciales et partage au client
     Et la réponse contient le texte "<strong>8 ans</strong><span>Expérience globale</span>"
     Et la réponse contient le texte "<strong>DevOps</strong><span>{tag} Docker</span>"
 
-  Scénario: Une version se resynchronise avec le CV maître en gardant les choix du commercial
-    # A category given in the referential after the version was made reaches its tiles once resynchronized.
+  Scénario: Une version reprend un écart du CV maître en gardant les choix du commercial
+    # A category given in the referential after the version was made reaches it once the difference is taken.
     Soit je garde cette session sous le nom "commercial"
     Et je suis connecté en tant qu’administrateur
     Et l'élément "vue" est créé sur "/skills" avec le corps :
@@ -174,7 +175,7 @@ Fonctionnalité: Versions commerciales et partage au client
           "first_name": "Camille", "last_name": "{tag}", "job_title": "Tech lead", "years_of_experience": null,
           "summary": "Synthèse réécrite.",
           "skills": [
-            { "name": "{tag} Vue.js", "level": 5, "years": 6, "featured": true },
+            { "name": "{tag} Vue.js", "level": 5, "years": 6 },
             { "name": "{tag} Node.js", "level": 4, "years": 4 }
           ],
           "languages": [], "education": [], "certifications": [], "experiences": [], "sectors": [], "interests": ""
@@ -191,26 +192,236 @@ Fonctionnalité: Versions commerciales et partage au client
     Quand je reprends la session "commercial"
     Et je lis "/versions/{id:version-resync}"
     Alors la version est en écart avec le CV maître
+    Quand je lis "/versions/{id:version-resync}/diff"
+    Et je mémorise la réponse sous le nom "ecarts"
     Et j’envoie une requête POST sur "/versions/{id:version-resync}/resync" avec le corps :
       """
-      {}
+      { "take": ["{item:ecarts.sections.0.entries.0.id}"] }
       """
     Alors je reçois le statut 200
-    Et la version n’est plus en écart avec le CV maître
     Et la synthèse de la version vaut "Synthèse réécrite."
     Et les catégories des compétences de la version sont, dans l’ordre :
       | {tag} Vue.js  | Front-end  |
       | {tag} Node.js | Full-Stack |
-    Et les compétences mises en avant de la version sont :
-      | {tag} Vue.js |
     Et les catégories mises en avant de la version sont :
       | Front-end |
-    Quand j’envoie une requête POST sur "/versions/{id:version-resync}/resync" avec le corps :
+    # Nothing is saved yet: the difference still counts until it is settled.
+    Quand je lis "/versions/{id:version-resync}"
+    Alors la version est en écart avec le CV maître
+
+  Scénario: Un écart gardé ne compte plus, jusqu'au prochain changement du CV maître au même endroit
+    Soit je garde cette session sous le nom "commercial"
+    Et je suis connecté en tant qu’administrateur
+    Et je garde cette session sous le nom "administrateur"
+    Et j’envoie une requête PUT sur "/consultants/{item:cible.consultant_id}/cv" avec le corps :
       """
-      { "include_texts": true }
+      { "content": { "summary": "Première synthèse.", "skills": [], "experiences": [], "sectors": [], "interests": "" } }
+      """
+    Quand je reprends la session "commercial"
+    Et je lis "/versions/{id:version}/diff"
+    Et je mémorise la réponse sous le nom "ecarts"
+    Et j’envoie une requête PATCH sur "/versions/{id:version}" avec le corps :
+      """
+      { "settled_gaps": ["{item:ecarts.sections.0.entries.0.id}"] }
       """
     Alors je reçois le statut 200
-    Et la synthèse de la version vaut "Synthèse du CV maître."
+    Et la version n’est plus en écart avec le CV maître
+    Et la synthèse de la version vaut ""
+    Quand je reprends la session "administrateur"
+    Et j’envoie une requête PUT sur "/consultants/{item:cible.consultant_id}/cv" avec le corps :
+      """
+      { "content": { "summary": "Seconde synthèse.", "skills": [], "experiences": [], "sectors": [], "interests": "" } }
+      """
+    Et je reprends la session "commercial"
+    Et je lis "/versions/{id:version}"
+    Alors la version est en écart avec le CV maître
+    Quand j’envoie une requête POST sur "/versions/{id:version}/resync" avec le corps :
+      """
+      { "take": ["{item:ecarts.sections.0.entries.0.id}"] }
+      """
+    Alors je reçois l’erreur "VERSION_GAP_CHANGED" avec le statut 409
+
+  Scénario: Un ajout refusé est proposé à nouveau s'il change, et reste proposé aux autres versions
+    Soit l'élément "autre-version" est créé sur "/consultants/{item:cible.consultant_id}/versions" avec le corps :
+      """
+      { "name": "{tag} Autre AO" }
+      """
+    Et je garde cette session sous le nom "commercial"
+    Et je suis connecté en tant qu’administrateur
+    Et je garde cette session sous le nom "administrateur"
+    Et j’envoie une requête PUT sur "/consultants/{item:cible.consultant_id}/cv" avec le corps :
+      """
+      { "content": { "summary": "", "skills": [], "languages": [{ "code": "en", "level": "B2" }], "experiences": [], "sectors": [], "interests": "" } }
+      """
+    Quand je reprends la session "commercial"
+    Et je lis "/versions/{id:version}/diff"
+    Et je mémorise la réponse sous le nom "ecarts"
+    Et j’envoie une requête PATCH sur "/versions/{id:version}" avec le corps :
+      """
+      { "settled_gaps": ["{item:ecarts.sections.0.entries.0.id}"] }
+      """
+    Alors je reçois le statut 200
+    Et la version n’est plus en écart avec le CV maître
+    Quand je lis "/versions/{id:autre-version}/diff"
+    Alors la rubrique "languages" des écarts a un élément "added"
+    Quand je reprends la session "administrateur"
+    Et j’envoie une requête PUT sur "/consultants/{item:cible.consultant_id}/cv" avec le corps :
+      """
+      { "content": { "summary": "", "skills": [], "languages": [{ "code": "en", "level": "C1" }], "experiences": [], "sectors": [], "interests": "" } }
+      """
+    Et je reprends la session "commercial"
+    Et je lis "/versions/{id:version}/diff"
+    Alors la rubrique "languages" des écarts a un élément "added"
+
+  Plan du Scénario: Une compétence masquée le reste une fois <changement> dans le référentiel
+    Soit je garde cette session sous le nom "commercial"
+    Et je suis connecté en tant qu’administrateur
+    Et l'élément "outil" est créé sur "/skills" avec le corps :
+      """
+      { "name": "{tag} Outil" }
+      """
+    Et l'élément "autre" est créé sur "/skills" avec le corps :
+      """
+      { "name": "{tag} Autre" }
+      """
+    Et j’envoie une requête PUT sur "/consultants/{item:cible.consultant_id}/cv" avec le corps :
+      """
+      { "content": { "summary": "", "skills": [{ "name": "{tag} Outil", "level": 3, "years": 2 }], "experiences": [], "sectors": [], "interests": "" } }
+      """
+    Et je garde cette session sous le nom "administrateur"
+    Et je reprends la session "commercial"
+    Et l'élément "version-masque" est créé sur "/consultants/{item:cible.consultant_id}/versions" avec le corps :
+      """
+      { "name": "{tag} AO masque" }
+      """
+    Et j’envoie une requête PATCH sur "/versions/{id:version-masque}" avec le corps :
+      """
+      {
+        "content": {
+          "first_name": "Camille", "last_name": "{tag}", "job_title": null, "years_of_experience": null, "summary": "",
+          "skills": [{ "name": "{tag} Outil", "level": 3, "years": 2, "hidden": true }],
+          "languages": [], "education": [], "certifications": [], "experiences": [], "sectors": [], "interests": ""
+        }
+      }
+      """
+    Alors je reçois le statut 200
+    Quand je reprends la session "administrateur"
+    Et j’envoie une requête <méthode> sur "<chemin>" avec le corps :
+      """
+      <corps>
+      """
+    Alors je reçois le statut 200
+    Quand je reprends la session "commercial"
+    Et je lis "/versions/{id:version-masque}/diff"
+    Alors la rubrique "skills" des écarts a un élément "modified"
+    Soit je mémorise la réponse sous le nom "ecarts"
+    Quand j’envoie une requête POST sur "/versions/{id:version-masque}/resync" avec le corps :
+      """
+      { "take": ["{item:ecarts.sections.0.entries.0.id}"] }
+      """
+    Alors je reçois le statut 200
+    Et la version a pour seule compétence "{tag} <nom>", masquée
+
+    Exemples:
+      | changement | méthode | chemin                   | corps                         | nom      |
+      | renommée   | PATCH   | /skills/{id:outil}       | { "name": "{tag} Logiciel" }  | Logiciel |
+      | fusionnée  | POST    | /skills/{id:outil}/merge | { "target_id": "{id:autre}" } | Autre    |
+
+  Scénario: Une expérience dont le CV maître corrige la date garde son texte réécrit
+    Soit je garde cette session sous le nom "commercial"
+    Et je suis connecté en tant qu’administrateur
+    Et je garde cette session sous le nom "administrateur"
+    Et j’envoie une requête PUT sur "/consultants/{item:cible.consultant_id}/cv" avec le corps :
+      """
+      { "content": { "summary": "", "skills": [], "languages": [], "experiences": [{ "kind": "mission", "company": "Enseigne Alpha", "title": "Product Owner", "start_date": "2024-01-01", "end_date": null, "description": "Texte du CV maître.", "skills": [] }], "sectors": [], "interests": "" } }
+      """
+    Et je reprends la session "commercial"
+    Et l'élément "version-texte" est créé sur "/consultants/{item:cible.consultant_id}/versions" avec le corps :
+      """
+      { "name": "{tag} AO texte" }
+      """
+    Et j’envoie une requête PATCH sur "/versions/{id:version-texte}" avec le corps :
+      """
+      {
+        "content": {
+          "first_name": "Camille", "last_name": "{tag}", "job_title": null, "years_of_experience": null, "summary": "",
+          "skills": [], "languages": [], "education": [], "certifications": [], "sectors": [], "interests": "",
+          "experiences": [{ "kind": "mission", "company": "Enseigne Alpha", "title": "Product Owner", "start_date": "2024-01-01", "end_date": null, "description": "Texte réécrit.", "skills": [] }]
+        }
+      }
+      """
+    Alors je reçois le statut 200
+    Quand je reprends la session "administrateur"
+    Et j’envoie une requête PUT sur "/consultants/{item:cible.consultant_id}/cv" avec le corps :
+      """
+      { "content": { "summary": "", "skills": [], "languages": [], "experiences": [{ "kind": "mission", "company": "Enseigne Alpha", "title": "Product Owner", "start_date": "2024-03-01", "end_date": null, "description": "Texte du CV maître.", "skills": [] }], "sectors": [], "interests": "" } }
+      """
+    Et je reprends la session "commercial"
+    Et je lis "/versions/{id:version-texte}/diff"
+    Alors la rubrique "experiences" des écarts a un élément "modified"
+    Soit je mémorise la réponse sous le nom "ecarts"
+    Quand j’envoie une requête POST sur "/versions/{id:version-texte}/resync" avec le corps :
+      """
+      { "take": ["{item:ecarts.sections.0.entries.0.id}"] }
+      """
+    Alors je reçois le statut 200
+    Et l’expérience de la version chez "Enseigne Alpha" commence le "2024-03-01" avec le texte "Texte réécrit."
+
+  Scénario: Une version garde le client choisi, figé après l'envoi
+    Soit l'élément "client" est créé sur "/clients" avec le corps :
+      """
+      { "name": "{tag} Client" }
+      """
+    Et l'élément "autre-client" est créé sur "/clients" avec le corps :
+      """
+      { "name": "{tag} Autre client" }
+      """
+    Quand j’envoie une requête PATCH sur "/versions/{id:version}" avec le corps :
+      """
+      { "client_id": "{id:client}" }
+      """
+    Alors je reçois le statut 200
+    Et la version est préparée pour le client "{tag} Client"
+    Quand j’envoie une requête POST sur "/versions/{id:version}/duplicate" avec le corps :
+      """
+      { "name": "{tag} Suite", "client_id": "{id:autre-client}" }
+      """
+    Alors je reçois le statut 201
+    Et le champ "name" vaut "{tag} Suite"
+    Et la version est préparée pour le client "{tag} Autre client"
+    Quand j’envoie une requête POST sur "/clients/{id:autre-client}/archive"
+    Et j’envoie une requête PATCH sur "/versions/{id:version}" avec le corps :
+      """
+      { "client_id": "{id:autre-client}" }
+      """
+    Alors je reçois l’erreur "VERSION_INVALID_REFERENCE" avec le statut 400
+    Quand j’envoie une requête PATCH sur "/versions/{id:version}" avec le corps :
+      """
+      { "status": "sent" }
+      """
+    Et j’envoie une requête PATCH sur "/versions/{id:version}" avec le corps :
+      """
+      { "client_id": null }
+      """
+    Alors je reçois l’erreur "VERSION_LOCKED" avec le statut 409
+
+  Scénario: Seule une version archivée se supprime, avec ses partages
+    Quand l'élément "partage" est créé sur "/versions/{id:version}/shares" avec le corps :
+      """
+      { "recipients": [{ "name": "Ada Client", "email": "ada-{tag}@client.example" }] }
+      """
+    Et j’envoie une requête DELETE sur "/versions/{id:version}"
+    Alors je reçois l’erreur "VERSION_NOT_ARCHIVED" avec le statut 409
+    Quand j’envoie une requête PATCH sur "/versions/{id:version}" avec le corps :
+      """
+      { "status": "archived" }
+      """
+    Et j’envoie une requête DELETE sur "/versions/{id:version}"
+    Alors je reçois le statut 204
+    Quand je lis "/versions/{id:version}"
+    Alors je reçois l’erreur "VERSION_NOT_FOUND" avec le statut 404
+    Quand le destinataire 1 de "partage" ouvre son lien
+    Alors la page répond avec le statut 404
 
   Scénario: Seul un enregistrement qui change le CV maître met ses versions en écart
     Soit je garde cette session sous le nom "commercial"
@@ -316,20 +527,26 @@ Fonctionnalité: Versions commerciales et partage au client
       """
     Alors je reçois l’erreur "VALIDATION_ERROR" avec le statut 400
 
-  Scénario: Une resynchronisation refuse une option inconnue et une version envoyée, et un manager ne resynchronise pas
+  Scénario: Reprendre des écarts refuse un corps invalide et une version envoyée, et un manager n'en reprend pas
     Quand j’envoie une requête POST sur "/versions/{id:version}/resync" avec le corps :
       """
-      { "include_texts": "oui" }
+      { "take": "tout" }
       """
     Alors je reçois l’erreur "VALIDATION_ERROR" avec le statut 400
     Quand j’envoie une requête PATCH sur "/versions/{id:version}" avec le corps :
       """
       { "status": "sent" }
       """
-    Et j’envoie une requête POST sur "/versions/{id:version}/resync"
+    Et j’envoie une requête POST sur "/versions/{id:version}/resync" avec le corps :
+      """
+      { "take": [] }
+      """
     Alors je reçois l’erreur "VERSION_LOCKED" avec le statut 409
     Soit je suis connecté en tant que "manager"
-    Quand j’envoie une requête POST sur "/versions/{id:version}/resync"
+    Quand j’envoie une requête POST sur "/versions/{id:version}/resync" avec le corps :
+      """
+      { "take": [] }
+      """
     Alors je reçois l’erreur "FORBIDDEN" avec le statut 403
 
   Scénario: Une version met en avant 3 catégories de compétences au plus
@@ -359,23 +576,6 @@ Fonctionnalité: Versions commerciales et partage au client
     Alors la page répond avec le statut 200
     Et la page contient "Ingénieur d’affaires : <strong>Dominique {tag}</strong>"
     Et la page contient "03 20 00 00 00"
-
-  Scénario: Une version met en avant 5 compétences au plus
-    Quand j’envoie une requête PATCH sur "/versions/{id:version}" avec le corps :
-      """
-      {
-        "content": {
-          "first_name": "Camille", "last_name": "{tag}", "job_title": "Tech lead", "years_of_experience": 8, "summary": "",
-          "skills": [
-            { "name": "Vue.js", "featured": true }, { "name": "Node.js", "featured": true },
-            { "name": "PostgreSQL", "featured": true }, { "name": "Docker", "featured": true },
-            { "name": "Kotlin", "featured": true }, { "name": "Scrum", "featured": true }
-          ],
-          "languages": [], "education": [], "certifications": [], "experiences": [], "sectors": [], "interests": ""
-        }
-      }
-      """
-    Alors je reçois l’erreur "VALIDATION_ERROR" avec le statut 400
 
   Scénario: Le PDF d'une version garde un nom accentué
     Quand j’envoie une requête PATCH sur "/versions/{id:version}" avec le corps :

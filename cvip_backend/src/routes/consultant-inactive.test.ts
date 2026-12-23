@@ -118,7 +118,8 @@ describe('versions d’un consultant désactivé', () => {
       // A sent version also refuses this change: the deactivation is the first reason given.
       await sales.patch(`/versions/${shared.versionId}`, { status: 'draft' }),
       await sales.post(`/versions/${shared.versionId}/duplicate`),
-      await sales.post(`/versions/${draft.body.id}/resync`, {}),
+      await sales.post(`/versions/${draft.body.id}/resync`, { take: [] }),
+      await sales.delete(`/versions/${shared.versionId}`),
       await sales.post(`/versions/${shared.versionId}/shares`, {
         recipients: [{ name: 'Bob Client', email: 'bob@client.example' }],
       }),

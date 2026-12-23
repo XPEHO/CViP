@@ -2,6 +2,7 @@
 /** Master CV form: title, summary, AI expertise, experiences, languages and sectors (skills, degrees and certifications have their own screens). */
 import { CEFR_LEVELS as CEFR, EXPERIENCE_KIND_LABELS } from '@/api/cv/cv.api'
 import type { CvContent } from '@/api/cv/cv.api'
+import RichTextField from '@/components/RichTextField.vue'
 import { moveItem, splitList } from '@/services/list'
 import { numberOrNull, textOrNull } from '@/utils/form-value'
 
@@ -26,7 +27,7 @@ function move(index: number, delta: number): void {
       <p class="identity">{{ content.first_name }} {{ content.last_name }}</p>
       <div class="row">
         <div class="field">
-          <label for="job-title">Intitulé de poste</label>
+          <label for="job-title">Titre du CV</label>
           <input id="job-title" v-model="content.job_title" type="text" />
         </div>
         <div class="field field--narrow">
@@ -41,29 +42,17 @@ function move(index: number, delta: number): void {
           />
         </div>
       </div>
-      <div class="field">
-        <label for="summary">Résumé</label>
-        <textarea id="summary" v-model="content.summary" aria-describedby="markdown-hint" />
-        <span id="markdown-hint" class="hint"
-          >Mise en forme : **gras**, *italique*, listes avec « - ».</span
-        >
-      </div>
+      <RichTextField id="summary" v-model="content.summary" label="Synthèse" />
     </fieldset>
 
     <fieldset class="card">
       <legend>Expertise IA</legend>
-      <div class="field">
-        <label for="ai-expertise">Usage professionnel de l'IA</label>
-        <textarea
-          id="ai-expertise"
-          v-model="content.ai_expertise"
-          aria-describedby="ai-expertise-hint markdown-hint"
-        />
-        <span id="ai-expertise-hint" class="hint"
-          >Outils, pratiques et gains obtenus en mission (développement augmenté, revue,
-          tests…).</span
-        >
-      </div>
+      <RichTextField
+        id="ai-expertise"
+        v-model="content.ai_expertise"
+        label="Usage professionnel de l'IA"
+        hint="Outils, pratiques et gains obtenus en mission (développement augmenté, revue, tests…)."
+      />
     </fieldset>
 
     <fieldset class="card">
@@ -83,7 +72,7 @@ function move(index: number, delta: number): void {
             <input :id="`company-${i}`" v-model="experience.company" type="text" required />
           </div>
           <div class="field">
-            <label :for="`title-${i}`">Rôle</label>
+            <label :for="`title-${i}`">Poste</label>
             <input :id="`title-${i}`" v-model="experience.title" type="text" required />
           </div>
           <div class="field">
@@ -100,10 +89,11 @@ function move(index: number, delta: number): void {
             />
           </div>
         </div>
-        <div class="field">
-          <label :for="`description-${i}`">Tâches réalisées</label>
-          <textarea :id="`description-${i}`" v-model="experience.description" />
-        </div>
+        <RichTextField
+          :id="`description-${i}`"
+          v-model="experience.description"
+          label="Tâches réalisées"
+        />
         <div class="field">
           <label :for="`env-${i}`">Environnement technique (séparé par des virgules)</label>
           <input
@@ -192,10 +182,12 @@ function move(index: number, delta: number): void {
           @change="content.sectors = splitList(($event.target as HTMLInputElement).value)"
         />
       </div>
-      <div class="field">
-        <label for="interests">Centres d'intérêt</label>
-        <textarea id="interests" v-model="content.interests" />
-      </div>
+      <RichTextField
+        id="interests"
+        v-model="content.interests"
+        label="Centres d'intérêt"
+        :rows="3"
+      />
     </fieldset>
   </div>
 </template>

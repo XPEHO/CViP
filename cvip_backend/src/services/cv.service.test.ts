@@ -12,7 +12,9 @@ import {
   ConsultantInactiveError,
   CvConflictError,
   UnknownSectorError,
+  VersionGapChangedError,
   VersionLockedError,
+  VersionNotArchivedError,
 } from './cv.errors.ts'
 import { createCvService } from './cv.service.ts'
 import type { CvRendering } from './cv.service.ts'
@@ -33,9 +35,14 @@ const content = (skills: string[] = [], sectors: string[] = []) =>
     lastName: 'Exemple',
     skills: skills.map((name) => ({ name })),
     languages: [],
+    education: [],
+    certifications: [],
     experiences: [],
     sectors,
   }) as unknown as CvContent
+
+/** Values of a new version without client. */
+const AO = { name: 'AO', clientId: null }
 
 /** Signed-in user; a consultant is linked to the consultant record `c1`. */
 const userWith = (roles: UserRole[], consultantId: string | null = null): AuthUser => ({
@@ -50,8 +57,10 @@ const userWith = (roles: UserRole[], consultantId: string | null = null): AuthUs
 const version = {
   id: 'v1',
   consultantId: 'c1',
+  clientId: null,
   name: 'AO',
   content: content(),
+  sourceContent: content(),
   layout: LAYOUT,
   createdBy: 'author',
 } as CvVersion
@@ -103,6 +112,8 @@ const setup = (
     shares: [] as unknown[],
     views: [] as unknown[],
     updated: [] as unknown[],
+    removed: [] as string[],
+    keptClients: [] as unknown[],
     pages: [] as unknown[],
     documents: [] as unknown[],
     resolved: [] as string[],
@@ -147,10 +158,23 @@ const setup = (
       calls.updated.push(values)
       return { ...(options.version ?? version), ...values }
     },
-    create: async (values: unknown, guard?: (consultant: { active: boolean }) => void) => {
+    create: async (
+      values: unknown,
+      guard?: (consultant: { active: boolean }) => void,
+      keptClientId?: string | null,
+    ) => {
       guard?.(consultantOnWrite)
       calls.created.push(values)
+      calls.keptClients.push(keptClientId)
       return version
+    },
+    remove: async (
+      id: string,
+      guard?: (stored: CvVersion, consultant: { active: boolean }) => void,
+    ) => {
+      guard?.(options.writing ?? options.version ?? version, consultantOnWrite)
+      calls.removed.push(id)
+      return true
     },
     createShare: async (
       link: unknown,
@@ -234,11 +258,11 @@ describe('droits sur les CV', () => {
   test('seuls les commerciaux et l’administrateur créent une version', async () => {
     const { service, calls } = setup()
     await assert.rejects(
-      service.createVersion(userWith(['consultant'], 'c1'), 'c1', 'AO'),
+      service.createVersion(userWith(['consultant'], 'c1'), 'c1', AO),
       ForbiddenError,
     )
-    await assert.rejects(service.createVersion(userWith(['hr']), 'c1', 'AO'), ForbiddenError)
-    await service.createVersion(userWith(['commercial']), 'c1', 'AO')
+    await assert.rejects(service.createVersion(userWith(['hr']), 'c1', AO), ForbiddenError)
+    await service.createVersion(userWith(['commercial']), 'c1', AO)
     assert.equal(calls.created.length, 1)
   })
 
@@ -300,15 +324,12 @@ describe('aperçu du CV maître en cours de saisie', () => {
     assert.deepEqual(calls.resolved, [])
   })
 
-  test('ignore le masquage et la mise en avant, comme l’enregistrement', async () => {
+  test('ignore le masquage, comme l’enregistrement', async () => {
     const { service, calls } = setup()
     const experience = { company: 'Client fictif', skills: [] }
     await service.renderMasterCvDraft(userWith(['admin']), 'c1', {
       ...content(),
-      skills: [
-        { name: 'Vue.js', hidden: true },
-        { name: 'Docker', featured: true },
-      ],
+      skills: [{ name: 'Vue.js', hidden: true }, { name: 'Docker' }],
       experiences: [{ ...experience, hidden: true }],
     } as unknown as CvContent)
     const [document] = calls.documents as { content: CvContent }[]
@@ -457,7 +478,7 @@ describe('partage', () => {
 })
 
 describe('mise à jour d’une version', () => {
-  test('la catégorie d’une compétence reste celle de la version, jamais celle envoyée', async () => {
+  test('la catégorie d’une compétence vient de la version ou du CV maître, jamais de l’envoi', async () => {
     const stored = {
       ...version,
       content: {
@@ -468,11 +489,19 @@ describe('mise à jour d’une version', () => {
         ],
       },
     } as CvVersion
-    const { service, calls } = setup({ version: stored })
+    const master = {
+      ...content(),
+      skills: [
+        { name: 'Vue.js', category: 'Web', level: null, years: null },
+        { name: 'Kafka', category: 'Data', level: null, years: null },
+      ],
+    } as CvContent
+    const { service, calls } = setup({ version: stored, master })
     const sent = {
       ...stored.content,
       skills: [
         { name: 'vue.js', category: 'Inventée', level: 5, years: null },
+        // The category the master CV now gives, as when the difference is taken.
         { name: 'Kafka', category: 'Data', level: null, years: null },
         { name: 'Nouvelle', category: 'Autre', level: null, years: null },
       ],
@@ -483,10 +512,103 @@ describe('mise à jour d’une version', () => {
       values!.content.skills.map((skill) => [skill.name, skill.category, skill.level]),
       [
         ['vue.js', 'Front-end', 5],
-        ['Kafka', null, null],
+        ['Kafka', 'Data', null],
         ['Nouvelle', null, null],
       ],
     )
+  })
+
+  describe('écarts tranchés', () => {
+    const stored = {
+      ...version,
+      content: { ...content(), summary: 'Réécrite', interests: 'Voile' },
+      sourceContent: { ...content(), summary: 'Avant', interests: 'Voile' },
+    } as CvVersion
+    const master = { ...content(), summary: 'Après', interests: 'Escalade' } as CvContent
+    /** Identifiers of the differences of the version, by section. */
+    const gaps = async () => {
+      const sections = await setup({ version: stored, master }).service.diffVersion(
+        userWith(['commercial']),
+        'v1',
+      )
+      return Object.fromEntries(sections.map((s) => [s.section, s.entries[0]!.id]))
+    }
+
+    test('un écart gardé ne compte plus, les autres restent à trancher', async () => {
+      const { service, calls } = setup({ version: stored, master })
+      const { outdated } = await service.updateVersion(userWith(['commercial']), 'v1', {
+        settledGaps: [(await gaps()).summary!],
+      })
+      assert.equal(outdated, true)
+      assert.deepEqual(calls.updated, [
+        { sourceContent: { ...stored.sourceContent, summary: 'Après' } },
+      ])
+    })
+
+    test('une fois tout tranché, la version se compare au CV maître actuel', async () => {
+      const { service, calls } = setup({ version: stored, master })
+      const { outdated } = await service.updateVersion(userWith(['commercial']), 'v1', {
+        settledGaps: Object.values(await gaps()),
+      })
+      assert.equal(outdated, false)
+      assert.deepEqual(calls.updated, [{ sourceContent: master, sourceUpdatedAt: NOW }])
+    })
+  })
+})
+
+describe('client d’une version', () => {
+  const commercial = userWith(['commercial'])
+  const held = { ...version, clientId: 'k1' } as CvVersion
+
+  test('une version envoyée garde son client, le renvoyer inchangé est accepté', async () => {
+    const { service, calls } = setup({ version: { ...held, status: 'sent' } })
+    for (const clientId of ['k2', null]) {
+      await assert.rejects(
+        service.updateVersion(commercial, 'v1', { clientId }),
+        VersionLockedError,
+      )
+    }
+    await service.updateVersion(commercial, 'v1', { name: 'Autre nom', clientId: 'k1' })
+    assert.deepEqual(calls.updated, [{ name: 'Autre nom', clientId: 'k1' }])
+  })
+
+  test('une copie garde le nom et le client de l’original, sauf s’ils sont donnés', async () => {
+    const { service, calls } = setup({ version: held })
+    await service.duplicateVersion(commercial, 'v1', {})
+    await service.duplicateVersion(commercial, 'v1', { name: 'Suite', clientId: null })
+    assert.deepEqual(
+      (calls.created as { name: string; clientId: unknown }[]).map((v) => [v.name, v.clientId]),
+      [
+        ['AO (copie)', 'k1'],
+        ['Suite', null],
+      ],
+    )
+    // The client of the original is not checked again: it may have been archived since.
+    assert.deepEqual(calls.keptClients, ['k1', 'k1'])
+  })
+})
+
+describe('suppression d’une version', () => {
+  const commercial = userWith(['commercial'])
+  const archived = { ...version, status: 'archived' } as CvVersion
+
+  test('seule une version archivée se supprime', async () => {
+    for (const status of ['draft', 'ready', 'sent'] as const) {
+      const { service, calls } = setup({ version: { ...version, status } as CvVersion })
+      await assert.rejects(service.deleteVersion(commercial, 'v1'), VersionNotArchivedError, status)
+      assert.deepEqual(calls.removed, [])
+    }
+    const { service, calls } = setup({ version: archived })
+    await service.deleteVersion(commercial, 'v1')
+    assert.deepEqual(calls.removed, ['v1'])
+  })
+
+  test('réservée à qui écrit les versions', async () => {
+    const { service, calls } = setup({ version: archived })
+    for (const user of [userWith(['consultant'], 'c1'), userWith(['hr']), userWith(['manager'])]) {
+      await assert.rejects(service.deleteVersion(user, 'v1'), ForbiddenError)
+    }
+    assert.deepEqual(calls.removed, [])
   })
 })
 
@@ -506,6 +628,7 @@ describe('version envoyée ou archivée', () => {
       for (const values of [
         { content: version.content },
         { layout: LAYOUT },
+        { settledGaps: [] },
         { name: 'Nouveau nom', content: version.content },
         { name: 'Nouveau nom', status, layout: LAYOUT },
       ]) {
@@ -579,7 +702,6 @@ describe('version envoyée ou archivée', () => {
       service.updateVersion(commercial, 'v1', { content: version.content }),
       VersionLockedError,
     )
-    await assert.rejects(service.resyncVersion(commercial, 'v1', {}), VersionLockedError)
     assert.deepEqual(calls.updated, [])
   })
 
@@ -640,6 +762,7 @@ describe('aperçu d’une version non enregistrée', () => {
       layout: draftLayout,
     })
     assert.equal(html, '<html>')
+    assert.equal((calls.pages[0] as { fonts?: boolean }).fonts, false)
     assert.deepEqual(calls.documents, [
       {
         content: { ...draftContent, skills: [{ name: 'Vue.js', category: 'Frameworks' }] },
@@ -687,18 +810,19 @@ describe('consultant désactivé', () => {
     allowDownload: false,
   }
 
-  test('ses versions ne se créent, ne se modifient, ne se dupliquent ni ne se partagent plus', async () => {
+  test('ses versions ne se créent, ne se modifient, ne se dupliquent, ne se suppriment ni ne se partagent plus', async () => {
     const { service, calls } = setup({ consultantActive: false })
     const refused = [
-      service.createVersion(commercial, 'c1', 'AO'),
+      service.createVersion(commercial, 'c1', AO),
       service.updateVersion(commercial, 'v1', { name: 'Autre nom' }),
       service.updateVersion(commercial, 'v1', { status: 'archived' }),
-      service.duplicateVersion(commercial, 'v1'),
-      service.resyncVersion(commercial, 'v1', {}),
+      service.duplicateVersion(commercial, 'v1', {}),
+      service.deleteVersion(commercial, 'v1'),
+      service.resyncVersion(commercial, 'v1', { take: [] }),
       service.createShare(commercial, 'v1', share),
     ]
     for (const attempt of refused) await assert.rejects(attempt, ConsultantInactiveError)
-    assert.deepEqual([calls.created, calls.updated, calls.shares], [[], [], []])
+    assert.deepEqual([calls.created, calls.updated, calls.removed, calls.shares], [[], [], [], []])
   })
 
   test('ses versions se lisent encore, et leurs liens se révoquent', async () => {
@@ -715,7 +839,10 @@ describe('consultant désactivé', () => {
       service.updateVersion(commercial, 'v1', { content: version.content }),
       ConsultantInactiveError,
     )
-    await assert.rejects(service.resyncVersion(commercial, 'v1', {}), ConsultantInactiveError)
+    await assert.rejects(
+      service.resyncVersion(commercial, 'v1', { take: [] }),
+      ConsultantInactiveError,
+    )
   })
 
   test('un consultant désactivé pendant l’écriture est refusé sous le verrou, avant la règle de la version', async () => {
@@ -748,113 +875,84 @@ describe('consultant désactivé', () => {
   })
 })
 
-describe('resynchronisation d’une version', () => {
-  test('la version reprend le CV maître, garde ses choix et prend la date du CV maître', async () => {
-    const stored = {
-      ...version,
-      content: {
-        ...content(['Vue.js']),
-        summary: 'Réécrite',
-        skills: [{ name: 'Vue.js', category: null, level: null, years: null, featured: true }],
-      },
-      layout: { ...LAYOUT, featuredCategories: ['Data'] },
-      sourceUpdatedAt: new Date('2026-01-01T00:00:00Z'),
-    } as CvVersion
-    const master = {
-      ...content(),
-      summary: 'Maître',
-      skills: [{ name: 'Vue.js', category: 'Full-Stack', level: 4, years: 2 }],
-    } as CvContent
+describe('écarts d’une version avec le CV maître', () => {
+  const commercial = userWith(['commercial'])
+  const skill = { name: 'Node', category: null, level: null, years: null }
+  const stored = {
+    ...version,
+    content: { ...content(), summary: 'Réécrite', skills: [skill] },
+    sourceContent: { ...content(), summary: 'Avant', skills: [skill] },
+    layout: { ...LAYOUT, featuredCategories: ['Data'] },
+  } as CvVersion
+  const master = {
+    ...content(),
+    summary: 'Après',
+    skills: [{ ...skill, category: 'Full-Stack' }],
+  } as CvContent
+
+  test('reprendre un écart rend la version modifiée sans rien écrire', async () => {
     const { service, calls } = setup({ version: stored, master })
-
-    const result = await service.resyncVersion(userWith(['commercial']), 'v1', {})
-
-    const [values] = calls.updated as {
-      content: CvContent
-      layout: CvLayout
-      sourceUpdatedAt: Date
-    }[]
-    assert.deepEqual(values!.content.skills, [
-      { name: 'Vue.js', category: 'Full-Stack', level: 4, years: 2, featured: true },
-    ])
-    assert.equal(values!.content.summary, 'Réécrite')
-    assert.deepEqual(values!.layout.featuredCategories, [])
-    assert.equal(values!.sourceUpdatedAt, NOW)
-    assert.equal(result.outdated, false)
-    assert.deepEqual(result.removedCategories, ['Data'])
-  })
-
-  test('seuls les commerciaux et l’administrateur resynchronisent une version', async () => {
-    const { service, calls } = setup()
-    await assert.rejects(
-      service.resyncVersion(userWith(['consultant'], 'c1'), 'v1', {}),
-      ForbiddenError,
+    const sections = await service.diffVersion(commercial, 'v1')
+    assert.deepEqual(
+      sections.map((section) => section.section),
+      ['summary', 'skills'],
     )
-    await assert.rejects(service.resyncVersion(userWith(['hr']), 'v1', {}), ForbiddenError)
+    const take = [sections[1]!.entries[0]!.id]
+
+    const taken = await service.resyncVersion(commercial, 'v1', { take })
+    assert.deepEqual(taken.content, { ...stored.content, skills: master.skills })
+    assert.deepEqual(taken.removedCategories, ['Data'])
+
+    // The content being edited is the one that takes the difference.
+    const draft = { ...stored.content, summary: 'En cours de saisie' }
+    const edited = await service.resyncVersion(commercial, 'v1', { take, content: draft })
+    assert.deepEqual(edited.content, { ...draft, skills: master.skills })
     assert.deepEqual(calls.updated, [])
   })
 
-  test('une version envoyée ou archivée ne se resynchronise pas : on la duplique', async () => {
+  test('un écart qui n’existe plus est refusé', async () => {
+    await assert.rejects(
+      setup({ version: stored, master }).service.resyncVersion(commercial, 'v1', {
+        take: ['0123456789abcdef'],
+      }),
+      VersionGapChangedError,
+    )
+  })
+
+  test('seuls les commerciaux et l’administrateur reprennent un écart', async () => {
+    const { service } = setup()
+    for (const user of [userWith(['consultant'], 'c1'), userWith(['hr'])]) {
+      await assert.rejects(service.resyncVersion(user, 'v1', { take: [] }), ForbiddenError)
+    }
+  })
+
+  test('une version envoyée ou archivée ne reprend plus d’écart : on la duplique', async () => {
     for (const status of ['sent', 'archived'] as const) {
-      const { service, calls } = setup({ version: { ...version, status } as CvVersion })
+      const { service } = setup({ version: { ...version, status } as CvVersion })
       await assert.rejects(
-        service.resyncVersion(userWith(['commercial']), 'v1', {}),
+        service.resyncVersion(commercial, 'v1', { take: [] }),
         VersionLockedError,
         status,
       )
-      assert.deepEqual(calls.updated, [])
     }
-  })
-})
-
-describe('détail des écarts d’une version', () => {
-  /** CV with every list the comparison reads. */
-  const complete = () => ({ ...content(), education: [], certifications: [] })
-
-  test('liste ce que le CV maître a de différent de la version, sans rien écrire', async () => {
-    const stored = { ...version, content: { ...complete(), summary: 'Réécrite' } } as CvVersion
-    const master = { ...complete(), summary: 'Maître' } as CvContent
-    const { service, calls } = setup({ version: stored, master })
-
-    const sections = await service.diffVersion(userWith(['commercial']), 'v1')
-
-    assert.deepEqual(
-      sections.map((section) => section.section),
-      ['summary'],
-    )
-    assert.deepEqual(calls.updated, [])
   })
 
   test('un consultant ne lit que les écarts de ses propres versions', async () => {
     const { service } = setup()
+    await service.diffVersion(userWith(['consultant'], 'c1'), 'v1')
     await assert.rejects(
       service.diffVersion(userWith(['consultant'], 'autre'), 'v1'),
       ForbiddenError,
     )
   })
-})
 
-describe('écart d’une version avec le CV maître', () => {
-  test('une catégorie changée dans le référentiel depuis la copie met la version en écart', async () => {
-    const copied = { name: 'Node', category: null, level: null, years: null }
-    const stored = {
-      ...version,
-      content: { ...content(), skills: [copied] },
-      sourceUpdatedAt: NOW,
-    } as CvVersion
-    const master = { ...content(), skills: [{ ...copied, category: 'Full-Stack' }] } as CvContent
-
-    const fresh = await setup({ version: stored, master: stored.content }).service.getVersion(
-      userWith(['commercial']),
-      'v1',
-    )
-    const changed = await setup({ version: stored, master }).service.getVersion(
-      userWith(['commercial']),
-      'v1',
-    )
-
-    assert.equal(fresh.outdated, false)
-    assert.equal(changed.outdated, true)
+  test('la version est en écart dès que le CV maître ou son référentiel change', async () => {
+    /** Whether the version is outdated against this master CV. */
+    const outdated = async (current: CvContent) =>
+      (await setup({ version: stored, master: current }).service.getVersion(commercial, 'v1'))
+        .outdated
+    assert.equal(await outdated(stored.sourceContent), false)
+    assert.equal(await outdated({ ...stored.sourceContent, skills: master.skills }), true)
   })
 })
 

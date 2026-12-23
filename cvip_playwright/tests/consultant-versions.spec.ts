@@ -91,9 +91,8 @@ test.describe('versions d’un consultant', () => {
     await page.getByRole('button', { name: 'Voir le CV maître' }).click()
 
     await expect(page.getByRole('dialog', { name: 'CV maître' })).toBeVisible()
-    await expect(page.frameLocator('iframe[title="CV maître"]').getByRole('heading')).toHaveText(
-      'Aperçu fictif',
-    )
+    const frame = page.frameLocator('iframe[title="CV maître"]')
+    await expect(frame.getByRole('heading', { level: 1 })).toHaveText('Aperçu fictif')
   })
 
   test('un manager consulte les versions sans pouvoir en créer', async ({ page }) => {

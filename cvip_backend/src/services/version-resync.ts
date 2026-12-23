@@ -1,88 +1,102 @@
-/** Gap between a commercial version and the master CV, and the resynchronization that closes it (master content, choices of the version kept). */
-import type { CvContent, CvDocument, CvExperience, CvSkill } from 'cvip_cv_render/document'
+/** Decisions of a commercial on the differences with the master CV: taking them into a version, or settling them. */
+import type { CvContent, CvDocument, CvExperience } from 'cvip_cv_render/document'
+import { VersionGapChangedError } from './cv.errors.ts'
+import {
+  LIST_SECTIONS,
+  alignedItems,
+  diffVersion,
+  itemsFor,
+  masterChanges,
+  nameKey,
+} from './version-diff.ts'
+import type { ComparedVersion, FieldValues, KeyedItem, MasterChange } from './version-diff.ts'
 
-/** Outcome of a resynchronization: the new document and the categories no longer put forward. */
-export interface ResyncResult extends CvDocument {
+/** Outcome of the differences taken: the new document and the categories no longer put forward. */
+export interface TakenGaps extends CvDocument {
   removedCategories: string[]
 }
 
-/** Matching key of a name or company: case and surrounding spaces ignored. */
-export const nameKey = (text: string) => text.trim().toLowerCase()
+/** Values the master CV changed. */
+const changedValues = ({ fields, master }: MasterChange): FieldValues =>
+  Object.fromEntries(fields.map((field) => [field, master[field]]))
 
-/** Matching key of an experience: the master CV gives no identifier, so kind, company and start date stand for one. */
-export const experienceKey = (experience: CvExperience) =>
-  `${experience.kind}|${nameKey(experience.company)}|${experience.startDate}`
-
-/** Master skills, with the masking and putting forward of the same skill in the version. */
-const mergeSkills = (master: CvSkill[], version: CvSkill[]): CvSkill[] => {
-  const previous = new Map(version.map((skill) => [nameKey(skill.name), skill]))
-  return master.map((skill) => {
-    const kept = previous.get(nameKey(skill.name))
-    return {
-      ...skill,
-      ...(kept?.hidden ? { hidden: true } : {}),
-      ...(kept?.featured ? { featured: true } : {}),
-    }
-  })
-}
-
-/**
- * Master experiences in the order of the version, each keeping its masking; a new one follows the matched
- * experience that precedes it in the master CV (at the top when there is none), and one gone from it is dropped.
- */
-const mergeExperiences = (master: CvExperience[], version: CvExperience[]): CvExperience[] => {
-  const unmatched = new Map<string, number[]>()
-  version.forEach((experience, i) => {
-    const key = experienceKey(experience)
-    unmatched.set(key, [...(unmatched.get(key) ?? []), i])
-  })
-  const masterOf = new Map<number, CvExperience>()
-  const leading: CvExperience[] = []
-  const following = new Map<number, CvExperience[]>()
-  let anchor: number | undefined
-  for (const experience of master) {
-    // Two experiences with the same key are matched in order.
-    const matched = unmatched.get(experienceKey(experience))?.shift()
-    if (matched === undefined) {
-      if (anchor === undefined) leading.push(experience)
-      else following.set(anchor, [...(following.get(anchor) ?? []), experience])
-    } else {
-      masterOf.set(matched, experience)
-      anchor = matched
-    }
+/** Place of a new item: after the skills of its category, otherwise after the item that precedes it in the master CV. */
+const placeOf = (change: MasterChange, items: KeyedItem[], order: string[]): number => {
+  if (change.section === 'skills') {
+    const last = items.findLastIndex((item) => item.values.category === change.master.category)
+    return last < 0 ? items.length : last + 1
   }
-  return [
-    ...leading,
-    ...version.flatMap((experience, i) => {
-      const fresh = masterOf.get(i)
-      if (!fresh) return []
-      return [
-        { ...fresh, ...(experience.hidden ? { hidden: true } : {}) },
-        ...(following.get(i) ?? []),
-      ]
-    }),
-  ]
+  const preceding = order.slice(0, order.indexOf(change.key ?? '')).reverse()
+  const anchor = preceding.find((key) => items.some((item) => item.key === key))
+  return anchor === undefined ? 0 : items.findIndex((item) => item.key === anchor) + 1
 }
 
-/** Version brought up to date with the master CV; its rewritten texts are kept unless `includeTexts`. */
-export const resyncVersion = (
+/** Whether a new experience takes the place of a masked one in the same company: shown, it would reveal what was masked. */
+const replacesMasked = (change: MasterChange, items: KeyedItem[], order: string[]): boolean => {
+  if (change.section !== 'experiences') return false
+  const { company } = change.master as unknown as CvExperience
+  return items.some(({ key, values }) => {
+    const held = values as unknown as CvExperience
+    return held.hidden && !order.includes(key) && nameKey(held.company) === nameKey(company)
+  })
+}
+
+/** Content with one change of the master CV applied; its other values, masking and order are kept. */
+const applyChange = (
+  content: CvContent,
+  change: MasterChange,
   master: CvContent,
-  version: CvDocument,
-  options: { includeTexts?: boolean } = {},
-): ResyncResult => {
-  const texts = options.includeTexts
-    ? {}
-    : {
-        jobTitle: version.content.jobTitle,
-        summary: version.content.summary,
-        aiExpertise: version.content.aiExpertise,
-      }
-  const content: CvContent = {
-    ...master,
-    ...texts,
-    skills: mergeSkills(master.skills, version.content.skills),
-    experiences: mergeExperiences(master.experiences, version.content.experiences),
+  source: CvContent,
+): CvContent => {
+  const list = LIST_SECTIONS[change.section]
+  if (!list) return { ...content, ...changedValues(change) } as CvContent
+  const items = itemsFor(change, list, content, source)
+  const { key, kind } = change
+  if (kind === 'removed')
+    return list.write(
+      content,
+      items.filter((item) => item.key !== key),
+    )
+  const index = items.findIndex((item) => item.key === key)
+  if (index < 0) {
+    const now = alignedItems(change.section, list.read(master), list.read(source))
+    const order = now.map((item) => item.key)
+    const masked = replacesMasked(change, items, order) ? { hidden: true } : {}
+    const added = { key: key ?? '', values: { ...change.master, ...masked } }
+    return list.write(content, items.toSpliced(placeOf(change, items, order), 0, added))
   }
+  const others = items.toSpliced(index, 1)
+  const { category } = change.master
+  if (
+    change.section === 'skills' &&
+    change.fields.includes('category') &&
+    others.some(({ values }) => values.category === category)
+  ) {
+    // Left in place, it could bring its new category up with it: the categories follow the order of their skills.
+    const moved = { key: key ?? '', values: { ...items[index]?.values, ...changedValues(change) } }
+    return list.write(content, others.toSpliced(placeOf(change, others, []), 0, moved))
+  }
+  return list.write(
+    content,
+    items.map((item, i) =>
+      i === index ? { ...item, values: { ...item.values, ...changedValues(change) } } : item,
+    ),
+  )
+}
+
+/** Version with the given differences taken from the master CV; `VersionGapChangedError` when one no longer exists. */
+export const takeGaps = (
+  master: CvContent,
+  source: CvContent,
+  version: CvDocument,
+  ids: string[],
+): TakenGaps => {
+  const changes = new Map(masterChanges(master, source).map((change) => [change.id, change]))
+  if (ids.some((id) => !changes.has(id))) throw new VersionGapChangedError()
+  const wanted = new Set(ids)
+  const content = [...changes.values()]
+    .filter((change) => wanted.has(change.id))
+    .reduce((current, change) => applyChange(current, change, master, source), version.content)
   const shown = new Set(content.skills.filter((skill) => !skill.hidden).map((s) => s.category))
   const { featuredCategories } = version.layout
   return {
@@ -95,27 +109,17 @@ export const resyncVersion = (
   }
 }
 
-/** Name and category of a skill, as a version and the master CV compare them. */
-type SkillReference = Pick<CvSkill, 'name' | 'category'>
-
 /**
- * Whether the skills of the version no longer match those of the master CV as the referential now gives them: a
- * skill renamed or merged, or a category given, changed or taken back, leaves the master CV's own date untouched.
+ * Master content the version is now compared to, once the given differences are decided, taken or not: each comes
+ * back only if the master CV changes again there. An unknown one is ignored, the master CV having changed meanwhile.
  */
-const skillsDiffer = (master: SkillReference[], version: SkillReference[]) => {
-  const current = new Map(master.map((skill) => [nameKey(skill.name), skill]))
-  return (
-    master.length !== version.length ||
-    version.some((skill) => {
-      const fresh = current.get(nameKey(skill.name))
-      return fresh?.name !== skill.name || (fresh.category ?? null) !== (skill.category ?? null)
-    })
-  )
+export const settleGaps = (master: CvContent, source: CvContent, ids: string[]): CvContent => {
+  const settled = new Set(ids)
+  return masterChanges(master, source)
+    .filter((change) => settled.has(change.id))
+    .reduce((current, change) => applyChange(current, change, master, source), source)
 }
 
-/** Whether the version no longer matches the master CV: changed since the copy, or its skills changed in the referential. */
-export const isOutdated = (
-  master: { content: CvContent; updatedAt: Date },
-  version: { sourceUpdatedAt: Date; skills: SkillReference[] },
-): boolean =>
-  master.updatedAt > version.sourceUpdatedAt || skillsDiffer(master.content.skills, version.skills)
+/** Whether the master CV, or the referential behind it, changed something the version has yet to take or refuse. */
+export const isOutdated = (master: CvContent, version: ComparedVersion): boolean =>
+  diffVersion(master, version).length > 0

@@ -34,6 +34,8 @@ export interface CvPageOptions {
   notice?: string
   /** Address of the PDF, when downloading is allowed. */
   downloadUrl?: string
+  /** `false` leaves out the fonts, some 640 kB, for a page that already holds them. */
+  fonts?: boolean
 }
 
 /** Full HTML page of a CV (server-rendered, not indexable, without any script). */

@@ -16,3 +16,12 @@ HTMLElement.prototype.showPopover = function showPopover(this: HTMLElement) {
 
 // The sortable lists must be real lists in the tests: by default, this one is replaced by a stub.
 config.global.stubs = { ...config.global.stubs, TransitionGroup: false }
+
+// No layout either: nothing is resized, scrolled nor animated.
+globalThis.ResizeObserver = class {
+  observe(): void {}
+  unobserve(): void {}
+  disconnect(): void {}
+}
+Element.prototype.scrollIntoView = function scrollIntoView() {}
+globalThis.matchMedia = (query: string) => ({ matches: false, media: query }) as MediaQueryList

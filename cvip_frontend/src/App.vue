@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** Shared layout: skip link, folding side bar (bottom bar on a phone) with the navigation of the user, their account menu, and the current view. */
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import { KeyRound, LogOut, Menu, PanelLeftClose, PanelLeftOpen } from '@lucide/vue'
 import { ROLE_LABELS } from '@/api/auth/auth.api'
@@ -20,7 +20,16 @@ const router = useRouter()
 const route = useRoute()
 const { announcement } = useAnnouncer()
 
-const folded = useStoredFlag('cvip.sidebar-folded')
+/** Choice of the user for most pages, and for the wide ones, which open with the bar folded. */
+const foldedElsewhere = useStoredFlag('cvip.sidebar-folded')
+const unfoldedOnWide = ref(false)
+const folded = computed({
+  get: () => (route.meta.wide ? !unfoldedOnWide.value : foldedElsewhere.value),
+  set: (value) => {
+    if (route.meta.wide) unfoldedOnWide.value = !value
+    else foldedElsewhere.value = value
+  },
+})
 const foldLabel = computed(() => (folded.value ? 'Déplier le menu' : 'Replier le menu'))
 
 // A bound URL: the compiler would turn a literal `src` into a module import, and this file is served as is from `public/`.
@@ -131,7 +140,10 @@ const accountActions = computed<MenuAction[]>(() => [
       </ActionMenu>
     </header>
     <main id="contenu" class="shell__content" tabindex="-1">
-      <RouterView />
+      <!-- One instance per record: going from one to another of the same page keeps nothing of the first. -->
+      <RouterView v-slot="{ Component, route: shown }">
+        <component :is="Component" :key="String(shown.params.id ?? '')" />
+      </RouterView>
     </main>
     <nav v-if="entries.length" class="bottombar" aria-label="Navigation principale">
       <RouterLink

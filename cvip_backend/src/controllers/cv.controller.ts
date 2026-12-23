@@ -2,17 +2,20 @@
 import type { Request, RequestHandler } from 'express'
 import type { CvVersion } from '../entities/CvVersion.ts'
 import {
+  getNewVersion,
   getReadCvDate,
-  getResyncOptions,
+  getResyncRequest,
   getShareRequest,
+  getVersionCopy,
   getVersionDraft,
-  getVersionName,
   getVersionUpdate,
   parseCvContent,
   toConsultantResponse,
   toIssuedShareResponse,
   toMasterCvResponse,
+  toResyncResponse,
   toShareResponse,
+  toVersionDiffResponse,
   toVersionResponse,
   toVersionSummaryResponse,
 } from '../mappers/cv.mapper.ts'
@@ -38,6 +41,7 @@ export interface CvController {
   handleCreateVersion: RequestHandler
   handleGetVersion: RequestHandler
   handleUpdateVersion: RequestHandler
+  handleDeleteVersion: RequestHandler
   handleDuplicateVersion: RequestHandler
   handleResyncVersion: RequestHandler
   handleDiffVersion: RequestHandler
@@ -99,7 +103,7 @@ export const createCvController = (service: CvService): CvController => ({
   },
 
   handleCreateVersion: async (req, res) => {
-    const version = await service.createVersion(currentUser(req), getId(req), getVersionName(req))
+    const version = await service.createVersion(currentUser(req), getId(req), getNewVersion(req))
     res.status(201).json(toVersionResponse(version))
   },
 
@@ -112,29 +116,32 @@ export const createCvController = (service: CvService): CvController => ({
   },
 
   handleUpdateVersion: async (req, res) => {
-    const version = await service.updateVersion(currentUser(req), getId(req), getVersionUpdate(req))
-    res.json(toVersionResponse(version))
+    const { version, outdated, consultantActive } = await service.updateVersion(
+      currentUser(req),
+      getId(req),
+      getVersionUpdate(req),
+    )
+    res.json(toVersionResponse(version, outdated, consultantActive))
+  },
+
+  handleDeleteVersion: async (req, res) => {
+    await service.deleteVersion(currentUser(req), getId(req))
+    res.status(204).end()
   },
 
   handleDuplicateVersion: async (req, res) => {
-    const version = await service.duplicateVersion(currentUser(req), getId(req))
+    const copy = getVersionCopy(req)
+    const version = await service.duplicateVersion(currentUser(req), getId(req), copy)
     res.status(201).json(toVersionResponse(version))
   },
 
   handleDiffVersion: async (req, res) => {
-    res.json({ sections: await service.diffVersion(currentUser(req), getId(req)) })
+    res.json(toVersionDiffResponse(await service.diffVersion(currentUser(req), getId(req))))
   },
 
   handleResyncVersion: async (req, res) => {
-    const { version, outdated, removedCategories } = await service.resyncVersion(
-      currentUser(req),
-      getId(req),
-      getResyncOptions(req),
-    )
-    res.json({
-      ...toVersionResponse(version, outdated),
-      removed_featured_categories: removedCategories,
-    })
+    const request = getResyncRequest(req)
+    res.json(toResyncResponse(await service.resyncVersion(currentUser(req), getId(req), request)))
   },
 
   handlePreviewVersion: async (req, res) => {

@@ -18,7 +18,7 @@ const dialog = ref<HTMLDialogElement | null>(null)
 const titleId = useId()
 /** Element that gets the focus back when the window closes. */
 let opener: HTMLElement | null = null
-/** Last button or link clicked: WebKit does not give the focus to a clicked button. */
+/** Last button or link clicked, which WebKit does not give the focus to. */
 let clicked: HTMLElement | null = null
 
 /** Remembers what was clicked last, in case it opens the window. */
@@ -31,8 +31,9 @@ async function sync(open: boolean): Promise<void> {
   const element = dialog.value
   if (!element) return
   if (open && !element.open) {
-    const active = document.activeElement
-    opener = active instanceof HTMLElement && active !== document.body ? active : clicked
+    const active = document.activeElement as HTMLElement | null
+    // WebKit gives the focus to what surrounds the clicked button, or to nothing.
+    opener = active === document.body || active?.contains(clicked) ? clicked : active
     element.showModal()
     await nextTick()
     const target =
@@ -46,7 +47,8 @@ async function sync(open: boolean): Promise<void> {
     const held =
       element.contains(document.activeElement) || document.activeElement === document.body
     element.close()
-    if (held && opener?.isConnected) opener.focus()
+    // What opened the window may be gone, with the access it cut: the focus then goes to the page.
+    if (held) (opener?.isConnected ? opener : document.getElementById('contenu'))?.focus()
     opener = null
   }
 }
@@ -132,7 +134,7 @@ onBeforeUnmount(() => document.removeEventListener('click', onClick, true))
 
   &__head {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     justify-content: space-between;
     gap: 0.625rem;
 

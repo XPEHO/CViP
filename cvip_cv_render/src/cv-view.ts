@@ -1,5 +1,10 @@
 /** View of a CV: what the XPEHO template draws, in reading order, computed once for the HTML page and the PDF. */
-import { CV_SECTION_IDS, MAX_FEATURED_CATEGORIES, MAX_SKILL_LEVEL } from './cv-document.ts'
+import {
+  CV_SECTION_IDS,
+  MAX_FEATURED_CATEGORIES,
+  MAX_SKILL_LEVEL,
+  TILE_SKILLS,
+} from './cv-document.ts'
 import type {
   CefrLevel,
   CvContact,
@@ -75,7 +80,7 @@ export interface CvView {
   name: string
   photoUrl: string | null
   jobTitle: string
-  /** Line under the title: years of experience and skills put forward. */
+  /** Line under the title: years of experience, empty when they are not known. */
   subtitle: string
   contact: CvContact | null
   /** Summary, in the card under the header (left out when hidden or empty). */
@@ -172,15 +177,6 @@ const experienceView = (experience: CvExperience): ExperienceView => ({
   environment: experience.skills,
 })
 
-/** Visible skills, those put forward first (in their order), then the others. */
-const orderedSkills = (skills: CvSkill[]): CvSkill[] => {
-  const visible = skills.filter((skill) => !skill.hidden)
-  return [
-    ...visible.filter((skill) => skill.featured),
-    ...visible.filter((skill) => !skill.featured),
-  ]
-}
-
 /** Skills grouped by category, categories in the order of their first skill. */
 const skillGroups = (skills: CvSkill[]) => {
   const groups = new Map<string, SkillView[]>()
@@ -208,16 +204,9 @@ type CvContent = CvDocument['content']
 /** Whether a section is shown in the version being rendered. */
 type IsVisible = (id: CvSectionId) => boolean
 
-/** Line under the job title: years of experience and skills put forward. */
-const subtitleOf = (content: CvContent, featured: CvSkill[]): string =>
-  [
-    content.yearsOfExperience === null
-      ? ''
-      : `${yearsLabel(content.yearsOfExperience)} d'expérience`,
-    featured.length ? `Spécialiste ${featured.map((skill) => skill.name).join(', ')}` : '',
-  ]
-    .filter(Boolean)
-    .join(' • ')
+/** Line under the job title: the years of experience, if known. */
+const subtitleOf = ({ yearsOfExperience }: CvContent): string =>
+  yearsOfExperience === null ? '' : `${yearsLabel(yearsOfExperience)} d'expérience`
 
 /** Key figures: the years of experience, then each featured category with its first skills. */
 const tilesOf = (content: CvContent, featuredCategories: string[], skills: CvSkill[]): CvTile[] => {
@@ -227,7 +216,8 @@ const tilesOf = (content: CvContent, featuredCategories: string[], skills: CvSki
   }
   for (const category of featuredCategories.slice(0, MAX_FEATURED_CATEGORIES)) {
     const names = skills.filter((skill) => skill.category === category).map((skill) => skill.name)
-    if (names.length > 0) tiles.push({ value: category, label: names.slice(0, 3).join(' / ') })
+    if (names.length > 0)
+      tiles.push({ value: category, label: names.slice(0, TILE_SKILLS).join(' / ') })
   }
   return tiles
 }
@@ -331,7 +321,7 @@ export const toCvView = (document: CvDocument, contact: CvContact | null = null)
   const hidden = new Set(layout.hidden)
   /** Whether a section is shown in this version. */
   const visible: IsVisible = (id) => !hidden.has(id)
-  const skills = orderedSkills(content.skills)
+  const skills = content.skills.filter((skill) => !skill.hidden)
 
   const sections: SectionView[] = []
   let trainingPlaced = false
@@ -354,10 +344,7 @@ export const toCvView = (document: CvDocument, contact: CvContact | null = null)
     photoUrl:
       !layout.anonymized && content.photoUrl?.startsWith('data:image/') ? content.photoUrl : null,
     jobTitle: content.jobTitle,
-    subtitle: subtitleOf(
-      content,
-      skills.filter((skill) => skill.featured),
-    ),
+    subtitle: subtitleOf(content),
     contact,
     summary: visible('summary') ? parseMarkdown(content.summary) : [],
     tiles: tilesOf(content, layout.featuredCategories, skills),

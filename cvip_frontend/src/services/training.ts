@@ -1,6 +1,7 @@
 /** Degrees and certifications of a CV seen as one list of entries: rows, counters, and edits that return a new content. */
 import type { CvContent } from '@/api/cv/cv.api'
-import { formatMonth, isExpired, isExpiringSoon } from './certification'
+import { formatMonth } from '@/utils/date'
+import { isExpired, isExpiringSoon } from './certification'
 import { putAt, removeAt } from './list'
 
 /** Section of an entry: initial education (degree) or continuing training and certification. */

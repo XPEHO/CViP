@@ -3,6 +3,7 @@ import { mount } from '@vue/test-utils'
 import { reactive } from 'vue'
 import type { CvContent } from '@/api/cv/cv.api'
 import CvContentForm from './CvContentForm.vue'
+import RichTextField from './RichTextField.vue'
 
 /** Fictitious CV with two skills and two experiences, to exercise the reordering. */
 function cv(): CvContent {
@@ -113,7 +114,10 @@ describe('CvContentForm', () => {
   it('saisit l’expertise IA et le type d’une expérience ; une nouvelle expérience est une mission', async () => {
     const { wrapper, model } = mountForm()
 
-    await wrapper.get('#ai-expertise').setValue('Revue de code assistée.')
+    const field = wrapper
+      .findAllComponents(RichTextField)
+      .find((candidate) => candidate.props('id') === 'ai-expertise')!
+    field.vm.$emit('update:modelValue', 'Revue de code assistée.')
     await wrapper.get('#kind-1').setValue('previous')
     await wrapper
       .findAll('button')

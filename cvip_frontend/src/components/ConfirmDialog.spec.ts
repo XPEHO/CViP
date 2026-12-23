@@ -49,4 +49,12 @@ describe('ConfirmDialog', () => {
     expect(wrapper.emitted('confirm')).toHaveLength(1)
     expect(wrapper.emitted('cancel')).toHaveLength(2)
   })
+
+  it('dit pourquoi l’action a été refusée, et ne la redemande pas pendant qu’elle court', async () => {
+    const wrapper = mountDialog()
+    await wrapper.setProps({ error: 'Serveur injoignable.', pending: true })
+    expect(wrapper.get('[role=alert]').text()).toBe('Serveur injoignable.')
+    const [confirm] = wrapper.findAll('button').reverse()
+    expect(confirm!.attributes('disabled')).toBeDefined()
+  })
 })

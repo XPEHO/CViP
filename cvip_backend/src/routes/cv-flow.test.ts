@@ -60,6 +60,24 @@ const loginFrom = async (address: string, email: string, password: string) => {
 /** Device cookie set by a successful unlock (`name=value`). */
 const cookieOf = (res: Response) => res.headers.get('set-cookie')?.split(';')[0] ?? ''
 
+/** Identifiers of the differences of a version with the master CV, all or without some sections. */
+const gapIds = async (versionId: string, except: string[] = []): Promise<string[]> => {
+  const { body } = await sales.get(`/versions/${versionId}/diff`)
+  return (body.sections as { section: string; entries: { id: string }[] }[])
+    .filter(({ section }) => !except.includes(section))
+    .flatMap(({ entries }) => entries.map(({ id }) => id))
+}
+
+/** Creates a client followed by the commercial; returns its identifier. */
+const newClient = async (name: string): Promise<string> => {
+  const { rows } = await database.pool.query<{ id: string }>(
+    `INSERT INTO client (name, owner_id)
+     SELECT $1, id FROM app_user WHERE email = 'commercial@example.com' RETURNING id`,
+    [name],
+  )
+  return rows[0]!.id
+}
+
 /** Creates a version of a new consultant and shares it; returns the version id and the issued links. */
 const shareNewVersion = async (tag: string, share: Record<string, unknown> = {}) => {
   const consultantId = await insertConsultant(database, `${tag}@example.com`)
@@ -420,22 +438,29 @@ describe('CV maître, version et partage', () => {
     assert.match(preview.body, /Expertise IA/)
     assert.match(preview.body, /Expériences antérieures/)
 
-    // The commercial rewrites the title and summary, puts a skill forward and reorders the experiences.
+    // The commercial rewrites the title and summary, and reorders the skills and the experiences.
     const { content } = updated.body
     const adapted = await sales.patch(`/versions/${version.body.id}`, {
       content: {
         ...content,
         job_title: 'Tech lead Vue',
         summary: 'Synthèse **réécrite** pour l’appel d’offres.',
-        skills: [content.skills[0], { ...content.skills[1], featured: true }],
+        skills: [content.skills[1], content.skills[0]],
+        sectors: ['Banque', 'Finance durable'],
         experiences: [content.experiences[1], content.experiences[0]],
       },
     })
     assert.equal(adapted.status, 200, JSON.stringify(adapted.body))
     assert.equal(adapted.body.content.job_title, 'Tech lead Vue')
     assert.equal(adapted.body.content.summary, 'Synthèse **réécrite** pour l’appel d’offres.')
-    assert.equal(adapted.body.content.skills[0].featured, undefined)
-    assert.equal(adapted.body.content.skills[1].featured, true)
+    assert.deepEqual(
+      adapted.body.content.skills.map((s: { name: string }) => s.name),
+      ['PostgreSQL', 'Vue.js'],
+    )
+    // A version names the sectors as it likes, only the master CV follows the referential.
+    assert.deepEqual(adapted.body.content.sectors, ['Banque', 'Finance durable'])
+    // Rewriting is not a difference: the master CV did not change.
+    assert.equal(adapted.body.outdated, false)
     assert.deepEqual(
       adapted.body.content.experiences.map((e: { company: string }) => e.company),
       ['Autre client', 'Client fictif'],
@@ -444,7 +469,8 @@ describe('CV maître, version et partage', () => {
     assert.match(rewritten, /Tech lead Vue/)
     // The Markdown markers must be gone, not shown.
     assert.match(rewritten, /Synthèse <strong>réécrite<\/strong>/)
-    assert.match(rewritten, /Spécialiste PostgreSQL/)
+    assert.ok(rewritten.indexOf('PostgreSQL') < rewritten.lastIndexOf('Vue.js'))
+    assert.doesNotMatch(rewritten, /Spécialiste/)
     // Whatever their order, missions come first and previous positions in their own section.
     const positions = [
       'Parcours professionnel',
@@ -478,8 +504,10 @@ describe('CV maître, version et partage', () => {
     const titles = (gap.body.sections as { section: string; entries: unknown[] }[]).find(
       (section) => section.section === 'jobTitle',
     )
+    const [id] = await gapIds(version.body.id)
     assert.deepEqual(titles?.entries, [
       {
+        id,
         kind: 'modified',
         changes: [{ field: 'jobTitle', before: 'Tech lead Vue', after: 'Architecte' }],
       },
@@ -569,7 +597,7 @@ describe('CV maître, version et partage', () => {
     assert.match(decodeURIComponent(disposition), /Łukasiewicz-Œuvre_énergie\.pdf/)
   })
 
-  test('une version se resynchronise avec le CV maître en gardant les choix du commercial', async () => {
+  test('une version reprend ou garde ses écarts un par un, avec les choix du commercial', async () => {
     const consultantId = await insertConsultant(database, 'resync@example.com')
     const mission = (company: string, start: string, description = '') => ({
       company,
@@ -611,7 +639,7 @@ describe('CV maître, version et partage', () => {
       content: {
         ...content,
         summary: 'Synthèse réécrite.',
-        skills: [{ ...content.skills[0], featured: true }, content.skills[1]],
+        skills: [content.skills[1], content.skills[0]],
         experiences: [{ ...content.experiences[1], hidden: true }, content.experiences[0]],
       },
       layout: { ...created.body.layout, featured_categories: ['Front-end'], anonymized: true },
@@ -634,27 +662,23 @@ describe('CV maître, version et partage', () => {
     )
     assert.equal((await sales.get(versionPath)).body.outdated, true)
 
-    // Only those who write versions resynchronize them.
+    // Only those who write versions take the differences.
     await createAccount(database, 'rh-resync@example.com', ['hr'])
     const hr = await signIn(api, 'rh-resync@example.com')
-    assert.equal((await hr.post(`${versionPath}/resync`, {})).body.code, 'FORBIDDEN')
+    assert.equal((await hr.post(`${versionPath}/resync`, { take: [] })).body.code, 'FORBIDDEN')
 
-    const resynced = await sales.post(`${versionPath}/resync`, {})
+    const take = await gapIds(created.body.id)
+    const resynced = await sales.post(`${versionPath}/resync`, { take })
     assert.equal(resynced.status, 200, JSON.stringify(resynced.body))
-    assert.equal(resynced.body.outdated, false)
     assert.deepEqual(resynced.body.removed_featured_categories, [])
     const { content: merged, layout } = resynced.body
     assert.equal(merged.summary, 'Synthèse réécrite.')
     assert.deepEqual(
-      merged.skills.map((s: { name: string; category: string | null; featured?: boolean }) => [
-        s.name,
-        s.category,
-        s.featured === true,
-      ]),
+      merged.skills.map((s: { name: string; category: string | null }) => [s.name, s.category]),
       [
-        ['Resync-Vue', 'Front-end', true],
-        ['Resync-Node', 'Full-Stack', false],
-        ['Resync-Go', null, false],
+        ['Resync-Node', 'Full-Stack'],
+        ['Resync-Vue', 'Front-end'],
+        ['Resync-Go', null],
       ],
     )
     assert.deepEqual(
@@ -671,37 +695,110 @@ describe('CV maître, version et partage', () => {
     )
     assert.deepEqual(layout.featured_categories, ['Front-end'])
     assert.equal(layout.anonymized, true)
+    // Nothing is written until the version is saved, with the differences then decided.
+    assert.deepEqual((await sales.get(versionPath)).body.content, adapted.body.content)
+    const saved = await sales.patch(versionPath, { content: merged, layout, settled_gaps: take })
+    assert.equal(saved.status, 200, JSON.stringify(saved.body))
+    assert.equal(saved.body.outdated, false)
+    assert.deepEqual(saved.body.content, merged)
     const listed = await sales.get(`/consultants/${consultantId}/versions`)
     assert.equal(listed.body[0].outdated, false)
     // The master CV is left untouched.
     const master = await admin.get(`/consultants/${consultantId}/cv`)
     assert.equal(master.body.content.summary, 'Synthèse du CV maître.')
 
-    // A category no longer carried by a skill shown leaves the tiles; the texts may come back too.
-    await sales.patch(versionPath, {
+    // The master summary changes: refused, it stays as rewritten and no longer counts…
+    const { content: current } = master.body
+    const path = `/consultants/${consultantId}/cv`
+    await admin.put(path, { content: { ...current, summary: 'Autre synthèse.' } })
+    const [gap] = await gapIds(created.body.id)
+    assert.ok(gap)
+    const kept = await sales.patch(versionPath, { settled_gaps: [gap] })
+    assert.equal(kept.body.outdated, false)
+    assert.equal(kept.body.content.summary, 'Synthèse réécrite.')
+    // … until the master CV changes there again; the identifier of the former difference is then refused.
+    await admin.put(path, { content: { ...current, summary: 'Encore une autre.' } })
+    assert.equal((await sales.get(versionPath)).body.outdated, true)
+    const stale = await sales.post(`${versionPath}/resync`, { take: [gap] })
+    assert.equal(stale.status, 409)
+    assert.equal(stale.body.code, 'VERSION_GAP_CHANGED')
+
+    // A category no longer carried by a skill shown leaves the tiles.
+    const taken = await sales.post(`${versionPath}/resync`, {
+      take: await gapIds(created.body.id),
       content: {
         ...merged,
-        skills: [{ ...merged.skills[0], hidden: true }, ...merged.skills.slice(1)],
+        skills: merged.skills.map((s: { name: string }) =>
+          s.name === 'Resync-Vue' ? { ...s, hidden: true } : s,
+        ),
       },
     })
-    const withTexts = await sales.post(`${versionPath}/resync`, { include_texts: true })
-    assert.equal(withTexts.status, 200, JSON.stringify(withTexts.body))
-    assert.equal(withTexts.body.content.summary, 'Synthèse du CV maître.')
-    assert.deepEqual(withTexts.body.layout.featured_categories, [])
-    assert.deepEqual(withTexts.body.removed_featured_categories, ['Front-end'])
+    assert.equal(taken.status, 200, JSON.stringify(taken.body))
+    assert.equal(taken.body.content.summary, 'Encore une autre.')
+    assert.deepEqual(taken.body.layout.featured_categories, [])
+    assert.deepEqual(taken.body.removed_featured_categories, ['Front-end'])
 
-    for (const body of [{ include_texts: 'oui' }, { autre: true }]) {
+    for (const body of [{}, { take: ['x'] }, { take: [], autre: true }]) {
       const refused = await sales.post(`${versionPath}/resync`, body)
       assert.equal(refused.body.code, 'VALIDATION_ERROR', JSON.stringify(body))
     }
-    const missing = await sales.post(`/versions/${crypto.randomUUID()}/resync`, {})
+    const missing = await sales.post(`/versions/${crypto.randomUUID()}/resync`, { take: [] })
     assert.equal(missing.body.code, 'VERSION_NOT_FOUND')
 
-    // Once sent, the version is what the client received: it is duplicated rather than resynchronized.
+    // Once sent, the version is what the client received: it is duplicated rather than brought up to date.
     await sales.patch(versionPath, { status: 'sent' })
-    const locked = await sales.post(`${versionPath}/resync`, {})
-    assert.equal(locked.status, 409)
-    assert.equal(locked.body.code, 'VERSION_LOCKED')
+    for (const locked of [
+      await sales.post(`${versionPath}/resync`, { take: [] }),
+      await sales.patch(versionPath, { settled_gaps: [] }),
+    ]) {
+      assert.equal(locked.status, 409)
+      assert.equal(locked.body.code, 'VERSION_LOCKED')
+    }
+    // The copy still has the same difference to decide.
+    const copy = await sales.post(`${versionPath}/duplicate`)
+    assert.equal((await gapIds(copy.body.id)).length, 1)
+  })
+
+  test('une version garde le client choisi, visible du consultant, puis figé après l’envoi', async () => {
+    const consultantId = await insertConsultant(database, 'client-version@example.com')
+    await createAccount(database, 'client-version@example.com', ['consultant'], consultantId)
+    const owner = await signIn(api, 'client-version@example.com')
+    const [alpha, beta, archived] = [
+      await newClient('Client Alpha'),
+      await newClient('Client Beta'),
+      await newClient('Client archivé'),
+    ]
+    await database.pool.query('UPDATE client SET archived_at = now() WHERE id = $1', [archived])
+    const versions = `/consultants/${consultantId}/versions`
+
+    for (const client_id of [archived, crypto.randomUUID()]) {
+      const refused = await sales.post(versions, { name: 'AO', client_id })
+      assert.equal(refused.status, 400)
+      assert.equal(refused.body.code, 'VERSION_INVALID_REFERENCE')
+    }
+    const created = await sales.post(versions, { name: 'AO', client_id: alpha })
+    assert.equal(created.status, 201, JSON.stringify(created.body))
+    assert.deepEqual(created.body.client, { id: alpha, name: 'Client Alpha' })
+    const path = `/versions/${created.body.id}`
+    assert.equal((await owner.get(versions)).body[0].client.name, 'Client Alpha')
+
+    const refused = await sales.patch(path, { client_id: archived })
+    assert.equal(refused.body.code, 'VERSION_INVALID_REFERENCE')
+    const changed = await sales.patch(path, { client_id: beta })
+    assert.deepEqual(changed.body.client, { id: beta, name: 'Client Beta' })
+    assert.equal((await sales.patch(path, { client_id: null })).body.client, null)
+    await sales.patch(path, { client_id: beta, status: 'sent' })
+    assert.equal((await sales.patch(path, { client_id: alpha })).body.code, 'VERSION_LOCKED')
+
+    // The client was archived since: a copy keeps it, but no other version takes it.
+    await database.pool.query('UPDATE client SET archived_at = now() WHERE id = $1', [beta])
+    const copy = await sales.post(`${path}/duplicate`)
+    assert.equal(copy.status, 201, JSON.stringify(copy.body))
+    assert.equal(copy.body.client.id, beta)
+    const renamed = await sales.patch(`/versions/${copy.body.id}`, { name: 'X', client_id: beta })
+    assert.equal(renamed.status, 200, JSON.stringify(renamed.body))
+    const other = await sales.post(`${path}/duplicate`, { name: 'Suite', client_id: alpha })
+    assert.deepEqual([other.body.name, other.body.client.id], ['Suite', alpha])
   })
 
   test('enregistrer le CV maître sans rien changer ne change ni sa date ni l’écart de ses versions', async () => {
@@ -762,12 +859,16 @@ describe('CV maître, version et partage', () => {
       assert.equal((await sales.get(versionPath)).body.outdated, false)
     }
 
-    // A change in any part of the document counts, down to the order of a section.
+    // The order of a version is its own: reordering the master CV changes nothing there.
+    const reversed = { ...before.content, skills: [...before.content.skills].reverse() }
+    assert.equal((await admin.put(path, { content: reversed })).status, 200)
+    assert.equal((await sales.get(versionPath)).body.outdated, false)
+
+    // Any other change counts.
     const { content } = before
     const changes = [
       { summary: 'Autre synthèse.' },
       { skills: [{ ...content.skills[0], years: 3 }, content.skills[1]] },
-      { skills: [...content.skills].reverse() },
       { languages: [{ code: 'en', level: 'C1' }] },
       { education: [] },
       { certifications: [{ ...content.certifications[0], expires_on: '2030-03-01' }] },
@@ -775,9 +876,9 @@ describe('CV maître, version et partage', () => {
       { sectors: [] },
     ]
     for (const change of changes) {
-      // Back to the initial CV, and a version copied from it: each change is judged on its own.
+      // Back to the initial CV: each change is judged on its own.
       assert.equal((await admin.put(path, { content: initial })).status, 200)
-      assert.equal((await sales.post(`${versionPath}/resync`, {})).body.outdated, false)
+      assert.equal((await sales.get(versionPath)).body.outdated, false)
       const saved = await admin.put(path, { content: { ...content, ...change } })
       assert.equal(saved.status, 200, JSON.stringify(saved.body))
       assert.equal((await sales.get(versionPath)).body.outdated, true, JSON.stringify(change))
@@ -1327,7 +1428,7 @@ describe('version envoyée ou archivée', () => {
       `SELECT count(*)::int AS count FROM share_recipient WHERE email = 'robin-verrou-archivee@client.example'`,
     )
     assert.equal(stored.rows[0]?.count, 0)
-    assert.equal((await sales.post(`${path}/resync`, {})).body.code, 'VERSION_LOCKED')
+    assert.equal((await sales.post(`${path}/resync`, { take: [] })).body.code, 'VERSION_LOCKED')
   })
 
   test('archiver un brouillon, ou dupliquer une version archivée, donne une copie en brouillon', async () => {
@@ -1341,6 +1442,38 @@ describe('version envoyée ou archivée', () => {
     assert.equal(copy.body.status, 'draft')
     const edited = await sales.patch(`/versions/${copy.body.id}`, { content: copy.body.content })
     assert.equal(edited.status, 200, JSON.stringify(edited.body))
+  })
+
+  test('une version archivée se supprime avec ses partages et leurs consultations', async () => {
+    const { versionId, links } = await shareNewVersion('suppression')
+    const path = `/versions/${versionId}`
+    const [link] = links
+    assert.ok(link)
+    const cookie = cookieOf(await unlock(link.path, link.password))
+    assert.equal((await visit(link.path, { headers: { cookie } })).status, 200)
+    await unlock(link.path, 'faux')
+
+    const early = await sales.delete(path)
+    assert.equal(early.status, 409)
+    assert.equal(early.body.code, 'VERSION_NOT_ARCHIVED')
+    await sales.patch(path, { status: 'archived' })
+    assert.equal((await api.delete(path)).status, 401)
+    const hr = await createAccount(database, 'rh-suppression@example.com', ['hr'])
+    assert.ok(hr)
+    const forbidden = await (await signIn(api, 'rh-suppression@example.com')).delete(path)
+    assert.equal(forbidden.body.code, 'FORBIDDEN')
+
+    assert.equal((await sales.delete(path)).status, 204)
+    assert.equal((await sales.get(path)).body.code, 'VERSION_NOT_FOUND')
+    assert.equal((await sales.delete(path)).body.code, 'VERSION_NOT_FOUND')
+    assert.equal((await visit(link.path)).status, 404)
+    const left = await database.pool.query(
+      `SELECT 1 FROM share_recipient WHERE id = $1
+       UNION ALL SELECT 1 FROM share_view WHERE recipient_id = $1
+       UNION ALL SELECT 1 FROM share_attempt WHERE recipient_id = $1`,
+      [link.id],
+    )
+    assert.equal(left.rowCount, 0)
   })
 
   test('un lien resté actif sur une version archivée avant la règle répond « n’est plus disponible »', async () => {

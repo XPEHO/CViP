@@ -19,6 +19,15 @@ export class VersionNotFoundError extends Error {}
 /** The version was sent or archived: its content stays what the client received, a duplicate takes the changes. */
 export class VersionLockedError extends Error {}
 
+/** The client given to a version is unknown or archived. */
+export class VersionInvalidReferenceError extends Error {}
+
+/** The version is not archived: only an archived version is deleted. */
+export class VersionNotArchivedError extends Error {}
+
+/** A difference to take no longer exists: the master CV changed since the differences were read. */
+export class VersionGapChangedError extends Error {}
+
 /** The consultant was deactivated: their versions are still readable, but no longer written or shared. */
 export class ConsultantInactiveError extends Error {}
 

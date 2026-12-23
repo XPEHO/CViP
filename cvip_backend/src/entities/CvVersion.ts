@@ -1,6 +1,16 @@
 /** Entity of a commercial version of a CV. */
 import type { CvContent, CvLayout } from 'cvip_cv_render'
-import { Column, CreateDateColumn, Entity, PrimaryGeneratedColumn, UpdateDateColumn } from 'typeorm'
+import {
+  Column,
+  CreateDateColumn,
+  Entity,
+  JoinColumn,
+  ManyToOne,
+  PrimaryGeneratedColumn,
+  UpdateDateColumn,
+} from 'typeorm'
+import type { Relation } from 'typeorm'
+import { Client } from './Client.ts'
 
 /** Values of the PostgreSQL enumeration `cv_version_status`. */
 export const CV_VERSION_STATUSES = ['draft', 'ready', 'sent', 'archived'] as const
@@ -17,6 +27,15 @@ export class CvVersion {
   @Column({ name: 'consultant_id', type: 'uuid' })
   consultantId!: string
 
+  /** Client the version is prepared for, if any. */
+  @Column({ name: 'client_id', type: 'uuid', nullable: true })
+  clientId!: string | null
+
+  /** Only loaded on request. */
+  @ManyToOne(() => Client)
+  @JoinColumn({ name: 'client_id' })
+  client?: Relation<Client> | null
+
   @Column({ type: 'text' })
   name!: string
 
@@ -32,6 +51,10 @@ export class CvVersion {
   /** Format of `content` and `layout` (`CV_DOCUMENT_FORMAT` when written). */
   @Column({ name: 'document_format', type: 'smallint' })
   documentFormat!: number
+
+  /** Content of the master CV the version was last compared to; what changed there since is a difference. Only read on request: the shared pages have no use for it. */
+  @Column({ name: 'source_content', type: 'jsonb', select: false })
+  sourceContent!: CvContent
 
   @Column({ name: 'source_updated_at', type: 'timestamptz' })
   sourceUpdatedAt!: Date

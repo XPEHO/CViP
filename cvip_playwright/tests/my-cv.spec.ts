@@ -30,7 +30,7 @@ test.describe('Mon CV', () => {
     await expect(page.getByRole('region', { name: 'Compétences' })).toContainText('Scrum')
     const training = page.getByRole('region', { name: 'Études & formations' })
     await expect(training).toContainText('Master fictif')
-    await expect(page.getByLabel('Intitulé de poste')).toHaveValue('Product Owner')
+    await expect(page.getByLabel('Titre du CV')).toHaveValue('Product Owner')
     await expect(page.getByLabel("Années d'expérience")).toHaveValue('12')
   })
 
@@ -47,7 +47,7 @@ test.describe('Mon CV', () => {
       '/mon-cv',
     )
 
-    await page.getByLabel('Intitulé de poste').fill('Responsable produit')
+    await page.getByLabel('Titre du CV').fill('Responsable produit')
     await page.getByRole('button', { name: 'Enregistrer' }).click()
 
     await expect(page.getByRole('status')).toHaveText('CV enregistré.')
@@ -110,7 +110,7 @@ test.describe('Mon CV', () => {
     await page.getByRole('button', { name: 'Mon CV est à jour' }).click()
 
     await expect(page.getByRole('status')).toContainText('modifié depuis que vous l’avez ouvert')
-    await expect(page.getByLabel('Intitulé de poste')).toHaveValue('Intitulé posé par un autre')
+    await expect(page.getByLabel('Titre du CV')).toHaveValue('Intitulé posé par un autre')
     await expect(page.getByText(/À jour, confirmé le/)).toBeHidden()
     expect(calls.find((call) => call.path === '/consultants/c1/cv/confirm')?.body).toEqual({
       updated_at: expect.any(String),
@@ -140,11 +140,11 @@ test.describe('Mon CV', () => {
   }) => {
     await openAs(page, user('consultant'), ROUTES, '/mon-cv')
     const button = page.getByRole('button', { name: 'Mon CV est à jour' })
-    const field = page.getByLabel('Intitulé de poste')
+    const field = page.getByLabel('Titre du CV')
     await expect(button).toBeEnabled()
     const before = (await field.boundingBox())?.y
 
-    await page.getByLabel('Intitulé de poste').fill('Responsable produit')
+    await page.getByLabel('Titre du CV').fill('Responsable produit')
 
     await expect(button).toBeDisabled()
     expect((await field.boundingBox())?.y).toBe(before)
@@ -163,7 +163,9 @@ test.describe('Mon CV', () => {
       '/mon-cv',
     )
 
-    await page.getByLabel("Usage professionnel de l'IA").fill('Revue de code assistée par IA.')
+    await page
+      .getByRole('textbox', { name: "Usage professionnel de l'IA" })
+      .fill('Revue de code assistée par IA.')
     await expect(page.getByLabel('Type')).toHaveValue('mission')
     await page.getByLabel('Type').selectOption({ label: 'Expérience antérieure' })
     await page.getByRole('button', { name: 'Enregistrer' }).click()
@@ -180,7 +182,7 @@ test.describe('Mon CV', () => {
     page,
   }) => {
     await openAs(page, user('consultant'), ROUTES, '/mon-cv')
-    const title = page.getByLabel('Intitulé de poste')
+    const title = page.getByLabel('Titre du CV')
     await title.fill('Responsable produit')
     const link = page.getByRole('link', { name: 'Gérer les formations et certifications' })
 
@@ -217,7 +219,7 @@ test.describe('Mon CV', () => {
 
   test('redemande avant de quitter, même après un Échap répété', async ({ page }) => {
     await openAs(page, user('consultant'), ROUTES, '/mon-cv')
-    await page.getByLabel('Intitulé de poste').fill('Responsable produit')
+    await page.getByLabel('Titre du CV').fill('Responsable produit')
     const dialog = page.getByRole('dialog', { name: 'Quitter sans enregistrer ?' })
     const link = page.getByRole('link', { name: 'Gérer les formations et certifications' })
 
@@ -269,7 +271,7 @@ test.describe('Mon CV', () => {
       '/mon-cv',
     )
 
-    await page.getByLabel('Intitulé de poste').fill('Responsable produit')
+    await page.getByLabel('Titre du CV').fill('Responsable produit')
     await page.getByRole('button', { name: 'Prévisualiser en HTML' }).click()
 
     const frame = page.frameLocator('iframe[title="Aperçu de mon CV"]')

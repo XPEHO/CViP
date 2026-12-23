@@ -209,7 +209,7 @@ test.describe('navigation et repères', () => {
       },
       '/mon-cv',
     )
-    await page.getByLabel('Intitulé de poste').fill('Responsable produit')
+    await page.getByLabel('Titre du CV').fill('Responsable produit')
     await page.route(/\/assets\/MySkillsView-[^/]+\.js$/, (route) => route.abort())
     let asked = 0
     page.on('dialog', (dialog) => {
@@ -228,7 +228,7 @@ test.describe('navigation et repères', () => {
     await link.click()
     await leave.click()
     await expect.poll(() => asked).toBe(2)
-    await expect(page.getByLabel('Intitulé de poste')).toHaveValue('Responsable produit')
+    await expect(page.getByLabel('Titre du CV')).toHaveValue('Responsable produit')
   })
 
   test('un rôle sans droit sur la page est renvoyé vers son écran', async ({ page }) => {

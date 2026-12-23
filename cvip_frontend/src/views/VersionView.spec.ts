@@ -1,18 +1,42 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import type { VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
+import { listAllClients } from '@/api/clients/clients.api'
+import type { ClientSummary } from '@/api/clients/clients.api'
 import * as cvApi from '@/api/cv/cv.api'
-import type { CvContent, CvVersion, Share } from '@/api/cv/cv.api'
+import type { CvContent, CvVersion, DiffSection, Share } from '@/api/cv/cv.api'
 import { ApiError } from '@/api/core/api-error'
+import RichTextField from '@/components/RichTextField.vue'
+import { useToast } from '@/composables/useToast'
 import { RouteName } from '@/router/route-name'
 import { useSessionStore } from '@/stores/session'
 import VersionView from './VersionView.vue'
 
-vi.mock('@/api/cv/cv.api')
+vi.mock('@/api/cv/cv.api', async (original) => ({
+  ...(await original<typeof import('@/api/cv/cv.api')>()),
+  createShare: vi.fn<typeof cvApi.createShare>(),
+  deleteVersion: vi.fn<typeof cvApi.deleteVersion>(),
+  duplicateVersion: vi.fn<typeof cvApi.duplicateVersion>(),
+  getVersion: vi.fn<typeof cvApi.getVersion>(),
+  getVersionDiff: vi.fn<typeof cvApi.getVersionDiff>(),
+  listShares: vi.fn<typeof cvApi.listShares>(),
+  previewVersion: vi.fn<typeof cvApi.previewVersion>(),
+  previewVersionDraft: vi.fn<typeof cvApi.previewVersionDraft>(),
+  resyncVersion: vi.fn<typeof cvApi.resyncVersion>(),
+  revokeRecipient: vi.fn<typeof cvApi.revokeRecipient>(),
+  revokeShare: vi.fn<typeof cvApi.revokeShare>(),
+  updateVersion: vi.fn<typeof cvApi.updateVersion>(),
+  versionPdf: vi.fn<typeof cvApi.versionPdf>(),
+}))
+vi.mock('@/api/clients/clients.api')
 vi.mock('@/api/core/http-client', () => ({
+  BASE_URL: '/api',
   setSessionExpiredHandler: vi.fn<(handler: (() => void) | null) => void>(),
 }))
+
+enableAutoUnmount(afterEach)
 
 const CONTENT: CvContent = {
   first_name: 'Camille',
@@ -22,8 +46,8 @@ const CONTENT: CvContent = {
   summary: 'Profil fictif.',
   ai_expertise: '',
   skills: [
-    { name: 'Vue', level: 4, years: 3 },
-    { name: 'Node', level: 3, years: 2 },
+    { name: 'Vue', category: 'Web', level: 4, years: 3 },
+    { name: 'Node', category: 'Serveur', level: 3, years: 2 },
   ],
   languages: [],
   education: [],
@@ -35,27 +59,29 @@ const CONTENT: CvContent = {
       title: 'Dev',
       start_date: '2020-01-01',
       end_date: null,
-      description: '',
+      description: 'Texte du maître',
       skills: [],
     },
   ],
-  sectors: [],
+  sectors: ['Banque'],
   interests: '',
 }
 
-/** Fictitious version, a fresh copy each time because the page edits it in place. */
+/** Fictitious version. */
 function version(values: Partial<CvVersion> = {}): CvVersion {
   return {
     id: 'v1',
     consultant_id: 'c1',
+    client: { id: 'cl1', name: 'Banque Gamma' },
     name: 'AO fictif',
     status: 'draft',
+    outdated: false,
     updated_at: '2027-01-05T10:00:00Z',
     content: structuredClone(CONTENT),
     layout: {
       order: ['summary', 'experience', 'skills'],
       hidden: [],
-      featured_categories: [],
+      featured_categories: ['Web'],
       anonymized: false,
     },
     ...values,
@@ -81,8 +107,23 @@ const SHARE: Share = {
   ],
 }
 
-/** Mounts the page for a user who may or may not write versions. */
-async function mountPage(canWrite = true) {
+const GAPS: DiffSection[] = [
+  {
+    section: 'summary',
+    entries: [
+      {
+        id: 'texte',
+        kind: 'modified',
+        changes: [{ field: 'summary', before: 'Profil fictif.', after: 'Profil **relu**.' }],
+      },
+    ],
+  },
+  { section: 'skills', entries: [{ id: 'comp', kind: 'added', name: 'Kafka' }] },
+]
+
+/** Mounts the page for a user who may or may not write versions, on a version with these values. */
+async function mountPage(values: Partial<CvVersion> = {}, canWrite = true) {
+  vi.mocked(cvApi.getVersion).mockImplementation(async (id) => version({ id, ...values }))
   const stub = { template: '<p>page</p>' }
   const router = createRouter({
     history: createMemoryHistory(),
@@ -105,806 +146,680 @@ async function mountPage(canWrite = true) {
     must_change_password: false,
     capabilities: canWrite ? ['readAllCvs', 'writeVersions'] : ['readAllCvs'],
   }
-  const wrapper = mount(VersionView, {
-    props: { id: 'v1' },
-    global: { plugins: [router, pinia] },
-    attachTo: document.body,
-  })
+  // Through the router: the guard of the unsaved changes only runs on a routed view.
+  const wrapper = mount(
+    // One instance per version, as the application shows them.
+    {
+      template:
+        '<RouterView v-slot="{ Component, route }"><component :is="Component" :key="route.params.id" /></RouterView>',
+    },
+    {
+      global: { plugins: [router, pinia] },
+      attachTo: document.body,
+    },
+  )
+  await flushPromises()
+  // The panel is loaded apart.
+  await vi.dynamicImportSettled()
   await flushPromises()
   return { wrapper, router }
 }
 
+/** Button with this text or accessible name, out of the windows unless one is given. */
+function button(wrapper: Pick<VueWrapper, 'findAll'>, name: string) {
+  const found = wrapper
+    .findAll('button')
+    .find((b) => b.text() === name || b.attributes('aria-label') === name)
+  if (!found) throw new Error(`Pas de bouton « ${name} »`)
+  return found
+}
+
+/** Window with this title, which must be open. */
+function openDialog(wrapper: VueWrapper, title: string) {
+  const dialog = wrapper.findAll('dialog[open]').find((d) => d.get('h2').text() === title)
+  if (!dialog) throw new Error(`Pas de fenêtre « ${title} » ouverte`)
+  return dialog
+}
+
+/** Runs an action of the « Autres actions » menu. */
+async function choose(wrapper: VueWrapper, label: string) {
+  await button(wrapper, 'Autres actions').trigger('click')
+  await wrapper
+    .findAll('[role=menuitem]')
+    .find((item) => item.text() === label)!
+    .trigger('click')
+  await flushPromises()
+}
+
+/** Labels of the actions of the menu. */
+async function menuOf(wrapper: VueWrapper): Promise<string[]> {
+  await button(wrapper, 'Autres actions').trigger('click')
+  return wrapper.findAll('[role=menuitem]').map((item) => item.text())
+}
+
+/** Text of the message at the bottom of the screen. */
+const toast = () => useToast().current.value?.text
+
 describe('VersionView', () => {
   beforeEach(() => {
     vi.resetAllMocks()
-    vi.mocked(cvApi.getVersion).mockImplementation(async () => version())
+    useToast().dismiss()
     vi.mocked(cvApi.previewVersion).mockResolvedValue('<p>rendu</p>')
+    vi.mocked(cvApi.previewVersionDraft).mockResolvedValue('<p>brouillon</p>')
     vi.mocked(cvApi.listShares).mockResolvedValue([])
-    vi.mocked(cvApi.publicLinkUrl).mockImplementation((path) => `https://exemple.test${path}`)
+    vi.mocked(cvApi.getVersionDiff).mockResolvedValue(GAPS)
+    vi.mocked(cvApi.updateVersion).mockImplementation(async (id, values) => {
+      const { content, layout, name, status } = { ...version(), ...values }
+      return version({ id, content, layout, name, status })
+    })
+    vi.mocked(listAllClients).mockResolvedValue([
+      { id: 'cl2', name: 'Enseigne Alpha' } as ClientSummary,
+    ])
   })
-
   afterEach(() => {
-    document.body.innerHTML = ''
+    vi.useRealTimers()
     vi.unstubAllGlobals()
   })
 
-  it('charge la version, son rendu et ses partages', async () => {
-    vi.mocked(cvApi.listShares).mockResolvedValue([SHARE])
-
+  it('montre le nom, le client, le statut et le CV de la version', async () => {
     const { wrapper } = await mountPage()
 
-    expect(wrapper.get('.page-header__subtitle').text()).toBe('AO fictif')
-    expect(wrapper.get('.page-header__eyebrow').text()).toContain('Camille Exemple')
+    expect(wrapper.get('h1').text()).toBe('AO fictif')
+    expect(wrapper.get('header').text()).toContain('Camille Exemple')
+    expect(wrapper.get('header').text()).toContain('Brouillon')
+    expect(wrapper.get('header').text()).toContain('pour Banque Gamma')
     expect(wrapper.get('iframe').attributes('srcdoc')).toBe('<p>rendu</p>')
-    expect(wrapper.text()).toContain('Alex Exemple')
-  })
-
-  it('prévient quand le CV maître a changé depuis la version', async () => {
-    vi.mocked(cvApi.getVersion).mockImplementation(async () => version({ outdated: true }))
-
-    const { wrapper } = await mountPage()
-
-    expect(wrapper.get('.alert').text()).toContain('Le CV maître a changé')
-  })
-
-  it('resynchronise la version avec le CV maître après confirmation', async () => {
-    vi.mocked(cvApi.getVersion).mockImplementation(async () =>
-      version({ outdated: true, layout: { ...version().layout, featured_categories: ['Data'] } }),
-    )
-    vi.mocked(cvApi.resyncVersion).mockResolvedValue({
-      ...version({ outdated: false }),
-      content: {
-        ...structuredClone(CONTENT),
-        skills: [{ name: 'Vue', category: 'Full-Stack', level: 4, years: 3 }],
-      },
-      removed_featured_categories: ['Data'],
-    })
-    vi.mocked(cvApi.previewVersion)
-      .mockResolvedValueOnce('<p>rendu</p>')
-      .mockResolvedValue('<p>à jour</p>')
-    const { wrapper } = await mountPage()
-    expect(wrapper.get('.alert').text()).toContain('Reporter dans cette version')
-
-    await wrapper.get('#resync-open').trigger('click')
-    const dialog = wrapper.get('dialog[aria-labelledby]')
-    expect(dialog.attributes('open')).toBeDefined()
-    expect(dialog.text()).toContain('garde vos choix')
-    await wrapper.get('#resync-texts').setValue(true)
-    await dialog
-      .findAll('button')
-      .find((b) => b.text() === 'Reporter dans cette version')!
-      .trigger('click')
-    await flushPromises()
-
-    expect(cvApi.resyncVersion).toHaveBeenCalledWith('v1', { include_texts: true })
-    expect(wrapper.find('.alert').exists()).toBe(false)
-    expect(wrapper.findAll('.categories label').map((label) => label.text())).toEqual([
-      'Full-Stack',
-    ])
-    expect(wrapper.get('iframe').attributes('srcdoc')).toBe('<p>à jour</p>')
-    expect(wrapper.get('output').text()).toBe(
-      'Version resynchronisée avec le CV maître. Catégorie retirée des tuiles : Data.',
-    )
-  })
-
-  it('dessine les écarts avec le CV maître dans les champs de la version', async () => {
-    vi.mocked(cvApi.getVersion).mockImplementation(async () =>
-      version({
-        outdated: true,
-        layout: { ...version().layout, order: ['summary', 'experience', 'skills', 'sectors'] },
-      }),
-    )
-    vi.mocked(cvApi.getVersionDiff).mockResolvedValue([
-      {
-        section: 'summary',
-        entries: [
-          {
-            kind: 'modified',
-            name: 'summary',
-            changes: [{ field: 'summary', before: 'Profil fictif.', after: 'Profil du maître.' }],
-          },
-        ],
-      },
-      { section: 'skills', entries: [{ kind: 'added', name: 'Kafka' }] },
-      { section: 'experiences', entries: [{ kind: 'removed', name: 'Client A (2020-01-01)' }] },
-      { section: 'sectors', entries: [{ kind: 'added', name: 'Banque' }] },
-    ])
-    const { wrapper } = await mountPage()
-
-    // Hidden, and not even read, until asked for.
     expect(cvApi.getVersionDiff).not.toHaveBeenCalled()
-    expect(wrapper.find('.gap').exists()).toBe(false)
-    expect(wrapper.get('#diff-toggle').text()).toBe('Afficher les écarts')
-
-    await wrapper.get('#diff-toggle').trigger('click')
-    await flushPromises()
-
-    expect(cvApi.getVersionDiff).toHaveBeenCalledWith('v1')
-
-    expect(wrapper.get('.gap').text()).toContain('du maître')
-    expect(wrapper.get('.gap').text()).toContain('Modifié dans le CV maître')
-    expect(wrapper.get('.skills .gap-box--added').text()).toContain('Kafka')
-    expect(wrapper.get('.skills .gap-box--added').text()).toContain('Ajouté au CV maître')
-    expect(wrapper.get('.experience.gap-box--removed').text()).toContain('Supprimé du CV maître')
-    // A section the editor does not edit is drawn under its row of the section list.
-    expect(wrapper.get('.sections .gap-box--added').text()).toContain('Banque')
-
-    await wrapper.get('#diff-toggle').trigger('click')
-
-    expect(wrapper.find('.gap').exists()).toBe(false)
-    expect(wrapper.find('.skills .gap-box--added').exists()).toBe(false)
-    expect(wrapper.find('.sections .gap-box').exists()).toBe(false)
-    expect(wrapper.get('#diff-toggle').text()).toBe('Afficher les écarts')
-  })
-
-  it('ne demande pas les écarts d’une version à jour', async () => {
-    const { wrapper } = await mountPage()
-
-    expect(cvApi.getVersionDiff).not.toHaveBeenCalled()
-    expect(wrapper.find('#diff-toggle').exists()).toBe(false)
-  })
-
-  it('propose d’afficher les écarts même quand la version est figée, sans « Reporter »', async () => {
-    vi.mocked(cvApi.getVersion).mockImplementation(async () =>
-      version({ status: 'sent', outdated: true }),
-    )
-    const { wrapper } = await mountPage()
-    expect(wrapper.find('#diff-toggle').exists()).toBe(true)
-    expect(wrapper.find('#resync-open').exists()).toBe(false)
-  })
-
-  it('annule le report sans rien changer et rend le focus au bouton', async () => {
-    vi.mocked(cvApi.getVersion).mockImplementation(async () => version({ outdated: true }))
-    const { wrapper } = await mountPage()
-
-    await wrapper.get('#resync-open').trigger('click')
-    const dialog = wrapper.get('dialog[aria-labelledby]')
-    await dialog
-      .findAll('button')
-      .find((b) => b.text() === 'Annuler')!
-      .trigger('click')
-    await flushPromises()
-
-    expect(dialog.attributes('open')).toBeUndefined()
-    expect(document.activeElement).toBe(wrapper.get('#resync-open').element)
-    expect(cvApi.resyncVersion).not.toHaveBeenCalled()
-  })
-
-  it('ne resynchronise pas une version envoyée ou archivée et propose de la dupliquer', async () => {
-    for (const status of ['sent', 'archived'] as const) {
-      vi.mocked(cvApi.getVersion).mockImplementation(async () =>
-        version({ status, outdated: true }),
-      )
-
-      const { wrapper } = await mountPage()
-
-      expect(wrapper.find('#resync-open').exists()).toBe(false)
-      expect(wrapper.get('.alert').text()).toContain('dupliquez-la')
-      wrapper.unmount()
-    }
-  })
-
-  describe('version envoyée', () => {
-    beforeEach(() => {
-      vi.mocked(cvApi.getVersion).mockImplementation(async () => version({ status: 'sent' }))
-      vi.mocked(cvApi.updateVersion).mockImplementation(async (_id, values) => ({
-        ...version({ status: 'sent' }),
-        ...values,
-      }))
-    })
-
-    it('s’affiche en lecture seule, sauf son nom et son statut, et propose de la dupliquer', async () => {
-      vi.mocked(cvApi.listShares).mockResolvedValue([SHARE])
-
-      const { wrapper } = await mountPage()
-
-      const [version_, content, layout] = wrapper.findAll('fieldset.card')
-      expect(version_!.attributes('disabled')).toBeUndefined()
-      expect(content!.attributes('disabled')).toBeDefined()
-      expect(layout!.attributes('disabled')).toBeDefined()
-      expect(wrapper.get('.locked-notice').text()).toContain('Version envoyée')
-      expect(wrapper.get('.locked-notice').text()).toContain('dupliquez-la')
-      expect(wrapper.findAll('#status option').map((o) => o.text())).toEqual([
-        'Envoyée',
-        'Archivée',
-      ])
-      expect(wrapper.find('#status').attributes('disabled')).toBeUndefined()
-      const labels = wrapper.findAll('.actions > button').map((b) => b.text())
-      expect(labels).toContain('Dupliquer')
-      expect(labels).not.toContain('Reporter dans cette version')
-      // Sharing to other recipients and revoking stay possible.
-      expect(wrapper.find('.share__new form').exists()).toBe(true)
-      expect(wrapper.find('button[aria-label^="Révoquer"]').exists()).toBe(true)
-    })
-
-    it('n’envoie que le nom et le statut à l’enregistrement', async () => {
-      const { wrapper } = await mountPage()
-
-      await wrapper.get('#name').setValue('AO renommé')
-      await wrapper.get('#version-form').trigger('submit')
-      await flushPromises()
-
-      expect(cvApi.updateVersion).toHaveBeenCalledWith('v1', { name: 'AO renommé', status: 'sent' })
-      expect(wrapper.get('output').text()).toBe('Version enregistrée.')
-    })
-
-    it('n’archive qu’après confirmation, qui prévient que les liens actifs seront coupés', async () => {
-      vi.mocked(cvApi.listShares).mockResolvedValue([SHARE])
-      const { wrapper } = await mountPage()
-
-      await wrapper.get('#status').setValue('archived')
-      await wrapper.get('#version-form').trigger('submit')
-
-      const dialog = wrapper.get('#archive-dialog')
-      expect(dialog.attributes('open')).toBeDefined()
-      expect(dialog.text()).toContain('Archiver cette version ?')
-      expect(dialog.text()).toContain('1 lien actif sera coupé')
-      expect(dialog.text()).toContain('n’est plus disponible')
-      expect(cvApi.updateVersion).not.toHaveBeenCalled()
-    })
-
-    it('annuler l’archivage ne change rien et garde le statut enregistré', async () => {
-      const { wrapper } = await mountPage()
-      await wrapper.get('#status').setValue('archived')
-      await wrapper.get('#version-form').trigger('submit')
-
-      await wrapper
-        .get('#archive-dialog')
-        .findAll('button')
-        .find((b) => b.text() === 'Annuler')!
-        .trigger('click')
-      await flushPromises()
-
-      expect(cvApi.updateVersion).not.toHaveBeenCalled()
-      expect((wrapper.get('#status').element as HTMLSelectElement).value).toBe('sent')
-    })
-
-    it('archive après confirmation : lien coupés, partage retiré, version en lecture seule', async () => {
-      const revoked: Share = {
-        ...SHARE,
-        revoked_at: '2027-02-01T00:00:00Z',
-        recipients: SHARE.recipients.map((r) => ({ ...r, revoked_at: '2027-02-01T00:00:00Z' })),
-      }
-      vi.mocked(cvApi.listShares).mockResolvedValueOnce([SHARE]).mockResolvedValue([revoked])
-      vi.mocked(cvApi.updateVersion).mockImplementation(async (_id, values) => ({
-        ...version({ status: 'sent' }),
-        ...values,
-      }))
-      const { wrapper } = await mountPage()
-      await wrapper.get('#status').setValue('archived')
-      await wrapper.get('#version-form').trigger('submit')
-
-      await wrapper
-        .get('#archive-dialog')
-        .findAll('button')
-        .find((b) => b.text() === 'Archiver')!
-        .trigger('click')
-      await flushPromises()
-
-      expect(cvApi.updateVersion).toHaveBeenCalledWith('v1', {
-        name: 'AO fictif',
-        status: 'archived',
-      })
-      expect(cvApi.listShares).toHaveBeenCalledTimes(2)
-      expect(wrapper.get('output').text()).toContain('liens sont coupés')
-      expect(wrapper.find('.share__new form').exists()).toBe(false)
-      expect(wrapper.get('.share__archived').text()).toContain('ne se partage plus')
-      expect(wrapper.get('.share__sent').text()).toContain('Révoqué')
-      expect(wrapper.get('#status').attributes('disabled')).toBeDefined()
-    })
-  })
-
-  describe('version archivée', () => {
-    beforeEach(() => {
-      vi.mocked(cvApi.getVersion).mockImplementation(async () => version({ status: 'archived' }))
-    })
-
-    it('ne se modifie que par son nom, ne se partage plus et se duplique', async () => {
-      vi.mocked(cvApi.updateVersion).mockImplementation(async (_id, values) => ({
-        ...version({ status: 'archived' }),
-        ...values,
-      }))
-      const { wrapper } = await mountPage()
-
-      expect(wrapper.get('.locked-notice').text()).toContain('Version archivée')
-      expect(wrapper.get('.locked-notice').text()).toContain('liens sont coupés')
-      expect(wrapper.findAll('#status option').map((o) => o.text())).toEqual(['Archivée'])
-      expect(wrapper.get('#status').attributes('disabled')).toBeDefined()
-      expect(wrapper.get('#name').attributes('disabled')).toBeUndefined()
-      expect(wrapper.find('.share__new form').exists()).toBe(false)
-      expect(wrapper.findAll('.actions > button').map((b) => b.text())).toContain('Dupliquer')
-
-      await wrapper.get('#name').setValue('Archive renommée')
-      await wrapper.get('#version-form').trigger('submit')
-      await flushPromises()
-
-      // Already archived: no confirmation, only the name and the status travel.
-      expect(wrapper.find('#archive-dialog[open]').exists()).toBe(false)
-      expect(cvApi.updateVersion).toHaveBeenCalledWith('v1', {
-        name: 'Archive renommée',
-        status: 'archived',
-      })
-    })
-  })
-
-  describe('consultant désactivé', () => {
-    it.each(['draft', 'ready', 'sent', 'archived'] as const)(
-      'une version %s passe en lecture seule, sans action d’écriture',
-      async (status) => {
-        vi.mocked(cvApi.getVersion).mockImplementation(async () =>
-          version({ status, outdated: true, consultant_active: false }),
-        )
-
-        const { wrapper } = await mountPage()
-
-        expect(wrapper.findAll('fieldset.card[disabled]')).toHaveLength(3)
-        expect(wrapper.findAll('.actions > button').map((b) => b.text())).toEqual([
-          'Prévisualiser en HTML',
-          'Exporter en PDF',
-        ])
-        expect(wrapper.find('#status-hint').exists()).toBe(false)
-        expect(wrapper.find('.share__new form').exists()).toBe(false)
-        expect(wrapper.get('.share__inactive').text()).toContain('ne se partage plus')
-      },
-    )
-
-    it('l’explique à la place des messages qui proposent de dupliquer ou de resynchroniser', async () => {
-      vi.mocked(cvApi.getVersion).mockImplementation(async () =>
-        version({ status: 'sent', outdated: true, consultant_active: false }),
-      )
-
-      const { wrapper } = await mountPage()
-
-      const alerts = wrapper.findAll('.alert')
-      expect(alerts).toHaveLength(1)
-      expect(alerts[0]!.text()).toContain('Consultant désactivé')
-      expect(alerts[0]!.text()).toContain('ne se modifie, ne se duplique ni ne se partage plus')
-      expect(alerts[0]!.text()).toContain('réactivation de son compte')
-      expect(wrapper.text()).not.toContain('dupliquez-la')
-      expect(wrapper.text()).not.toContain('Dupliquez-la')
-    })
-
-    it('l’explique aussi à qui ne peut que lire, sans parler de réactivation', async () => {
-      vi.mocked(cvApi.getVersion).mockImplementation(async () =>
-        version({ consultant_active: false }),
-      )
-
-      const { wrapper } = await mountPage(false)
-
-      expect(wrapper.get('.alert').text()).toContain('Consultant désactivé')
-      expect(wrapper.get('.alert').text()).not.toContain('réactivation')
-      expect(wrapper.find('.share__inactive').exists()).toBe(false)
-    })
-
-    it('un consultant actif ne change rien à la page', async () => {
-      vi.mocked(cvApi.getVersion).mockImplementation(async () =>
-        version({ consultant_active: true }),
-      )
-
-      const { wrapper } = await mountPage()
-
-      expect(wrapper.text()).not.toContain('Consultant désactivé')
-      expect(wrapper.find('#version-save').exists()).toBe(true)
-      expect(wrapper.find('.share__new form').exists()).toBe(true)
-    })
-  })
-
-  it('archiver un brouillon sans lien actif le dit dans la confirmation', async () => {
-    const { wrapper } = await mountPage()
-
-    await wrapper.get('#status').setValue('archived')
-    await wrapper.get('#version-form').trigger('submit')
-
-    expect(wrapper.get('#archive-dialog').text()).toContain('Aucun lien actif')
-  })
-
-  it('un brouillon enregistre toujours son contenu et sa présentation', async () => {
-    vi.mocked(cvApi.updateVersion).mockImplementation(async (_id, values) => ({
-      ...version(),
-      ...values,
-    }))
-    const { wrapper } = await mountPage()
-
-    await wrapper.get('#version-form').trigger('submit')
-    await flushPromises()
-
-    expect(Object.keys(vi.mocked(cvApi.updateVersion).mock.calls[0]![1]!).sort()).toEqual([
-      'content',
-      'layout',
-      'name',
-      'status',
-    ])
-  })
-
-  it('enregistre le nom, le statut, le contenu et la présentation modifiés', async () => {
-    vi.mocked(cvApi.updateVersion).mockImplementation(async (_id, values) => ({
-      ...version(),
-      ...values,
-    }))
-    const { wrapper } = await mountPage()
-
-    await wrapper.get('#name').setValue('AO Banque')
-    await wrapper.get('#status').setValue('ready')
-    await wrapper.get('#summary').setValue('Nouvelle synthèse.')
-    await wrapper.get('#anonymized').setValue(true)
-    await wrapper.get('#exp-0').setValue(false)
-    await wrapper.get('#skill-1').setValue(false)
-    await wrapper.get('#section-skills').setValue(false)
-    await wrapper
-      .get('button[aria-label="Déplacer Compétences"]')
-      .trigger('keydown', { key: 'ArrowUp' })
-    await wrapper.get('#version-form').trigger('submit')
-    await flushPromises()
-
-    const [id, values] = vi.mocked(cvApi.updateVersion).mock.calls[0]!
-    expect(id).toBe('v1')
-    expect(values).toMatchObject({ name: 'AO Banque', status: 'ready' })
-    expect(values!.content!.summary).toBe('Nouvelle synthèse.')
-    expect(values!.content!.experiences[0]!.hidden).toBe(true)
-    expect(values!.content!.skills[1]!.hidden).toBe(true)
-    expect(values!.layout).toEqual({
-      order: ['summary', 'skills', 'experience'],
-      hidden: ['skills'],
-      featured_categories: [],
-      anonymized: true,
-    })
-    expect(wrapper.get('output').text()).toBe('Version enregistrée.')
-    expect(cvApi.previewVersion).toHaveBeenCalledTimes(2)
-  })
-
-  it('actualise l’aperçu avec les modifications non enregistrées et le dit', async () => {
-    vi.mocked(cvApi.previewVersionDraft).mockResolvedValue('<p>brouillon</p>')
-    const { wrapper } = await mountPage()
-    expect(wrapper.text()).not.toContain('Aperçu non enregistré')
-
-    await wrapper.get('#summary').setValue('Synthèse en cours.')
-    const refresh = wrapper.findAll('button').find((b) => b.text() === 'Actualiser l’aperçu')!
-    await refresh.trigger('click')
-    await flushPromises()
-
-    const [id, draft] = vi.mocked(cvApi.previewVersionDraft).mock.calls[0]!
-    expect(id).toBe('v1')
-    expect(draft.content.summary).toBe('Synthèse en cours.')
-    expect(wrapper.get('iframe').attributes('srcdoc')).toBe('<p>brouillon</p>')
-    expect(wrapper.get('.preview__note').text()).toContain('Aperçu non enregistré')
-    expect(cvApi.updateVersion).not.toHaveBeenCalled()
-  })
-
-  it('« Prévisualiser en HTML » montre les modifications en cours', async () => {
-    vi.mocked(cvApi.previewVersionDraft).mockResolvedValue('<p>grand brouillon</p>')
-    HTMLDialogElement.prototype.showModal = vi.fn<() => void>()
-    const { wrapper } = await mountPage()
-
-    await wrapper.get('#summary').setValue('Synthèse en cours.')
-    await wrapper
-      .findAll('button')
-      .find((b) => b.text() === 'Prévisualiser en HTML')!
-      .trigger('click')
-    await flushPromises()
-
-    expect(cvApi.previewVersionDraft).toHaveBeenCalledOnce()
-    expect(wrapper.get('dialog iframe').attributes('srcdoc')).toBe('<p>grand brouillon</p>')
-  })
-
-  it('affiche l’erreur de la route d’aperçu sans casser la page', async () => {
-    vi.mocked(cvApi.previewVersionDraft).mockRejectedValue(
-      new ApiError('VALIDATION_ERROR', 400, 'Contenu invalide'),
-    )
-    const { wrapper } = await mountPage()
-
-    await wrapper
-      .findAll('button')
-      .find((b) => b.text() === 'Actualiser l’aperçu')!
-      .trigger('click')
-    await flushPromises()
-
-    expect(wrapper.get('output').text()).toContain('Contenu invalide')
-    expect(wrapper.get('iframe').attributes('srcdoc')).toBe('<p>rendu</p>')
-    expect(wrapper.find('.preview__note').exists()).toBe(false)
-  })
-
-  it('une version envoyée garde son aperçu enregistré, sans appel de brouillon', async () => {
-    vi.mocked(cvApi.getVersion).mockImplementation(async () => version({ status: 'sent' }))
-    const { wrapper } = await mountPage()
-
-    expect(wrapper.findAll('button').some((b) => b.text() === 'Actualiser l’aperçu')).toBe(false)
-    expect(cvApi.previewVersionDraft).not.toHaveBeenCalled()
-  })
-
-  it('réécrit le titre, met en avant une compétence et réordonne les expériences', async () => {
-    const second = { ...CONTENT.experiences[0]!, company: 'Client B', title: 'Tech lead' }
-    vi.mocked(cvApi.getVersion).mockImplementation(async () => {
-      const loaded = version()
-      loaded.content.experiences.push(structuredClone(second))
-      return loaded
-    })
-    vi.mocked(cvApi.updateVersion).mockImplementation(async (_id, values) => ({
-      ...version(),
-      ...values,
-    }))
-    const { wrapper } = await mountPage()
-
-    await wrapper.get('#job-title').setValue('Tech lead Vue')
-    await wrapper.get('#skill-featured-1').setValue(true)
-    await wrapper.get('button[aria-label="Descendre l’expérience Dev"]').trigger('click')
-    await wrapper.get('#version-form').trigger('submit')
-    await flushPromises()
-
-    const values = vi.mocked(cvApi.updateVersion).mock.calls[0]![1]!
-    expect(values.content!.job_title).toBe('Tech lead Vue')
-    expect(values.content!.skills.map((skill) => skill.featured)).toEqual([undefined, true])
-    expect(values.content!.experiences.map((e) => e.company)).toEqual(['Client B', 'Client A'])
-  })
-
-  it('ne met pas en avant une compétence masquée', async () => {
-    const { wrapper } = await mountPage()
-    const featured = wrapper.get<HTMLInputElement>('#skill-featured-0')
-    expect(featured.attributes('aria-label')).toBe('Mettre en avant Vue')
-    await featured.setValue(true)
-
-    await wrapper.get('#skill-0').setValue(false)
-
-    expect(featured.element.disabled).toBe(true)
-    expect(featured.element.checked).toBe(false)
-  })
-
-  it('met en avant 5 compétences au plus', async () => {
-    vi.mocked(cvApi.getVersion).mockImplementation(async () => {
-      const loaded = version()
-      loaded.content.skills = ['A', 'B', 'C', 'D', 'E', 'F'].map((name, i) => ({
-        name,
-        level: null,
-        years: null,
-        featured: i < 5,
-      }))
-      return loaded
-    })
-    const { wrapper } = await mountPage()
-    const last = wrapper.get<HTMLInputElement>('#skill-featured-5')
-    expect(last.element.disabled).toBe(true)
-    expect(wrapper.get('#featured-hint').text()).toContain('5 au plus')
-
-    await wrapper.get('#skill-featured-0').setValue(false)
-
-    expect(last.element.disabled).toBe(false)
-  })
-
-  it('explique d’où viennent les catégories quand aucune compétence affichée n’en a', async () => {
-    const { wrapper } = await mountPage()
-
-    expect(wrapper.text()).toContain('Catégories mises en avant')
-    expect(wrapper.find('.categories').exists()).toBe(false)
-    expect(wrapper.get('#categories-empty').text()).toContain('référentiel de compétences')
-    expect(wrapper.get('#categories-empty').text()).toContain('resynchronisation')
-  })
-
-  it('met en avant 3 catégories de compétences affichées au plus, pour les tuiles', async () => {
-    vi.mocked(cvApi.getVersion).mockImplementation(async () => {
-      const loaded = version()
-      loaded.content.skills = [
-        { name: 'Vue', category: 'Front-end', level: null, years: null },
-        { name: 'Node', category: 'Back-end', level: null, years: null },
-        { name: 'Docker', category: 'DevOps', level: null, years: null },
-        { name: 'Kafka', category: 'Data', level: null, years: null },
-        { name: 'Cobol', category: 'Legacy', level: null, years: null, hidden: true },
-        { name: 'React', category: 'Front-end', level: null, years: null },
-      ]
-      return loaded
-    })
-    vi.mocked(cvApi.updateVersion).mockImplementation(async (_id, values) => ({
-      ...version(),
-      ...values,
-    }))
-    const { wrapper } = await mountPage()
-
-    expect(wrapper.findAll('.categories label').map((label) => label.text())).toEqual([
-      'Front-end',
-      'Back-end',
-      'DevOps',
-      'Data',
-    ])
-    for (const i of [0, 2, 3]) await wrapper.get(`#category-${i}`).setValue(true)
-    expect(wrapper.get<HTMLInputElement>('#category-1').element.disabled).toBe(true)
-    await wrapper.get('#category-0').setValue(false)
-    expect(wrapper.get<HTMLInputElement>('#category-1').element.disabled).toBe(false)
-    await wrapper.get('#version-form').trigger('submit')
-    await flushPromises()
-
-    const values = vi.mocked(cvApi.updateVersion).mock.calls[0]![1]!
-    expect(values.layout!.featured_categories).toEqual(['DevOps', 'Data'])
-  })
-
-  it('retire une catégorie mise en avant dont toutes les compétences sont masquées', async () => {
-    vi.mocked(cvApi.getVersion).mockImplementation(async () => {
-      const loaded = version()
-      loaded.content.skills = [
-        { name: 'Vue', category: 'Front-end', level: null, years: null },
-        { name: 'Node', category: 'Back-end', level: null, years: null },
-        { name: 'Docker', category: 'DevOps', level: null, years: null },
-        { name: 'Kafka', category: 'Data', level: null, years: null },
-      ]
-      loaded.layout.featured_categories = ['Front-end', 'DevOps', 'Data']
-      return loaded
-    })
-    vi.mocked(cvApi.updateVersion).mockImplementation(async (_id, values) => ({
-      ...version(),
-      ...values,
-    }))
-    const { wrapper } = await mountPage()
-    expect(wrapper.get<HTMLInputElement>('#category-1').element.disabled).toBe(true)
-
-    await wrapper.get('#skill-3').setValue(false)
-
-    expect(wrapper.get<HTMLInputElement>('#category-1').element.disabled).toBe(false)
-    await wrapper.get('#version-form').trigger('submit')
-    await flushPromises()
-    const values = vi.mocked(cvApi.updateVersion).mock.calls[0]![1]!
-    expect(values.layout!.featured_categories).toEqual(['Front-end', 'DevOps'])
-  })
-
-  it('garde le profil en tête et déplace les formations, certifications et langues ensemble', async () => {
-    vi.mocked(cvApi.getVersion).mockImplementation(async () =>
-      version({
-        layout: {
-          order: ['summary', 'experience', 'education', 'skills', 'languages', 'certifications'],
-          hidden: [],
-          featured_categories: [],
-          anonymized: false,
-        },
-      }),
-    )
-    vi.mocked(cvApi.updateVersion).mockImplementation(async (_id, values) => ({
-      ...version(),
-      ...values,
-    }))
-    const { wrapper } = await mountPage()
-
-    expect(wrapper.find('button[aria-label="Déplacer Profil"]').exists()).toBe(false)
-    expect(wrapper.findAll('[data-sort-item] .sections__name').map((row) => row.text())).toEqual([
-      'Expériences',
-      'Formations, certifications & langues',
-      'Compétences',
-    ])
-    await wrapper.get('#section-languages').setValue(false)
-    await wrapper
-      .get('button[aria-label="Déplacer Formations, certifications & langues"]')
-      .trigger('keydown', { key: 'ArrowUp' })
-    await wrapper.get('#version-form').trigger('submit')
-    await flushPromises()
-
-    const values = vi.mocked(cvApi.updateVersion).mock.calls[0]![1]!
-    expect(values.layout!.order).toEqual([
-      'summary',
-      'education',
-      'certifications',
-      'languages',
-      'experience',
-      'skills',
-    ])
-    expect(values.layout!.hidden).toEqual(['languages'])
-  })
-
-  it('réaffiche une rubrique masquée', async () => {
-    vi.mocked(cvApi.getVersion).mockImplementation(async () =>
-      version({
-        layout: {
-          order: ['summary'],
-          hidden: ['summary'],
-          featured_categories: [],
-          anonymized: false,
-        },
-      }),
-    )
-    const { wrapper } = await mountPage()
-    expect(wrapper.get('.check--boxed:has(#section-summary)').text()).toContain('Masquée')
-
-    await wrapper.get('#section-summary').setValue(true)
-
-    expect(wrapper.get('.check--boxed:has(#section-summary)').text()).toContain('Affichée')
-  })
-
-  it('est en lecture seule sans le droit d’écrire des versions', async () => {
-    vi.mocked(cvApi.listShares).mockResolvedValue([SHARE])
-
-    const { wrapper } = await mountPage(false)
-
-    expect(wrapper.findAll('fieldset[disabled]')).toHaveLength(3)
-    const labels = wrapper.findAll('.actions > button').map((b) => b.text())
-    expect(labels).toEqual(['Prévisualiser en HTML', 'Exporter en PDF'])
-    expect(wrapper.find('button[aria-label^="Révoquer"]').exists()).toBe(false)
-  })
-
-  it('télécharge le PDF de la version', async () => {
-    vi.mocked(cvApi.versionPdf).mockResolvedValue(new Blob(['pdf']))
-    const createObjectURL = vi.fn<(blob: Blob) => string>().mockReturnValue('blob:pdf')
-    const revokeObjectURL = vi.fn<(url: string) => void>()
-    vi.stubGlobal('URL', { createObjectURL, revokeObjectURL })
-    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined)
-    const { wrapper } = await mountPage()
-
-    await wrapper
-      .findAll('button')
-      .find((b) => b.text() === 'Exporter en PDF')!
-      .trigger('click')
-    await flushPromises()
-
-    expect(cvApi.versionPdf).toHaveBeenCalledWith('v1')
-    expect(click).toHaveBeenCalled()
-    expect(revokeObjectURL).toHaveBeenCalledWith('blob:pdf')
-    click.mockRestore()
-  })
-
-  it('duplique la version et ouvre la copie', async () => {
-    vi.mocked(cvApi.duplicateVersion).mockResolvedValue(version({ id: 'v2' }))
-    const { wrapper, router } = await mountPage()
-
-    await wrapper
-      .findAll('button')
-      .find((b) => b.text() === 'Dupliquer')!
-      .trigger('click')
-    await flushPromises()
-
-    expect(cvApi.duplicateVersion).toHaveBeenCalledWith('v1')
-    expect(router.currentRoute.value.params.id).toBe('v2')
-    expect(cvApi.getVersion).toHaveBeenCalledTimes(2)
-  })
-
-  it('partage la version, montre les liens et la passe à « Envoyée »', async () => {
-    vi.mocked(cvApi.createShare).mockResolvedValue({
-      expires_at: '2999-01-01T00:00:00Z',
-      recipients: [
-        {
-          id: 'l1',
-          name: 'Alex Exemple',
-          email: 'alex@example.org',
-          path: '/p/jeton',
-          password: 'Mot-de-passe-fictif-1',
-        },
-      ],
-    })
-    vi.mocked(cvApi.listShares).mockResolvedValueOnce([]).mockResolvedValue([SHARE])
-    const { wrapper } = await mountPage()
-
-    await wrapper.get('#r-name-0').setValue('Alex Exemple')
-    await wrapper.get('#r-email-0').setValue('alex@example.org')
-    await wrapper.get('.share__new form').trigger('submit')
-    await flushPromises()
-
-    expect(cvApi.createShare).toHaveBeenCalledWith('v1', {
-      recipients: [{ name: 'Alex Exemple', email: 'alex@example.org' }],
-      expires_in_days: 30,
-      allow_download: false,
-    })
-    expect(wrapper.get('[aria-label="Liens générés"]').text()).toContain(
-      'https://exemple.test/p/jeton',
-    )
-    expect((wrapper.get('#status').element as HTMLSelectElement).value).toBe('sent')
-  })
-
-  it('révoque un destinataire puis un partage entier', async () => {
-    vi.mocked(cvApi.listShares).mockResolvedValue([SHARE])
-    vi.mocked(cvApi.revokeRecipient).mockResolvedValue()
-    vi.mocked(cvApi.revokeShare).mockResolvedValue()
-    const { wrapper } = await mountPage()
-
-    await wrapper.get('button[aria-label="Révoquer le lien de Alex Exemple"]').trigger('click')
-    await flushPromises()
-    expect(cvApi.revokeRecipient).toHaveBeenCalledWith('r1')
-
-    await wrapper.get('.share__head button').trigger('click')
-    await flushPromises()
-    expect(cvApi.revokeShare).toHaveBeenCalledWith('s1')
-    expect(wrapper.get('output').text()).toBe('Accès révoqué.')
   })
 
   it('affiche l’erreur du serveur quand la version ne se charge pas', async () => {
+    const { wrapper } = await mountPage()
     vi.mocked(cvApi.getVersion).mockRejectedValue(
       new ApiError('VERSION_NOT_FOUND', 404, 'Version introuvable.'),
     )
+    wrapper.unmount()
+    const page = mount(VersionView, {
+      props: { id: 'v9' },
+      global: { stubs: { RouterLink: true } },
+    })
+    await flushPromises()
 
-    const { wrapper } = await mountPage()
+    expect(page.get('output').text()).toBe('Version introuvable.')
+  })
 
-    expect(wrapper.get('output').text()).toBe('Version introuvable.')
-    expect(wrapper.find('form').exists()).toBe(false)
+  describe('édition', () => {
+    it('ouvre une rubrique à la fois, les compétences d’abord', async () => {
+      const { wrapper } = await mountPage()
+      const opened = () => wrapper.findAll('h2 button[aria-expanded=true]').map((b) => b.text())
+      expect(opened()).toEqual(['Compétences 2 sur 2'])
+
+      await wrapper.get('[data-title=heading]').trigger('click')
+      expect(opened()).toEqual(['Titre et synthèse'])
+      expect(wrapper.get<HTMLInputElement>('#job-title').element.value).toBe('Développeuse')
+
+      await wrapper.get('[data-title=heading]').trigger('click')
+      expect(opened()).toEqual([])
+    })
+
+    it('enregistre les textes, les masquages et l’ordre, puis le dit', async () => {
+      const { wrapper } = await mountPage()
+      expect(button(wrapper, 'Enregistrer').attributes('disabled')).toBeDefined()
+
+      await wrapper.get('input[aria-label="Afficher Compétences"]').setValue(false)
+      await wrapper
+        .get('button[aria-label="Déplacer Compétences"]')
+        .trigger('keydown', { key: 'ArrowUp' })
+      await wrapper.get('[data-title=heading]').trigger('click')
+      await wrapper.get('#job-title').setValue('Tech lead')
+      wrapper.getComponent(RichTextField).vm.$emit('update:modelValue', 'Synthèse **adaptée**')
+      await wrapper.get('[data-title=sectors]').trigger('click')
+      await wrapper.get('#sectors').setValue('Banque, Santé, ')
+      expect(wrapper.get<HTMLInputElement>('#sectors').element.value).toBe('Banque, Santé, ')
+      await wrapper.get('[data-title=experience]').trigger('click')
+      await button(wrapper, 'Réécrire Client A').trigger('click')
+      wrapper.getComponent(RichTextField).vm.$emit('update:modelValue', 'Texte adapté')
+      await flushPromises()
+      await wrapper.get('input[aria-label="Afficher Client A"]').setValue(false)
+      // A hidden experience has no text to rewrite.
+      expect(wrapper.find('button[aria-label="Fermer Client A"]').exists()).toBe(false)
+      expect(wrapper.text()).toContain('Modifications non enregistrées')
+
+      await button(wrapper, 'Enregistrer').trigger('click')
+      await flushPromises()
+
+      const [id, values] = vi.mocked(cvApi.updateVersion).mock.calls[0]!
+      expect(id).toBe('v1')
+      expect(Object.keys(values).sort()).toEqual(['content', 'layout', 'settled_gaps'])
+      expect(values.content).toMatchObject({
+        job_title: 'Tech lead',
+        summary: 'Synthèse **adaptée**',
+        sectors: ['Banque', 'Santé'],
+        experiences: [{ hidden: true, description: 'Texte adapté' }],
+      })
+      expect(values.layout!.hidden).toEqual(['skills'])
+      expect(values.layout!.order.slice(0, 3)).toEqual(['summary', 'skills', 'experience'])
+      expect(toast()).toBe('Version enregistrée')
+      expect(wrapper.text()).toContain('Enregistré')
+      expect(button(wrapper, 'Enregistrer').attributes('disabled')).toBeDefined()
+    })
+
+    it('masque une compétence et le défait depuis le message', async () => {
+      const { wrapper } = await mountPage()
+
+      await button(wrapper, 'Vue, masquer').trigger('click')
+      await flushPromises()
+
+      expect(toast()).toBe('Vue masquée dans cette version, Web quitte le haut du CV')
+      expect(document.activeElement).toBe(button(wrapper, 'Vue, afficher').element)
+      useToast().current.value!.undo!()
+      await flushPromises()
+      expect(button(wrapper, 'Vue, masquer').exists()).toBe(true)
+      expect(wrapper.text()).toContain('Enregistré')
+    })
+
+    it('retire le message d’une action annulée par la barre : il en annulerait une autre', async () => {
+      const { wrapper } = await mountPage()
+      await button(wrapper, 'Vue, masquer').trigger('click')
+      await flushPromises()
+      expect(toast()).toContain('Vue masquée')
+
+      await button(wrapper, 'Annuler la dernière action').trigger('click')
+      expect(toast()).toBeUndefined()
+    })
+
+    it('ignore les raccourcis derrière la question posée en quittant', async () => {
+      const { wrapper, router } = await mountPage()
+      await wrapper.get('input[aria-label="Afficher Secteurs"]').setValue(false)
+      void router.push('/consultants')
+      await flushPromises()
+      expect(wrapper.find('dialog[open]').exists()).toBe(true)
+
+      document.body.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true }),
+      )
+      await flushPromises()
+      expect(wrapper.text()).toContain('Modifications non enregistrées')
+      expect(
+        wrapper.get<HTMLInputElement>('input[aria-label="Afficher Secteurs"]').element.checked,
+      ).toBe(false)
+    })
+
+    it('annule et rétablit par les boutons et au clavier, sauf dans un champ', async () => {
+      const { wrapper } = await mountPage()
+      await wrapper.get('input[aria-label="Afficher Compétences"]').setValue(false)
+      const shown = () =>
+        wrapper.get<HTMLInputElement>('input[aria-label="Afficher Compétences"]').element.checked
+      const press = async (key: string, target: Element = document.body) => {
+        target.dispatchEvent(new KeyboardEvent('keydown', { key, ctrlKey: true, bubbles: true }))
+        await flushPromises()
+      }
+
+      await button(wrapper, 'Annuler la dernière action').trigger('click')
+      expect(shown()).toBe(true)
+      await button(wrapper, 'Rétablir').trigger('click')
+      expect(shown()).toBe(false)
+      await press('z')
+      expect(shown()).toBe(true)
+      await press('y')
+      expect(shown()).toBe(false)
+
+      await wrapper.get('[data-title=heading]').trigger('click')
+      await press('z', wrapper.get('#job-title').element)
+      expect(shown()).toBe(false)
+      await press('s', wrapper.get('#job-title').element)
+      expect(cvApi.updateVersion).toHaveBeenCalledTimes(1)
+    })
+
+    it('rend le CV avec les modifications, une fois la saisie en pause', async () => {
+      const { wrapper } = await mountPage()
+      vi.useFakeTimers()
+
+      await wrapper.get('input[aria-label="Afficher Secteurs"]').setValue(false)
+      await wrapper.get('input[aria-label="Afficher Expertise IA"]').setValue(false)
+      expect(cvApi.previewVersionDraft).not.toHaveBeenCalled()
+      await vi.runAllTimersAsync()
+
+      expect(cvApi.previewVersionDraft).toHaveBeenCalledOnce()
+      const [, sent] = vi.mocked(cvApi.previewVersionDraft).mock.calls[0]!
+      expect(sent.layout.hidden).toEqual(['sectors', 'aiExpertise'])
+    })
+
+    it('prévient quand l’aperçu n’a pas pu suivre', async () => {
+      vi.mocked(cvApi.previewVersionDraft).mockRejectedValue(new Error('réseau'))
+      const { wrapper } = await mountPage()
+      vi.useFakeTimers()
+      await wrapper.get('input[aria-label="Afficher Secteurs"]').setValue(false)
+      await vi.runAllTimersAsync()
+
+      expect(wrapper.text()).toContain('Le CV affiché n’est pas à jour')
+    })
+
+    it('demande avant de quitter avec des modifications', async () => {
+      const { wrapper, router } = await mountPage()
+      await wrapper.get('input[aria-label="Afficher Secteurs"]').setValue(false)
+
+      const leaving = router.push('/consultants')
+      await flushPromises()
+      const dialog = openDialog(wrapper, 'Quitter sans enregistrer ?')
+      await button(dialog, 'Enregistrer et quitter').trigger('click')
+      await leaving
+
+      expect(cvApi.updateVersion).toHaveBeenCalledOnce()
+      expect(router.currentRoute.value.path).toBe('/consultants')
+    })
+
+    it('demande aussi avant de passer à une autre version, puis n’en garde rien', async () => {
+      const { wrapper, router } = await mountPage()
+      await wrapper.get('input[aria-label="Afficher Secteurs"]').setValue(false)
+
+      const leaving = router.push('/versions/v2')
+      await flushPromises()
+      const dialog = openDialog(wrapper, 'Quitter sans enregistrer ?')
+      await button(dialog, 'Ne pas enregistrer').trigger('click')
+      await leaving
+      await flushPromises()
+
+      expect(cvApi.updateVersion).not.toHaveBeenCalled()
+      expect(cvApi.getVersion).toHaveBeenLastCalledWith('v2')
+      expect(wrapper.text()).not.toContain('Modifications non enregistrées')
+      expect(cvApi.previewVersion).toHaveBeenCalledTimes(2)
+    })
+
+    it('garde ce qui est saisi quand l’enregistrement échoue', async () => {
+      vi.mocked(cvApi.updateVersion).mockRejectedValue(
+        new ApiError('VERSION_LOCKED', 409, 'Version figée.'),
+      )
+      const { wrapper } = await mountPage()
+      await wrapper.get('input[aria-label="Afficher Secteurs"]').setValue(false)
+      await button(wrapper, 'Enregistrer').trigger('click')
+      await flushPromises()
+
+      expect(wrapper.get('.message--error').text()).not.toBe('')
+      expect(wrapper.text()).toContain('Modifications non enregistrées')
+    })
+  })
+
+  describe('écarts avec le CV maître', () => {
+    /** Page with two differences, their window open. */
+    async function openGaps() {
+      const page = await mountPage({ outdated: true })
+      expect(page.wrapper.get('.notice').text()).toContain('2 écarts avec cette version')
+      await button(page.wrapper, 'Voir les écarts').trigger('click')
+      return { ...page, dialog: openDialog(page.wrapper, 'Écarts avec le CV maître') }
+    }
+
+    it('montre les deux côtés de chaque écart, mis en forme', async () => {
+      const { dialog } = await openGaps()
+
+      expect(dialog.text()).toContain('Dans cette version')
+      expect(dialog.findAll('strong').map((s) => s.text())).toContain('relu')
+      expect(dialog.text()).toContain('Compétence ajoutée')
+      expect(dialog.text()).toContain('Kafka')
+    })
+
+    it('reprend un écart, garde l’autre, puis déclare les deux tranchés', async () => {
+      vi.mocked(cvApi.resyncVersion).mockResolvedValue({
+        content: { ...structuredClone(CONTENT), summary: 'Profil **relu**.' },
+        layout: { ...version().layout, featured_categories: [] },
+        removed_featured_categories: ['Web'],
+      })
+      const { wrapper, dialog } = await openGaps()
+
+      await button(dialog, 'Reprendre, Synthèse modifiée').trigger('click')
+      await flushPromises()
+      expect(vi.mocked(cvApi.resyncVersion).mock.calls[0]![1]).toMatchObject({
+        take: ['texte'],
+        content: { summary: 'Profil fictif.' },
+      })
+      expect(dialog.get('output').text()).toBe('Écart repris, Web hors du haut du CV')
+      expect(dialog.findAll('.gap')).toHaveLength(1)
+
+      await button(dialog, 'Garder ma version, Compétence ajoutée, Kafka').trigger('click')
+      await flushPromises()
+      expect(wrapper.find('dialog[open]').exists()).toBe(false)
+      expect(toast()).toBe('Cette version est à jour')
+      expect(wrapper.find('.notice').exists()).toBe(false)
+
+      await button(wrapper, 'Enregistrer').trigger('click')
+      await flushPromises()
+      expect(vi.mocked(cvApi.updateVersion).mock.calls[0]![1]).toMatchObject({
+        content: { summary: 'Profil **relu**.' },
+        settled_gaps: ['texte', 'comp'],
+      })
+    })
+
+    it('relit les écarts quand le CV maître a changé entre-temps', async () => {
+      vi.mocked(cvApi.resyncVersion).mockRejectedValue(
+        new ApiError('VERSION_GAP_CHANGED', 409, 'Écart changé.'),
+      )
+      const { dialog } = await openGaps()
+      vi.mocked(cvApi.getVersionDiff).mockResolvedValue([GAPS[1]!])
+
+      await button(dialog, 'Reprendre tout').trigger('click')
+      await flushPromises()
+
+      expect(dialog.get('.message--error').text()).not.toBe('')
+      expect(dialog.findAll('.gap')).toHaveLength(1)
+    })
+
+    it('se lisent seulement sur une version envoyée', async () => {
+      const { wrapper } = await mountPage({ outdated: true, status: 'sent' })
+      expect(wrapper.get('.notice').text()).toContain('Une copie pourra les reprendre')
+      await button(wrapper, 'Voir les écarts').trigger('click')
+
+      const dialog = openDialog(wrapper, 'Écarts avec le CV maître')
+      expect(dialog.findAll('button').map((b) => b.text())).toEqual(['', 'Fermer'])
+    })
+  })
+
+  describe('partage', () => {
+    const LINK = {
+      id: 'l1',
+      name: 'Alex Exemple',
+      email: 'alex@example.org',
+      path: '/p/jeton',
+      password: 'Mot-de-passe-fictif-1',
+    }
+
+    /** Fills and sends the sharing window. */
+    async function sendShare(wrapper: VueWrapper) {
+      const dialog = openDialog(wrapper, 'Partager cette version')
+      await dialog.get('input[type=text]').setValue(' Alex Exemple ')
+      await dialog.get('input[type=email]').setValue('alex@example.org')
+      await dialog.get('select').setValue(15)
+      await dialog.get('form').trigger('submit')
+      await flushPromises()
+    }
+
+    beforeEach(() => {
+      vi.mocked(cvApi.createShare).mockResolvedValue({
+        expires_at: '2999-01-01T00:00:00Z',
+        recipients: [LINK],
+      })
+    })
+
+    it('dit ce que le client verra, enregistre, partage, puis donne les liens', async () => {
+      const { wrapper } = await mountPage()
+      await wrapper.get('input[aria-label="Afficher Secteurs"]').setValue(false)
+      vi.mocked(cvApi.listShares).mockResolvedValue([SHARE])
+
+      await button(wrapper, 'Partager').trigger('click')
+      const dialog = openDialog(wrapper, 'Partager cette version')
+      expect(dialog.text()).toContain(
+        'Banque Gamma verra un CV au nom de Camille Exemple : expériences, compétences.',
+      )
+      expect(button(dialog, 'Enregistrer et partager').exists()).toBe(true)
+      await sendShare(wrapper)
+
+      expect(cvApi.updateVersion).toHaveBeenCalledOnce()
+      expect(cvApi.createShare).toHaveBeenCalledWith('v1', {
+        recipients: [{ name: 'Alex Exemple', email: 'alex@example.org' }],
+        expires_in_days: 15,
+        allow_download: false,
+      })
+      const links = openDialog(wrapper, 'Liens à transmettre')
+      expect(links.text()).toContain('/api/p/jeton')
+      expect(links.text()).not.toContain(LINK.password)
+      expect(wrapper.get('header').text()).toContain('Envoyée')
+
+      // Closed too soon, the links can still be read, until everything was passed on.
+      await button(links, 'Fermer').trigger('click')
+      await button(wrapper, 'Revoir les liens').trigger('click')
+      await button(openDialog(wrapper, 'Liens à transmettre'), 'J’ai tout transmis').trigger(
+        'click',
+      )
+      expect(wrapper.text()).not.toContain('Revoir les liens')
+      expect(wrapper.text()).toContain('Alex Exemple')
+    })
+
+    it('garde les liens pas encore transmis quand on partage à d’autres', async () => {
+      const { wrapper } = await mountPage({ status: 'sent' })
+      await choose(wrapper, 'Partager à d’autres destinataires')
+      await sendShare(wrapper)
+      await button(openDialog(wrapper, 'Liens à transmettre'), 'Fermer').trigger('click')
+
+      vi.mocked(cvApi.createShare).mockResolvedValue({
+        expires_at: '2999-01-01T00:00:00Z',
+        recipients: [{ ...LINK, id: 'l2', name: 'Lou Exemple' }],
+      })
+      await choose(wrapper, 'Partager à d’autres destinataires')
+      await sendShare(wrapper)
+
+      const names = openDialog(wrapper, 'Liens à transmettre').findAll('h3')
+      expect(names.map((name) => name.text())).toEqual(['Alex Exemple', 'Lou Exemple'])
+    })
+
+    it('affiche et copie un mot de passe, et le dit quand le navigateur refuse', async () => {
+      const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue()
+      vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } })
+      const { wrapper } = await mountPage({ status: 'sent' })
+      await choose(wrapper, 'Partager à d’autres destinataires')
+      await sendShare(wrapper)
+      const links = openDialog(wrapper, 'Liens à transmettre')
+
+      await button(links, 'Afficher le mot de passe de Alex Exemple').trigger('click')
+      expect(links.text()).toContain(LINK.password)
+      await button(links, 'Copier le mot de passe de Alex Exemple').trigger('click')
+      await flushPromises()
+      expect(writeText).toHaveBeenCalledWith(LINK.password)
+      expect(links.get('output').text()).toBe('Mot de passe de Alex Exemple copié')
+
+      writeText.mockRejectedValue(new Error('refus'))
+      await button(links, 'Copier le lien de Alex Exemple').trigger('click')
+      await flushPromises()
+      expect(links.get('output').text()).toBe('Copie refusée par le navigateur')
+    })
+
+    it('garde la fenêtre et ce qui est saisi quand le partage échoue', async () => {
+      vi.mocked(cvApi.createShare).mockRejectedValue(
+        new ApiError('CONSULTANT_INACTIVE', 409, 'Consultant désactivé.'),
+      )
+      const { wrapper } = await mountPage()
+      await button(wrapper, 'Partager').trigger('click')
+      await sendShare(wrapper)
+
+      const dialog = openDialog(wrapper, 'Partager cette version')
+      expect(dialog.get('[role=alert]').text()).not.toBe('')
+      expect(dialog.get<HTMLInputElement>('input[type=email]').element.value).toBe(
+        'alex@example.org',
+      )
+    })
+  })
+
+  describe('actions', () => {
+    it('marque la version comme prête, et le défait', async () => {
+      const { wrapper } = await mountPage()
+      await choose(wrapper, 'Marquer comme prête')
+
+      expect(cvApi.updateVersion).toHaveBeenCalledWith('v1', { status: 'ready' })
+      expect(toast()).toBe('Version prête à partager')
+      expect(wrapper.get('header').text()).toContain('Prête')
+      useToast().current.value!.undo!()
+      await flushPromises()
+      expect(cvApi.updateVersion).toHaveBeenLastCalledWith('v1', { status: 'draft' })
+    })
+
+    it('renomme la version et change son client', async () => {
+      const { wrapper } = await mountPage()
+      await choose(wrapper, 'Renommer ou changer de client')
+      const dialog = openDialog(wrapper, 'Renommer la version')
+      // The current client is offered even once archived.
+      expect(dialog.findAll('option').map((o) => o.text())).toEqual([
+        'Aucun client',
+        'Banque Gamma',
+        'Enseigne Alpha',
+      ])
+
+      await dialog.get('input').setValue('AO renommé')
+      await dialog.get('select').setValue('')
+      await dialog.get('form').trigger('submit')
+      await flushPromises()
+
+      expect(cvApi.updateVersion).toHaveBeenCalledWith('v1', {
+        name: 'AO renommé',
+        client_id: null,
+      })
+      expect(wrapper.get('h1').text()).toBe('AO renommé')
+      expect(toast()).toBe('Version renommée')
+    })
+
+    it('duplique après avoir enregistré, puis ouvre la copie', async () => {
+      vi.mocked(cvApi.duplicateVersion).mockResolvedValue(version({ id: 'v2' }))
+      const { wrapper, router } = await mountPage()
+      await wrapper.get('input[aria-label="Afficher Secteurs"]').setValue(false)
+      await choose(wrapper, 'Dupliquer')
+      const dialog = openDialog(wrapper, 'Dupliquer la version')
+      expect(dialog.get<HTMLInputElement>('input').element.value).toBe('AO fictif, copie')
+
+      expect(button(dialog, 'Enregistrer et dupliquer').exists()).toBe(true)
+      await dialog.get('form').trigger('submit')
+      await flushPromises()
+
+      expect(cvApi.updateVersion).toHaveBeenCalledOnce()
+      expect(cvApi.duplicateVersion).toHaveBeenCalledWith('v1', {
+        name: 'AO fictif, copie',
+        client_id: 'cl1',
+      })
+      expect(router.currentRoute.value.params.id).toBe('v2')
+      expect(cvApi.getVersion).toHaveBeenLastCalledWith('v2')
+    })
+
+    it('enregistre avant de préparer le PDF', async () => {
+      vi.mocked(cvApi.versionPdf).mockResolvedValue(new Blob(['pdf']))
+      const { wrapper } = await mountPage()
+      await wrapper.get('input[aria-label="Afficher Secteurs"]').setValue(false)
+      const createObjectURL = vi.fn<(blob: Blob) => string>().mockReturnValue('blob:pdf')
+      const revokeObjectURL = vi.fn<(url: string) => void>()
+      vi.stubGlobal('URL', Object.assign(URL, { createObjectURL, revokeObjectURL }))
+      const click = vi
+        .spyOn(HTMLAnchorElement.prototype, 'click')
+        .mockImplementation(() => undefined)
+
+      await choose(wrapper, 'Télécharger le PDF')
+
+      expect(cvApi.updateVersion).toHaveBeenCalledOnce()
+      expect(click).toHaveBeenCalledOnce()
+      expect(revokeObjectURL).toHaveBeenCalledWith('blob:pdf')
+      expect(toast()).toBe('Version enregistrée, puis PDF préparé')
+      click.mockRestore()
+    })
+
+    it('archive après confirmation et revient au consultant', async () => {
+      const { wrapper, router } = await mountPage()
+      await choose(wrapper, 'Archiver')
+      const dialog = openDialog(wrapper, 'Archiver cette version ?')
+      expect(dialog.text()).toContain('n’est ouverte à personne en ce moment')
+      expect(cvApi.updateVersion).not.toHaveBeenCalled()
+
+      await button(dialog, 'Archiver').trigger('click')
+      await flushPromises()
+
+      expect(cvApi.updateVersion).toHaveBeenCalledWith('v1', { status: 'archived' })
+      expect(router.currentRoute.value.fullPath).toBe('/consultants/c1')
+      expect(toast()).toBe('Version archivée')
+    })
+  })
+
+  describe('version envoyée ou archivée', () => {
+    it('se lit avec ses partages, sans rubrique à modifier', async () => {
+      vi.mocked(cvApi.listShares).mockResolvedValue([SHARE])
+      const { wrapper } = await mountPage({ status: 'sent' })
+
+      expect(wrapper.find('[data-title]').exists()).toBe(false)
+      expect(wrapper.text()).toContain('Le client voit ce CV tel quel')
+      expect(wrapper.text()).toContain('Accès ouvert jusqu’au 01/01/2999')
+      expect(button(wrapper, 'Dupliquer pour modifier').exists()).toBe(true)
+      expect(await menuOf(wrapper)).toEqual([
+        'Partager à d’autres destinataires',
+        'Télécharger le PDF',
+        'Renommer',
+      ])
+    })
+
+    it('nomme ceux dont l’archivage coupe l’accès', async () => {
+      vi.mocked(cvApi.listShares).mockResolvedValue([SHARE])
+      const { wrapper } = await mountPage({ status: 'sent' })
+      await button(wrapper, 'Archiver').trigger('click')
+
+      expect(openDialog(wrapper, 'Archiver cette version ?').text()).toContain(
+        'est encore ouverte à Alex Exemple. Ces accès seront coupés.',
+      )
+    })
+
+    it('se renomme sans changer de client', async () => {
+      const { wrapper } = await mountPage({ status: 'sent' })
+      await choose(wrapper, 'Renommer')
+      const dialog = openDialog(wrapper, 'Renommer la version')
+      expect(dialog.find('select').exists()).toBe(false)
+      await dialog.get('form').trigger('submit')
+      expect(cvApi.updateVersion).toHaveBeenCalledWith('v1', { name: 'AO fictif' })
+    })
+
+    it('retire un accès, puis tous, seulement après confirmation', async () => {
+      vi.mocked(cvApi.listShares).mockResolvedValue([SHARE])
+      const { wrapper } = await mountPage({ status: 'sent' })
+
+      await button(wrapper, 'Retirer l’accès de Alex Exemple').trigger('click')
+      const one = openDialog(wrapper, 'Retirer cet accès ?')
+      expect(one.text()).toContain('Alex Exemple ne pourra plus ouvrir « AO fictif »')
+      await button(one, 'Garder l’accès').trigger('click')
+      expect(cvApi.revokeRecipient).not.toHaveBeenCalled()
+
+      await button(wrapper, 'Retirer l’accès de Alex Exemple').trigger('click')
+      await button(openDialog(wrapper, 'Retirer cet accès ?'), 'Retirer l’accès').trigger('click')
+      await flushPromises()
+      expect(cvApi.revokeRecipient).toHaveBeenCalledWith('r1')
+      expect(toast()).toBe('Accès retiré')
+
+      await button(wrapper, 'Retirer tous les accès').trigger('click')
+      const all = openDialog(wrapper, 'Retirer tous les accès ?')
+      expect(all.text()).toContain('C’est définitif')
+      await button(all, 'Retirer tous les accès').trigger('click')
+      await flushPromises()
+      expect(cvApi.revokeShare).toHaveBeenCalledWith('s1')
+    })
+
+    it('ne se supprime qu’archivée, après confirmation', async () => {
+      const { wrapper, router } = await mountPage({ status: 'archived' })
+      expect(wrapper.text()).toContain('Version archivée : plus personne n’y a accès.')
+      expect(wrapper.findAll('.workspace button').map((b) => b.text())).not.toContain('Archiver')
+
+      await choose(wrapper, 'Supprimer définitivement')
+      const dialog = openDialog(wrapper, 'Supprimer définitivement ?')
+      expect(dialog.text()).toContain('Cette action ne s’annule pas.')
+      await button(dialog, 'Supprimer').trigger('click')
+      await flushPromises()
+
+      expect(cvApi.deleteVersion).toHaveBeenCalledWith('v1')
+      expect(router.currentRoute.value.fullPath).toBe('/consultants/c1')
+    })
+  })
+
+  describe('lecture seule', () => {
+    it.each(['draft', 'ready', 'sent', 'archived'] as const)(
+      'une version %s d’un consultant désactivé n’offre aucune écriture',
+      async (status) => {
+        vi.mocked(cvApi.listShares).mockResolvedValue([SHARE])
+        const { wrapper } = await mountPage({ status, consultant_active: false })
+
+        expect(wrapper.get('.alert').text()).toContain('Consultant désactivé')
+        expect(wrapper.get('.alert').text()).toContain('en réactivant son compte')
+        const names = wrapper.findAll('.workspace button').map((b) => b.text())
+        expect(names).toEqual(['Télécharger le PDF', 'Partages', 'Voir le CV'])
+      },
+    )
+
+    it('sans le droit d’écrire, montre la version et ses partages', async () => {
+      vi.mocked(cvApi.listShares).mockResolvedValue([SHARE])
+      const { wrapper } = await mountPage({}, false)
+
+      expect(wrapper.text()).toContain('Vous pouvez lire cette version, pas la modifier.')
+      expect(wrapper.text()).toContain('Alex Exemple')
+      expect(wrapper.findAll('.workspace button').map((b) => b.text())).toEqual([
+        'Télécharger le PDF',
+        'Partages',
+        'Voir le CV',
+      ])
+    })
   })
 })

@@ -132,8 +132,22 @@ describe('MyCvView', () => {
 
   it('montre à qui le CV a été partagé, version par version', async () => {
     vi.mocked(cvApi.listVersions).mockResolvedValue([
-      { id: 'v1', consultant_id: 'c1', name: 'AO Banque', status: 'sent', updated_at: '' },
-      { id: 'v2', consultant_id: 'c1', name: 'Brouillon', status: 'draft', updated_at: '' },
+      {
+        id: 'v1',
+        consultant_id: 'c1',
+        client: null,
+        name: 'AO Banque',
+        status: 'sent',
+        updated_at: '',
+      },
+      {
+        id: 'v2',
+        consultant_id: 'c1',
+        client: null,
+        name: 'Brouillon',
+        status: 'draft',
+        updated_at: '',
+      },
     ])
     vi.mocked(cvApi.listShares).mockImplementation(async (versionId) =>
       versionId === 'v1'

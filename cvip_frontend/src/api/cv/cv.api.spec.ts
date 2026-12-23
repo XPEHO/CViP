@@ -23,9 +23,9 @@ describe('cv.api', () => {
     ['listVersions', () => api.listVersions('c1'), '/consultants/c1/versions'],
     [
       'createVersion',
-      () => api.createVersion('c1', 'AO'),
+      () => api.createVersion('c1', { name: 'AO', client_id: 'k1' }),
       '/consultants/c1/versions',
-      { method: 'POST', body: JSON.stringify({ name: 'AO' }) },
+      { method: 'POST', body: JSON.stringify({ name: 'AO', client_id: 'k1' }) },
     ],
     ['getVersion', () => api.getVersion('v1'), '/versions/v1'],
     [
@@ -38,7 +38,14 @@ describe('cv.api', () => {
       'duplicateVersion',
       () => api.duplicateVersion('v1'),
       '/versions/v1/duplicate',
-      { method: 'POST' },
+      { method: 'POST', body: '{}' },
+    ],
+    ['deleteVersion', () => api.deleteVersion('v1'), '/versions/v1', { method: 'DELETE' }],
+    [
+      'resyncVersion',
+      () => api.resyncVersion('v1', { take: ['a1'] }),
+      '/versions/v1/resync',
+      { method: 'POST', body: JSON.stringify({ take: ['a1'] }) },
     ],
     ['listShares', () => api.listShares('v1'), '/versions/v1/shares'],
     [
@@ -133,9 +140,8 @@ describe('cv.api', () => {
     expect(api.publicLinkUrl('/p/abc')).toBe(`${globalThis.location.origin}/api/p/abc`)
   })
 
-  it('donne un libellé à chaque statut, section et niveau', () => {
+  it('donne un libellé à chaque statut et niveau', () => {
     expect(Object.keys(api.STATUS_LABELS)).toEqual(['draft', 'ready', 'sent', 'archived'])
-    expect(Object.keys(api.SECTION_LABELS)).toHaveLength(9)
     expect(Object.keys(api.EXPERIENCE_KIND_LABELS)).toEqual(['mission', 'previous'])
     expect(api.CEFR_LEVELS).toEqual(['A1', 'A2', 'B1', 'B2', 'C1', 'C2'])
   })

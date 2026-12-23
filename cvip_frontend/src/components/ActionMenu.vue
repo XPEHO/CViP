@@ -14,13 +14,13 @@ export interface MenuAction {
   run: () => unknown
 }
 
-const props = defineProps<{
+defineProps<{
   /** Accessible name of the button and of the menu, e.g. « Actions, Enseigne Alpha ». */
   label: string
   actions: MenuAction[]
   /** Tooltip of the button, when it says more than its name. */
   hint?: string
-  /** Classes of the button; a discreet icon button when absent. */
+  /** Classes of the button (Vue gives `false` when absent, not `undefined`); a discreet icon button when absent. */
   buttonClass?: HTMLAttributes['class']
 }>()
 
@@ -126,7 +126,7 @@ onBeforeUnmount(() => listen(false))
   <button
     ref="button"
     type="button"
-    :class="props.buttonClass ?? 'btn btn--icon'"
+    :class="buttonClass || 'btn btn--icon'"
     aria-haspopup="menu"
     :aria-expanded="open"
     :aria-controls="open ? menuId : undefined"

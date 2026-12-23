@@ -24,6 +24,7 @@ const VERSIONS: VersionSummary[] = [
   {
     id: 'v1',
     consultant_id: 'c1',
+    client: null,
     name: 'AO fictif',
     status: 'ready',
     outdated: true,
@@ -32,6 +33,7 @@ const VERSIONS: VersionSummary[] = [
   {
     id: 'v2',
     consultant_id: 'c1',
+    client: null,
     name: 'Autre AO',
     status: 'draft',
     updated_at: '2027-01-06T10:00:00Z',
@@ -134,7 +136,7 @@ describe('ConsultantVersionsView', () => {
     await wrapper.get('form').trigger('submit')
     await flushPromises()
 
-    expect(cvApi.createVersion).toHaveBeenCalledWith('c1', 'AO Banque 2027')
+    expect(cvApi.createVersion).toHaveBeenCalledWith('c1', { name: 'AO Banque 2027' })
     expect(router.currentRoute.value.name).toBe(RouteName.Version)
     expect(router.currentRoute.value.params.id).toBe('v9')
   })

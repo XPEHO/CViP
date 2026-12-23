@@ -28,7 +28,10 @@ import {
   UnknownSectorError,
   CvConflictError,
   ConsultantInactiveError,
+  VersionGapChangedError,
+  VersionInvalidReferenceError,
   VersionLockedError,
+  VersionNotArchivedError,
   VersionNotFoundError,
 } from '../services/cv.errors.ts'
 import {
@@ -95,6 +98,17 @@ const CODES: [ErrorClass, ErrorCode, string][] = [
     VersionLockedError,
     'VERSION_LOCKED',
     'Une version envoyée ou archivée ne se modifie plus : dupliquez-la pour en envoyer une nouvelle.',
+  ],
+  [VersionInvalidReferenceError, 'VERSION_INVALID_REFERENCE', 'Ce client est inconnu ou archivé.'],
+  [
+    VersionNotArchivedError,
+    'VERSION_NOT_ARCHIVED',
+    'Seule une version archivée se supprime : archivez-la d’abord.',
+  ],
+  [
+    VersionGapChangedError,
+    'VERSION_GAP_CHANGED',
+    'Le CV maître a encore changé : relisez les écarts avant de les reprendre.',
   ],
   [
     ConsultantInactiveError,

@@ -19,6 +19,8 @@ declare module 'vue-router' {
   interface RouteMeta {
     /** Navigation entry this page belongs to, for a page that is not an entry itself (a record). */
     section?: RouteName
+    /** Whether the page needs the whole width: the side bar opens folded on it. */
+    wide?: boolean
   }
 }
 

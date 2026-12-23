@@ -1,6 +1,6 @@
 /** Access to the commercial versions, the shares, their recipients and their views. */
 import { CV_DOCUMENT_FORMAT } from 'cvip_cv_render/document'
-import type { CvContact, CvSkill } from 'cvip_cv_render/document'
+import type { CvContact } from 'cvip_cv_render/document'
 import type { DataSource, EntityManager } from 'typeorm'
 import { IsNull } from 'typeorm'
 import { Consultant } from '../entities/Consultant.ts'
@@ -8,24 +8,27 @@ import { CvVersion } from '../entities/CvVersion.ts'
 import { ShareAttempt } from '../entities/PasswordAttempt.ts'
 import { User } from '../entities/User.ts'
 import { ShareLink, ShareRecipient, ShareView } from '../entities/Share.ts'
-import { VersionNotFoundError } from '../services/cv.errors.ts'
+import { VersionInvalidReferenceError, VersionNotFoundError } from '../services/cv.errors.ts'
 import { clearAttempts, reserveAttempt } from './attempts.ts'
 import type { AttemptPolicy } from './attempts.ts'
+import { isClientActive } from './client-lock.ts'
 import { revokeActiveShares } from './share-revocation.ts'
 
 /** Values of a new version. */
 export type NewVersion = Pick<
   CvVersion,
-  'consultantId' | 'name' | 'content' | 'layout' | 'sourceUpdatedAt' | 'createdBy'
+  | 'consultantId'
+  | 'clientId'
+  | 'name'
+  | 'content'
+  | 'layout'
+  | 'sourceContent'
+  | 'sourceUpdatedAt'
+  | 'createdBy'
 >
 
-/** Version as listed: without its content and layout. */
-export type VersionSummary = Omit<CvVersion, 'content' | 'layout' | 'documentFormat'>
-
-/** Version as listed: its summary and the names and categories of its skills, to tell whether it is outdated. */
-export interface VersionListItem extends VersionSummary {
-  skills: Pick<CvSkill, 'name' | 'category'>[]
-}
+/** Version as listed: with the contents that tell whether it is outdated, without its layout. */
+export type VersionListItem = Omit<CvVersion, 'layout' | 'documentFormat'>
 
 /** Recipient to create, with the hashes of its token and password. */
 export interface NewRecipient {
@@ -51,7 +54,7 @@ export interface ShareWithRecipients extends ShareLink {
 export interface RecipientAccess {
   recipient: ShareRecipient & { passwordHash: string }
   link: ShareLink
-  version: CvVersion
+  version: Omit<CvVersion, 'sourceContent'>
 }
 
 /** State of the consultant of a version, read under a shared lock on their row. */
@@ -69,17 +72,31 @@ export interface VersionRepository {
   findById: (id: string) => Promise<CvVersion | null>
   /** Whether the consultant is still active, read without a lock: the first check before a write. */
   consultantState: (consultantId: string) => Promise<ConsultantState>
-  /** Creates a draft in one transaction, after the guard run under a shared lock on the consultant. */
-  create: (values: NewVersion, guard: ConsultantGuard) => Promise<CvVersion>
+  /**
+   * Creates a draft in one transaction, after the guard run under a shared lock on the consultant. Its client must
+   * be active (`VersionInvalidReferenceError` otherwise), unless it is `keptClientId`, the client of the version copied.
+   */
+  create: (
+    values: NewVersion,
+    guard: ConsultantGuard,
+    keptClientId?: string | null,
+  ) => Promise<CvVersion>
   /**
    * Updates the version under a lock on its row, after the guard. Moving it to archived revokes its active
-   * shares and recipients in the same transaction.
+   * shares and recipients in the same transaction. A new client must be active (`VersionInvalidReferenceError`).
    */
   update: (
     id: string,
-    values: Partial<Pick<CvVersion, 'name' | 'status' | 'content' | 'layout' | 'sourceUpdatedAt'>>,
+    values: Partial<
+      Pick<
+        CvVersion,
+        'name' | 'status' | 'clientId' | 'content' | 'layout' | 'sourceContent' | 'sourceUpdatedAt'
+      >
+    >,
     guard: VersionGuard,
   ) => Promise<CvVersion | null>
+  /** Deletes the version, its shares and their views, after the guard; `false` when it does not exist. */
+  remove: (id: string, guard: VersionGuard) => Promise<boolean>
   /** Creates the share and its recipients, and marks the version as sent, in one transaction after the guard. */
   createShare: (
     values: Pick<ShareLink, 'versionId' | 'expiresAt' | 'allowDownload' | 'createdBy'>,
@@ -103,7 +120,7 @@ export interface VersionRepository {
 }
 
 /** The version, refused when it is stored in a format this code does not read (never rendered half-understood). */
-const inCurrentFormat = (version: CvVersion): CvVersion => {
+const inCurrentFormat = <T extends Pick<CvVersion, 'id' | 'documentFormat'>>(version: T): T => {
   if (version.documentFormat !== CV_DOCUMENT_FORMAT) {
     throw new Error(
       `Version ${version.id} stored in document format ${version.documentFormat}, this code reads ${CV_DOCUMENT_FORMAT}`,
@@ -123,6 +140,40 @@ const lockConsultant = async (manager: EntityManager, id: string): Promise<Consu
     lock: { mode: 'pessimistic_read' },
   })
 
+/** Refuses a client unknown or archived. */
+const requireActiveClient = async (manager: EntityManager, id: string): Promise<void> => {
+  if (!(await isClientActive(manager, id))) throw new VersionInvalidReferenceError()
+}
+
+/**
+ * Version locked against another write, after its guard has run on it and on its consultant, or `null` when it
+ * does not exist: the first step of every write on a stored version.
+ */
+const lockVersion = async (
+  manager: EntityManager,
+  id: string,
+  guard: VersionGuard,
+): Promise<CvVersion | null> => {
+  const stored = await manager.findOne(CvVersion, {
+    where: { id },
+    lock: { mode: 'pessimistic_write' },
+  })
+  if (stored) guard(stored, await lockConsultant(manager, stored.consultantId))
+  return stored
+}
+
+/** Version with its client and the master content it is compared to. */
+const findWithClient = async (manager: EntityManager, id: string): Promise<CvVersion | null> => {
+  const version = await manager
+    .createQueryBuilder(CvVersion, 'v')
+    .addSelect('v.sourceContent')
+    .leftJoin('v.client', 'client')
+    .addSelect(['client.id', 'client.name'])
+    .where('v.id = :id', { id })
+    .getOne()
+  return version && inCurrentFormat(version)
+}
+
 /** Subject of the password attempts on a personal link. */
 const RECIPIENT_SUBJECT = { property: 'recipientId', column: 'recipient_id' }
 
@@ -134,74 +185,73 @@ export const createVersionRepository = (dataSource: DataSource): VersionReposito
   const attempts = dataSource.getRepository(ShareAttempt)
 
   return {
-    listByConsultant: async (consultantId) => {
-      const rows = await versions.find({
+    listByConsultant: (consultantId) =>
+      versions.find({
         select: {
           id: true,
           consultantId: true,
+          clientId: true,
+          client: { id: true, name: true },
           name: true,
           status: true,
           content: true,
+          sourceContent: true,
           sourceUpdatedAt: true,
           createdBy: true,
           createdAt: true,
           updatedAt: true,
         },
         where: { consultantId },
+        relations: { client: true },
         order: { updatedAt: 'DESC' },
-      })
-      return rows.map(({ content, ...summary }) => ({
-        ...summary,
-        skills: content.skills.map(({ name, category }) => ({ name, category })),
-      }))
-    },
+      }),
     consultantState: (consultantId) =>
       dataSource.getRepository(Consultant).findOneOrFail({
         select: { id: true, active: true },
         where: { id: consultantId },
       }),
-    findById: async (id) => {
-      const version = await versions.findOneBy({ id })
-      return version && inCurrentFormat(version)
-    },
-    create: (values, guard) =>
+    findById: (id) => findWithClient(dataSource.manager, id),
+    create: (values, guard, keptClientId = null) =>
       dataSource.transaction(async (manager) => {
         guard(await lockConsultant(manager, values.consultantId))
-        return manager.save(
+        const { clientId } = values
+        if (clientId && clientId !== keptClientId) await requireActiveClient(manager, clientId)
+        const { id } = await manager.save(
           manager.create(CvVersion, {
             ...values,
             status: 'draft',
             documentFormat: CV_DOCUMENT_FORMAT,
           }),
         )
+        const version = await findWithClient(manager, id)
+        if (!version) throw new VersionNotFoundError()
+        return version
       }),
     update: (id, values, guard) =>
       dataSource.transaction(async (manager) => {
-        const stored = await manager.findOne(CvVersion, {
-          where: { id },
-          lock: { mode: 'pessimistic_write' },
-        })
+        const stored = await lockVersion(manager, id, guard)
         if (!stored) return null
-        guard(stored, await lockConsultant(manager, stored.consultantId))
+        if (values.clientId && values.clientId !== stored.clientId) {
+          await requireActiveClient(manager, values.clientId)
+        }
         const written =
           values.content || values.layout ? { documentFormat: CV_DOCUMENT_FORMAT } : {}
         await manager.update(CvVersion, { id }, { ...values, ...written })
         if (values.status === 'archived' && stored.status !== 'archived') {
           await revokeActiveShares(manager, [id])
         }
-        const version = await manager.findOneBy(CvVersion, { id })
-        return version && inCurrentFormat(version)
+        return findWithClient(manager, id)
+      }),
+    remove: (id, guard) =>
+      dataSource.transaction(async (manager) => {
+        if (!(await lockVersion(manager, id, guard))) return false
+        await manager.delete(CvVersion, { id })
+        return true
       }),
 
     createShare: (values, newRecipients, guard) =>
       dataSource.transaction(async (manager) => {
-        const stored = await manager.findOne(CvVersion, {
-          select: { id: true, status: true, consultantId: true },
-          where: { id: values.versionId },
-          lock: { mode: 'pessimistic_write' },
-        })
-        if (!stored) throw new VersionNotFoundError()
-        guard(stored, await lockConsultant(manager, stored.consultantId))
+        if (!(await lockVersion(manager, values.versionId, guard))) throw new VersionNotFoundError()
         const link = await manager.save(manager.create(ShareLink, values))
         const saved = await manager.save(
           newRecipients.map((recipient) =>

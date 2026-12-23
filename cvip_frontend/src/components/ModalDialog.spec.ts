@@ -66,4 +66,40 @@ describe('ModalDialog', () => {
     expect(document.activeElement).toBe(button)
     button.remove()
   })
+
+  it('rend le focus au bouton cliqué quand le navigateur l’a donné à ce qui l’entoure', async () => {
+    const page = document.createElement('main')
+    page.tabIndex = -1
+    const button = document.createElement('button')
+    page.append(button)
+    document.body.append(page)
+    const wrapper = mountDialog()
+    button.click()
+    page.focus()
+
+    await wrapper.setProps({ open: true })
+    await flushPromises()
+    await wrapper.setProps({ open: false })
+
+    expect(document.activeElement).toBe(button)
+    page.remove()
+  })
+
+  it('rend le focus au contenu de la page quand le bouton d’origine a disparu', async () => {
+    const page = document.createElement('main')
+    page.id = 'contenu'
+    page.tabIndex = -1
+    const button = document.createElement('button')
+    document.body.append(page, button)
+    const wrapper = mountDialog()
+    button.focus()
+
+    await wrapper.setProps({ open: true })
+    await flushPromises()
+    button.remove()
+    await wrapper.setProps({ open: false })
+
+    expect(document.activeElement).toBe(page)
+    page.remove()
+  })
 })

@@ -100,15 +100,6 @@ Fonctionnalité: Droits sur les CV et les versions
       """
     Alors je reçois le statut 200
 
-  Scénario: Un CV maître ignore la mise en avant, réservée aux versions, sans limite de nombre
-    Soit je suis connecté en tant qu’administrateur
-    Quand j’envoie une requête PUT sur "/consultants/{item:cible.consultant_id}/cv" avec le corps :
-      """
-      { "content": { "summary": "", "skills": [{ "name": "{tag} A", "featured": true }, { "name": "{tag} B", "featured": true }, { "name": "{tag} C", "featured": true }, { "name": "{tag} D", "featured": true }, { "name": "{tag} E", "featured": true }, { "name": "{tag} F", "featured": true }], "experiences": [], "sectors": [], "interests": "" } }
-      """
-    Alors je reçois le statut 200
-    Et aucune compétence du CV n’est mise en avant
-
   Scénario: Un consultant prévisualise son CV en cours de saisie sans l'enregistrer
     Soit je suis connecté en tant que "consultant"
     Quand je lis "/auth/me"

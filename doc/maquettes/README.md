@@ -25,6 +25,24 @@ Pour l'ouvrir : `prototype/index.html` dans un navigateur, avec un accès à Int
 
 Ce code est un modèle à regarder, pas à reprendre : l'application est en Vue 3, TypeScript et SCSS. Certains écrans dessinés ne sont pas dans le MVP (appels d'offres, journal, comparaison…) : le périmètre est celui des tickets Jira.
 
+### Écarts de l'éditeur de version livré, 2026-12-23 (CVIP-43, CVIP-44, CVIP-109, CVIP-131, CVIP-140)
+
+| Sujet | Écran livré | Raison |
+| --- | --- | --- |
+| Statut | « Envoyée », là où le prototype dit « Partagée » | Terme du cahier des charges, §3.2.5 |
+| Consultations d'un destinataire | « 3 consultations », là où le prototype dit « 3 visites » | Même mot que « Mon CV » et le cahier des charges, §3.3 |
+| Liens à transmettre | Mots de passe masqués jusqu'à « Afficher » ; liens encore consultables tant que « J'ai tout transmis » n'est pas cliqué | Un écran partagé ou une fermeture trop rapide ne doit ni montrer ni perdre un mot de passe |
+| Version envoyée ou archivée | Menu « … » (renommer, télécharger, partager à d'autres destinataires, supprimer une version archivée), nombre de pages et écarts avec le CV maître, à reprendre dans une copie | Ces actions existent sans passer par une copie |
+| Partages d'une version | « Prolonger » et l'ajout d'un destinataire à un partage existant ne sont pas livrés | CVIP-47 |
+| Titre et synthèse, Formations | « Afficher la synthèse », et une case pour les formations, les certifications et les langues | Réglages déjà enregistrés dans les versions existantes |
+| Textes | Boutons Gras, Italique et Liste à puces au-dessus des textes longs | Mise en forme déjà présente dans les CV |
+| Feuille | Limite estimée de chaque page (« Page 2 ») | Voir ce qui déborde sans produire le PDF |
+| Rubrique vide | « Vide » à côté du titre | Une rubrique sans contenu ne figure pas sur le CV |
+| Destinataires | « Nom » et « E-mail » écrits au-dessus des champs | RGAA, critère 11.1 : une étiquette visible |
+| Confirmations | Le focus va au bouton sans risque, et non à la croix | Entrée ne déclenche rien d'irréversible |
+| Client et expériences | Noms sans lien vers leur aperçu | L'aperçu rapide des fiches n'est pas livré |
+| Partage | Le filigrane n'est pas annoncé | CVIP-113 |
+
 ## Révision du 2026-12-22 (CVIP-122)
 
 | Écran | Correction | Référence CDC |

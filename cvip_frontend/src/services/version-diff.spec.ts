@@ -1,72 +1,106 @@
 import { describe, expect, it } from 'vitest'
-import { SECTION_LABELS } from '@/api/cv/cv.api'
-import {
-  DIFF_KIND_LABELS,
-  diffText,
-  DIFF_KIND_MARKS,
-  DIFF_SECTION_LABELS,
-  entryLabel,
-} from './version-diff'
+import type { DiffEntry } from '@/api/cv/cv.api'
+import { DIFF_FIELD_LABELS, diffValue, entryLabel, gapText } from './version-diff'
+
+/** Difference of a kind, on the item of this name. */
+const gap = (kind: DiffEntry['kind'], values: Partial<DiffEntry> = {}): DiffEntry => ({
+  id: 'e1',
+  kind,
+  ...values,
+})
 
 describe('version-diff', () => {
-  it('distingue chaque nature d’écart par un mot et un signe, pas par la seule couleur', () => {
-    expect(DIFF_KIND_LABELS.added).toBe('Ajouté au CV maître')
-    expect(DIFF_KIND_LABELS.modified).toBe('Modifié dans le CV maître')
-    expect(DIFF_KIND_LABELS.removed).toBe('Supprimé du CV maître')
-    const marks = Object.values(DIFF_KIND_MARKS)
-    expect(new Set(marks).size).toBe(3)
+  it('nomme un écart par ce qui a changé, accordé en genre et en nombre', () => {
+    expect(gapText('skills', gap('added', { name: 'Kafka' })).title).toBe('Compétence ajoutée')
+    expect(gapText('education', gap('removed', { name: 'Master' })).title).toBe('Diplôme retiré')
+    expect(gapText('summary', gap('modified')).title).toBe('Synthèse modifiée')
+    expect(gapText('interests', gap('modified')).title).toBe('Centres d’intérêt modifiés')
+    expect(gapText('skills', gap('modified', { name: 'Kafka' })).title).toBe(
+      'Compétence modifiée, Kafka',
+    )
   })
 
-  it('nomme chaque rubrique en français', () => {
-    expect(DIFF_SECTION_LABELS.experiences).toBe('Expériences')
-    // The sections of the CV are worded once.
-    expect(DIFF_SECTION_LABELS.sectors).toBe(SECTION_LABELS.sectors)
-    expect(DIFF_SECTION_LABELS.identity).toBe('Identité')
+  it('distingue le texte réécrit d’une expérience de ses autres changements', () => {
+    const name = 'Enseigne Alpha'
+    const text = { field: 'description', before: 'a', after: 'b' } as const
+    const end = { field: 'endDate', before: null, after: '2026-11-01' } as const
+    expect(gapText('experiences', gap('modified', { name, changes: [text] })).title).toBe(
+      'Texte modifié, Enseigne Alpha',
+    )
+    expect(gapText('experiences', gap('modified', { name, changes: [text, end] })).title).toBe(
+      'Expérience modifiée, Enseigne Alpha',
+    )
   })
 
-  it('affiche le nom d’une langue plutôt que son code, et la rubrique seule pour une valeur unique', () => {
-    expect(entryLabel('languages', 'en')).toMatch(/anglais/i)
+  it('distingue par leur début deux expériences dans la même société', () => {
+    const at = (start_date: string) =>
+      gapText('experiences', gap('modified', { name: 'Enseigne Alpha', start_date })).subject
+    expect(at('2023-03-01')).toBe('Expérience modifiée, Enseigne Alpha, 03/2023')
+    expect(at('2025-02-01')).not.toBe(at('2023-03-01'))
+  })
+
+  it('résume sur une ligne ce que le CV maître a ajouté ou retiré', () => {
+    const skill = gap('added', {
+      name: 'Power BI',
+      details: [
+        { field: 'category', value: 'Data' },
+        { field: 'level', value: '3' },
+        { field: 'years', value: '2' },
+      ],
+    })
+    expect(gapText('skills', skill).detail).toBe('Power BI, niveau 3/5, 2 ans')
+
+    const experience = gap('added', {
+      name: 'Enseigne Alpha',
+      start_date: '2025-02-01',
+      details: [
+        { field: 'title', value: 'Product Owner' },
+        { field: 'endDate', value: '2026-11-01' },
+        { field: 'description', value: 'Texte.' },
+      ],
+    })
+    expect(gapText('experiences', experience).detail).toBe(
+      'Product Owner, Enseigne Alpha, 02/2025 – 11/2026',
+    )
+    expect(gapText('experiences', { ...experience, details: undefined }).detail).toBe(
+      'Enseigne Alpha, 02/2025 – En cours',
+    )
+    expect(gapText('summary', gap('modified')).detail).toBeNull()
+  })
+
+  it('distingue deux écarts de même titre par l’élément qu’ils concernent', () => {
+    expect(gapText('skills', gap('added', { name: 'Kafka' })).subject).toBe(
+      'Compétence ajoutée, Kafka',
+    )
+    expect(gapText('skills', gap('modified', { name: 'Kafka' })).subject).toBe(
+      'Compétence modifiée, Kafka',
+    )
+    expect(gapText('summary', gap('modified')).subject).toBe('Synthèse modifiée')
+  })
+
+  it('nomme les champs du CV comme son formulaire', () => {
+    const { jobTitle, summary, company, title, startDate } = DIFF_FIELD_LABELS
+    expect([jobTitle, summary, company, title, startDate]).toEqual([
+      'Titre du CV',
+      'Synthèse',
+      'Entreprise',
+      'Poste',
+      'Début',
+    ])
+  })
+
+  it('écrit une valeur comme sur le CV', () => {
+    expect(diffValue('endDate', '2026-11-01')).toBe('11/2026')
+    expect(diffValue('endDate', null)).toBe('En cours')
+    expect(diffValue('level', '4')).toBe('Niveau 4/5')
+    expect(diffValue('years', '1')).toBe('1 an')
+    expect(diffValue('photoUrl', 'https://example.org/p.png')).toBe('Une photo')
+    expect(diffValue('school', null)).toBe('—')
+  })
+
+  it('affiche le nom d’une langue plutôt que son code', () => {
+    expect(entryLabel('languages', 'en')).toBe('Anglais')
     expect(entryLabel('skills', 'Node')).toBe('Node')
     expect(entryLabel('summary', undefined)).toBeNull()
-  })
-
-  it('compare deux textes mot à mot, le CV maître étant la source', () => {
-    expect(diffText('Vue.js, PostgreSQL', 'Vue.js, PostgreSQL, Excel').segments).toEqual([
-      { kind: 'same', text: 'Vue.js, PostgreSQL' },
-      { kind: 'added', text: ', Excel' },
-    ])
-    expect(diffText('Dev', 'Tech lead').segments).toEqual([
-      { kind: 'removed', text: 'Dev' },
-      { kind: 'added', text: 'Tech lead' },
-    ])
-    expect(diffText(null, 'Full-Stack').segments).toEqual([{ kind: 'added', text: 'Full-Stack' }])
-  })
-
-  it('garde le début et la fin inchangés et ne compare que le milieu', () => {
-    const { segments } = diffText('un deux trois quatre cinq', 'un deux TROIS quatre cinq')
-    expect(segments.map((s) => s.kind)).toEqual(['same', 'removed', 'added', 'same'])
-  })
-
-  it('donne les deux valeurs entières quand le texte est presque entièrement réécrit', () => {
-    const { mode, segments } = diffText(
-      'Tech lead Vue.js – secteur bancaire',
-      'Développeuse full-stack Vue / Node',
-    )
-    expect(mode).toBe('replaced')
-    expect(segments).toEqual([
-      { kind: 'removed', text: 'Tech lead Vue.js – secteur bancaire' },
-      { kind: 'added', text: 'Développeuse full-stack Vue / Node' },
-    ])
-  })
-
-  it('compare deux textes ligne à ligne dès que l’un en a plusieurs', () => {
-    const { mode, segments } = diffText('- a\n- b', '- a\n- b\n- c')
-    expect(mode).toBe('lines')
-    expect(segments).toEqual([
-      { kind: 'same', text: '- a' },
-      { kind: 'same', text: '- b' },
-      { kind: 'added', text: '- c' },
-    ])
-    expect(diffText('- a\n- b', '- a').segments.at(-1)).toEqual({ kind: 'removed', text: '- b' })
   })
 })

@@ -102,6 +102,10 @@ const loadCv = async (manager: EntityManager, consultantId: string): Promise<Sto
       'cs.level_id AS level_id',
       'cs.years AS years',
     ])
+    .addSelect(
+      `ARRAY(SELECT m.id::text FROM skill m WHERE m.id = s.id OR m.merged_into_id = s.id ORDER BY m.id)`,
+      'referential_ids',
+    )
     .where('cs.cv_id = :cvId', { cvId: cv.id })
     .orderBy('cs.position')
     .getRawMany<{
@@ -109,6 +113,7 @@ const loadCv = async (manager: EntityManager, consultantId: string): Promise<Sto
       category: string | null
       level_id: string | null
       years: number | null
+      referential_ids: string[]
     }>()
   const levels = await manager.getRepository(SkillLevel).find()
   const languages = await manager.getRepository(CvLanguageRow).find(byCv)
@@ -143,6 +148,7 @@ const loadCv = async (manager: EntityManager, consultantId: string): Promise<Sto
         category: s.category,
         level: s.level_id ? (levelRanks.get(s.level_id) ?? null) : null,
         years: s.years,
+        referentialIds: s.referential_ids,
       })),
       languages: languages.map((l) => ({ code: l.languageCode, level: l.level })),
       education: education.map((e) => ({ degree: e.degreeFr, school: e.school, year: e.year })),

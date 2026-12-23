@@ -2,6 +2,7 @@
 /** Shares of a consultant's CV, read only: for each version sent, its shares, recipients and views. */
 import type { Share, VersionSummary } from '@/api/cv/cv.api'
 import { SHARE_STATE_LABELS, shareState } from '@/services/share-state'
+import { formatDay } from '@/utils/date'
 import ShareRecipientsTable from './ShareRecipientsTable.vue'
 
 defineProps<{
@@ -10,9 +11,6 @@ defineProps<{
 }>()
 
 const now = new Date()
-
-/** Date in French. */
-const day = (date: string) => new Date(date).toLocaleDateString('fr-FR')
 </script>
 
 <template>
@@ -26,9 +24,9 @@ const day = (date: string) => new Date(date).toLocaleDateString('fr-FR')
           <span class="badge" :class="{ 'badge--success': shareState(share, now) === 'active' }">
             {{ SHARE_STATE_LABELS[shareState(share, now)] }}
           </span>
-          Partagé le {{ day(share.created_at) }}, expire le {{ day(share.expires_at) }}
+          Partagé le {{ formatDay(share.created_at) }}, expire le {{ formatDay(share.expires_at) }}
         </p>
-        <ShareRecipientsTable :share="share" :can-edit="false" />
+        <ShareRecipientsTable :share="share" />
       </template>
     </template>
   </section>
