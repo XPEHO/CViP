@@ -44,10 +44,12 @@ export function openedText(shares: readonly Share[]): string {
 
 /** Until when a version can still be opened by someone, or that nobody can any more. */
 export function accessText(shares: readonly Share[], now: Date): string {
-  const last = shares
+  const ends = shares
     .filter((share) => openRecipients([share], now).length > 0)
-    // ISO instants in UTC compare as text.
-    .reduce((latest, { expires_at }) => (expires_at > latest ? expires_at : latest), '')
+    .map(({ expires_at }) => expires_at)
+  // ISO instants in UTC sort as text.
+  ends.sort((a, b) => a.localeCompare(b))
+  const last = ends.at(-1)
   return last ? `Ouvert jusqu’au ${formatDay(last)}` : 'Accès terminé'
 }
 
