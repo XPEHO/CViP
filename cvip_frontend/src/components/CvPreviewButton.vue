@@ -1,16 +1,21 @@
 <script setup lang="ts">
 /** Button that loads a CV rendering and shows it in a modal dialog over the whole screen, in one click. */
-import { nextTick, ref } from 'vue'
+import { nextTick, ref, type Component } from 'vue'
 import { keyboardScrollable } from '@/utils/preview-html'
 
-const props = defineProps<{
-  /** Text of the button. */
-  label: string
-  /** Accessible name of the dialog and of its frame. */
-  title: string
-  /** HTML page of the CV, or `null` when it could not be loaded (the page shows why). */
-  load: () => Promise<string | null>
-}>()
+const props = withDefaults(
+  defineProps<{
+    /** Text of the button. */
+    label: string
+    /** Sign drawn before the text. */
+    icon?: Component
+    /** Accessible name of the dialog and of its frame. */
+    title: string
+    /** HTML page of the CV, or `null` when it could not be loaded (the page shows why). */
+    load: () => Promise<string | null>
+  }>(),
+  { icon: undefined },
+)
 
 const button = ref<HTMLButtonElement | null>(null)
 const dialog = ref<HTMLDialogElement | null>(null)
@@ -35,7 +40,9 @@ function close(): void {
 </script>
 
 <template>
-  <button ref="button" class="btn" type="button" @click="open">{{ label }}</button>
+  <button ref="button" class="btn" type="button" @click="open">
+    <component :is="icon" v-if="icon" aria-hidden="true" :size="16" />{{ label }}
+  </button>
   <!-- Escape closes a modal dialog natively; `close` keeps the state in step. -->
   <dialog ref="dialog" class="cv-dialog" :aria-label="title" @close="close">
     <button type="button" class="btn btn--small" @click="close">Fermer l’aperçu</button>

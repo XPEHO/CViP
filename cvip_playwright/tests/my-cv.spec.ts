@@ -1,6 +1,6 @@
 import { expect, expectNoA11yViolations, test } from './support/fixtures'
 import { openAs } from './support/api'
-import { cvContent, inDays, PREVIEW_HTML, user, version } from './support/data'
+import { cvContent, inDays, PREVIEW_HTML, user } from './support/data'
 
 const ROUTES = {
   'GET /consultants/c1/cv': {
@@ -289,60 +289,6 @@ test.describe('Mon CV', () => {
     await expect(company).toBeFocused()
     await expect(page.getByRole('dialog')).toHaveCount(0)
     expect(calls.filter((call) => call.path.endsWith('/cv/preview'))).toEqual([])
-  })
-
-  test('indique que le CV n’a encore été partagé avec personne', async ({ page }) => {
-    await openAs(page, user('consultant'), ROUTES, '/mon-cv')
-
-    const shares = page.getByRole('region', { name: 'À qui mon CV a été partagé' })
-    await expect(shares).toContainText("Votre CV n'a encore été partagé avec personne.")
-  })
-
-  test('montre à qui le CV a été partagé, sans pouvoir révoquer', async ({ page }) => {
-    await openAs(
-      page,
-      user('consultant'),
-      {
-        ...ROUTES,
-        'GET /consultants/c1/versions': {
-          json: [version(), version({ id: 'v2', name: 'Brouillon interne', status: 'draft' })],
-        },
-        'GET /versions/v1/shares': {
-          json: [
-            {
-              id: 's1',
-              expires_at: inDays(20),
-              allow_download: true,
-              revoked_at: null,
-              created_at: inDays(-10),
-              recipients: [
-                {
-                  id: 'r1',
-                  name: 'Alex Lecteur',
-                  email: 'alex@client.example',
-                  revoked_at: null,
-                  views: 3,
-                  downloads: 1,
-                  last_viewed_at: inDays(-1),
-                },
-              ],
-            },
-          ],
-        },
-        'GET /versions/v2/shares': { json: [] },
-      },
-      '/mon-cv',
-    )
-
-    const shares = page.getByRole('region', { name: 'À qui mon CV a été partagé' })
-    await expect(shares.getByRole('heading', { level: 3 })).toHaveText([
-      'AO fictif — Client exemple',
-    ])
-    await expect(shares.getByText('Actif')).toBeVisible()
-    const row = shares.getByRole('row', { name: /Alex Lecteur/ })
-    await expect(row).toContainText('alex@client.example')
-    await expect(row.getByRole('cell').nth(1)).toHaveText('3')
-    await expect(shares.getByRole('button')).toHaveCount(0)
   })
 
   test('affiche l’erreur du serveur quand le CV ne se charge pas', async ({ page }) => {

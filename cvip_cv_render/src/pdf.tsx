@@ -1,6 +1,6 @@
 /** PDF of a CV in the XPEHO template, drawn by Forme from the same view and tokens as the HTML page. */
 import { renderDocument } from '@formepdf/core'
-import { Document, Fixed, H1, H2, H3, Image, Page, Strong, Text, View } from '@formepdf/react'
+import { Document, Fixed, H1, H2, H3, Image, Page, Strong, Svg, Text, View } from '@formepdf/react'
 import type { Style } from '@formepdf/react'
 import type { ReactNode } from 'react'
 import logoPng from '../assets/xpeho-logo.png'
@@ -14,6 +14,7 @@ import type {
   TrainingEntryView,
 } from './cv-view.ts'
 import { CV_FONT_FAMILY, PDF_FONTS } from './fonts.ts'
+import { escapeHtml } from './markdown.ts'
 import type { MdBlock, MdRun } from './markdown.ts'
 import { COLORS, COMPANY_FOOTER, CV_PAGE_TITLE, LOGO_AREA, SIZES as S } from './theme.ts'
 
@@ -523,8 +524,42 @@ const Section = ({ section }: { section: SectionView }) => {
   )
 }
 
+/** Width of an A4 page in points. */
+const PAGE_WIDTH = 595.28
+
+/**
+ * Place of the watermark in the footer that covers the page from its top left corner. Measured, not computed: Forme
+ * moves a drawing of the footer, and its rotated texts, by a constant distance.
+ */
+const WATERMARK_PLACE = { left: -295, top: -1206 }
+
+/**
+ * Drawing of the watermark: its text on two columns, whose rows alternate, over the whole page. Forme draws the text
+ * of an SVG at 12 pt whatever the size of the drawing.
+ */
+const watermarkSvg = (text: string): string => {
+  const { opacity, angle, left, columnGap, top, rowGap, rows } = S.watermark
+  return Array.from({ length: rows * 2 }, (_, i) => {
+    const column = i % 2
+    const x = left + column * columnGap
+    const y = top + (Math.floor(i / 2) + column / 2) * rowGap
+    return `<text x="${x}" y="${y}" font-family="${CV_FONT_FAMILY}" fill="${COLORS.watermark}" opacity="${opacity}" transform="rotate(-${angle} ${x} ${y})">${escapeHtml(text)}</text>`
+  }).join('')
+}
+
+/**
+ * Watermark of a page, placed in its footer: Forme draws the footer last, so over the CV and its cards. One drawing
+ * rather than texts: a screen reader meets one described figure per page. Forme's own `Watermark` is drawn once.
+ */
+const PageWatermark = ({ text }: { text: string }) => (
+  <View style={{ position: 'absolute', ...WATERMARK_PLACE }}>
+    {/* Flat: Forme pushes a drawing as high as the page out of it, and does not crop its content. */}
+    <Svg width={PAGE_WIDTH} height={1} alt={`Filigrane : ${text}`} content={watermarkSvg(text)} />
+  </View>
+)
+
 /** Forme document of a CV view. */
-const CvDocumentPdf = ({ view }: { view: CvView }) => (
+const CvDocumentPdf = ({ view, watermark }: { view: CvView; watermark: string | undefined }) => (
   <Document
     title={CV_PAGE_TITLE}
     author="XPEHO"
@@ -540,21 +575,24 @@ const CvDocumentPdf = ({ view }: { view: CvView }) => (
   >
     <Page size="A4" margin={[S.page.top, S.page.side, S.page.bottom, S.page.side]}>
       <Fixed position="footer">
-        <View
-          style={{
-            flexDirection: 'row',
-            justifyContent: 'space-between',
-            paddingTop: S.footer.paddingTop,
-            borderTopWidth: S.hairline,
-            borderTopColor: COLORS.border,
-            fontSize: S.footer.fontSize,
-            color: COLORS.subtle,
-          }}
-        >
-          <Text>{COMPANY_FOOTER}</Text>
-          <Text>
-            Page {'{{pageNumber}}'} / {'{{totalPages}}'}
-          </Text>
+        <View style={{ position: 'relative' }}>
+          <View
+            style={{
+              flexDirection: 'row',
+              justifyContent: 'space-between',
+              paddingTop: S.footer.paddingTop,
+              borderTopWidth: S.hairline,
+              borderTopColor: COLORS.border,
+              fontSize: S.footer.fontSize,
+              color: COLORS.subtle,
+            }}
+          >
+            <Text>{COMPANY_FOOTER}</Text>
+            <Text>
+              Page {'{{pageNumber}}'} / {'{{totalPages}}'}
+            </Text>
+          </View>
+          {watermark ? <PageWatermark text={watermark} /> : null}
         </View>
       </Fixed>
 
@@ -686,6 +724,6 @@ const CvDocumentPdf = ({ view }: { view: CvView }) => (
   </Document>
 )
 
-/** PDF bytes of a CV view. */
-export const renderPdf = (view: CvView): Promise<Uint8Array> =>
-  renderDocument(<CvDocumentPdf view={view} />)
+/** PDF bytes of a CV view, with a text repeated over every page if given. */
+export const renderPdf = (view: CvView, watermark?: string): Promise<Uint8Array> =>
+  renderDocument(<CvDocumentPdf view={view} watermark={watermark} />)

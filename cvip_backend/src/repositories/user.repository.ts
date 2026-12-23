@@ -100,7 +100,7 @@ export interface UserRepository {
    * Applies roles, state and contact fields in one transaction (all or nothing); disabling ends the sessions.
    * Returns `null` if the account does not exist.
    */
-  updateAccount: (id: string, change: AccountChange) => Promise<User | null>
+  updateAccount: (id: string, change: AccountChange, by: string) => Promise<User | null>
 }
 
 /** Subject of the login attempts. */
@@ -207,7 +207,7 @@ export const createUserRepository = (dataSource: DataSource): UserRepository => 
       await users.update({ id }, nextSessionVersion)
     },
 
-    updateAccount: (id, change) =>
+    updateAccount: (id, change, by) =>
       dataSource.transaction(async (manager) => {
         // The row lock serializes concurrent changes: two requests cannot both create a consultant record.
         const user = await manager.findOne(User, {
@@ -220,7 +220,7 @@ export const createUserRepository = (dataSource: DataSource): UserRepository => 
         // the shares are revoked after it, so that a share committed by such a write is revoked too.
         if (change.active !== undefined && change.active !== user.active && user.consultantId) {
           await manager.update(Consultant, { id: user.consultantId }, { active: change.active })
-          if (!change.active) await revokeConsultantShares(manager, user.consultantId)
+          if (!change.active) await revokeConsultantShares(manager, user.consultantId, by)
         }
         const values: QueryDeepPartialEntity<User> = {}
         if (change.roles) values.roles = change.roles

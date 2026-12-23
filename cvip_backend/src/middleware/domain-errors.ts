@@ -22,7 +22,11 @@ import {
   ClientNotFoundError,
 } from '../services/client.errors.ts'
 import {
+  AccessRequestNotFoundError,
   ConsultantNotFoundError,
+  InvalidShareExpiryError,
+  ShareEndedError,
+  ShareFullError,
   ShareNotFoundError,
   ShareRecipientNotFoundError,
   UnknownSectorError,
@@ -45,6 +49,7 @@ import {
   ProjectNotFoundError,
 } from '../services/project.errors.ts'
 import { SkillDisabledError } from '../services/referential.errors.ts'
+import { MAX_SHARE_RECIPIENTS } from '../services/share.service.ts'
 import { ApiError } from '../utils/api-error.ts'
 import type { ErrorCode } from '../utils/api-error.ts'
 
@@ -117,6 +122,18 @@ const CODES: [ErrorClass, ErrorCode, string][] = [
   ],
   [ShareNotFoundError, 'SHARE_NOT_FOUND', 'Partage introuvable.'],
   [ShareRecipientNotFoundError, 'SHARE_RECIPIENT_NOT_FOUND', 'Destinataire introuvable.'],
+  [ShareEndedError, 'SHARE_ENDED', 'Ce partage est terminé : partagez à nouveau la version.'],
+  [
+    ShareFullError,
+    'SHARE_FULL',
+    `Un partage compte au plus ${MAX_SHARE_RECIPIENTS} destinataires : partagez à nouveau la version.`,
+  ],
+  [InvalidShareExpiryError, 'VALIDATION_ERROR', ''],
+  [
+    AccessRequestNotFoundError,
+    'ACCESS_REQUEST_NOT_FOUND',
+    'Cette demande n’existe plus, ou a déjà été traitée.',
+  ],
   [ClientNotFoundError, 'CLIENT_NOT_FOUND', 'Client introuvable.'],
   [ClientContactNotFoundError, 'CLIENT_CONTACT_NOT_FOUND', 'Contact introuvable.'],
   [ClientDuplicateError, 'CLIENT_DUPLICATE', ''],

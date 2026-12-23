@@ -10,10 +10,11 @@ import { rejectCrossSiteWrites } from './middleware/cross-site.middleware.ts'
 import { handleError, handleNotFound } from './middleware/error.middleware.ts'
 import { createAuthRouters } from './routes/auth.routes.ts'
 import { createClientRouter } from './routes/client.routes.ts'
-import { createCvRouters } from './routes/cv.routes.ts'
+import { createCvRouter } from './routes/cv.routes.ts'
 import { createHealthRouter } from './routes/health.routes.ts'
 import { createReferentialsRouter } from './routes/index.ts'
 import { createMissionRouter, createProjectRouter } from './routes/project.routes.ts'
+import { createShareRouters } from './routes/share.routes.ts'
 
 /** Largest JSON body accepted: a full master CV or version, far below the proxy limit. */
 const JSON_LIMIT = '1mb'
@@ -45,7 +46,7 @@ export const createApp = (services: AppServices): Express => {
 
   // Public routes; everything mounted after the session guard needs a session, unknown routes included.
   const { loginRouter, sessionRouter, accountRouter } = createAuthRouters(services.auth)
-  const { cvRouter, publicShareRouter } = createCvRouters(services.cv)
+  const { shareRouter, publicShareRouter } = createShareRouters(services.shares)
   app.use('/health', createHealthRouter(services.pingDatabase))
   app.use('/p', publicShareRouter)
   app.use(loginRouter)
@@ -54,7 +55,8 @@ export const createApp = (services: AppServices): Express => {
   app.use(sessionRouter)
   app.use(requirePasswordChanged)
   app.use(accountRouter)
-  app.use(cvRouter)
+  app.use(createCvRouter(services.cv))
+  app.use(shareRouter)
   app.use('/clients', createClientRouter(services.clients))
   app.use('/projects', createProjectRouter(services.projects, services.missions))
   app.use('/missions', createMissionRouter(services.missions))

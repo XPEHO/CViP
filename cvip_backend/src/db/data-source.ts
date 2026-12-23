@@ -3,6 +3,7 @@ import 'reflect-metadata'
 import { DataSource } from 'typeorm'
 import type { EntityManager } from 'typeorm'
 import { config } from '../config/env.ts'
+import { AccessRequest } from '../entities/AccessRequest.ts'
 import { Certification } from '../entities/Certification.ts'
 import { Client, ClientContact } from '../entities/Client.ts'
 import { Consultant } from '../entities/Consultant.ts'
@@ -57,6 +58,7 @@ export const AppDataSource = new DataSource({
     ShareView,
     LoginAttempt,
     ShareAttempt,
+    AccessRequest,
   ],
 })
 

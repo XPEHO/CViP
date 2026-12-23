@@ -14,7 +14,9 @@ test.describe('page publique d’un lien personnel : lien indisponible', () => {
     expect(response?.headers()['x-robots-tag']).toContain('noindex')
     expect(response?.headers()['cache-control']).toBe('no-store')
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Ce CV n’est plus disponible')
-    await expect(page.getByRole('main')).toContainText('contactez votre interlocuteur XPEHO')
+    await expect(page.getByRole('main')).toContainText(
+      'demandez un nouvel accès à votre interlocuteur XPEHO',
+    )
     await expect(page.getByRole('navigation')).toHaveCount(0)
     await expect(page.getByRole('link')).toHaveCount(0)
   })
@@ -60,6 +62,31 @@ test.describe('page publique d’un lien personnel : mot de passe et CV', () => 
     await expect(page.locator('body')).not.toContainText(link.consultant)
   })
 
+  test('un collègue du destinataire peut demander un accès', async ({ page, browserName }) => {
+    await page.goto(`/api${link.path}`)
+    const ask = page.getByRole('link', { name: /Demandez un accès/ })
+    // WebKit would follow the link in HTTPS too.
+    if (browserName === 'webkit') await page.goto(`/api${link.path}/access-request`)
+    else await ask.click()
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Demander un accès')
+    await expectNoA11yViolations(page)
+    test.skip(browserName === 'webkit', WEBKIT_HTTP_NOTE)
+
+    await page.getByLabel('Prénom et nom').fill('Dana Demande')
+    await page.getByLabel('E-mail professionnel').fill('dana')
+    await page.getByRole('button', { name: 'Envoyer la demande' }).click()
+    await expect(page.getByLabel('E-mail professionnel')).toHaveAttribute('aria-invalid', 'true')
+    await expect(page.getByLabel('Prénom et nom')).toHaveValue('Dana Demande')
+    await expectNoA11yViolations(page)
+
+    await page.getByLabel('E-mail professionnel').fill(`dana-${Date.now()}@client.example`)
+    await page.getByLabel('Société').fill('Enseigne Alpha')
+    await page.getByRole('button', { name: 'Envoyer la demande' }).click()
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Demande envoyée')
+    await page.getByRole('link', { name: 'Revenir au CV' }).click()
+    await expect(page.getByLabel('Mot de passe')).toBeVisible()
+  })
+
   test('un mot de passe erroné est refusé et annoncé', async ({ page, browserName }) => {
     test.skip(browserName === 'webkit', WEBKIT_HTTP_NOTE)
     await page.goto(`/api${link.path}`)
@@ -93,7 +120,7 @@ test.describe('page publique d’un lien personnel : mot de passe et CV', () => 
     await expect(page.getByRole('img', { name: 'XPEHO' })).toBeVisible()
     await expect(page.getByRole('main')).toContainText('Ingénieur d’affaires')
     await expect(page.getByRole('complementary', { name: 'Confidentialité' })).toContainText(
-      'Destinataire : Alex Client.',
+      'Destinataire : Alex Client, jusqu’au',
     )
     await expect(page.getByRole('main').getByRole('complementary')).toHaveCount(0)
   })

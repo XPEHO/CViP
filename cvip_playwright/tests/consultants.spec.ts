@@ -1,6 +1,6 @@
 import { expect, expectNoA11yViolations, test } from './support/fixtures'
 import { openAs } from './support/api'
-import { inDays, user, version } from './support/data'
+import { inDays, PREVIEW_HTML, user, version } from './support/data'
 import { BASE_URL } from './support/env'
 import { hasAdministrator, issueDeactivatedConsultant, type ConsultantPair } from './support/share'
 
@@ -10,7 +10,9 @@ const CONSULTANTS = [
     first_name: 'Camille',
     last_name: 'Exemple',
     job_title: 'Product Owner',
-    cv_updated_at: inDays(-120),
+    years_of_experience: 12,
+    cv_updated_at: inDays(-9),
+    cv_confirmed_at: null,
     skills: ['Scrum', 'Jira', 'Kanban', 'SAFe', 'UML', 'Confluence', 'Miro'],
   },
   {
@@ -18,7 +20,9 @@ const CONSULTANTS = [
     first_name: 'Hugo',
     last_name: 'Test',
     job_title: 'Développeur Java',
+    years_of_experience: 4,
     cv_updated_at: inDays(-9),
+    cv_confirmed_at: null,
     skills: ['Java', 'Kafka'],
   },
   {
@@ -26,160 +30,139 @@ const CONSULTANTS = [
     first_name: 'Julien',
     last_name: 'Fictif',
     job_title: null,
+    years_of_experience: null,
     cv_updated_at: inDays(-430),
+    cv_confirmed_at: null,
     skills: [],
   },
 ]
+const ROUTES = {
+  'GET /consultants': { json: CONSULTANTS },
+  'GET /consultants/:id/versions': {
+    json: [version(), version({ id: 'v2', name: 'Autre' }), version({ id: 'v3', name: 'Vieille' })],
+  },
+  'GET /consultants/c1/cv/preview': { html: PREVIEW_HTML },
+  'GET /clients': { json: { items: [{ id: 'cl1', name: 'Enseigne Alpha' }], total: 1 } },
+}
 
 test.describe('liste des consultants', () => {
-  test('affiche les consultants, leur intitulé et la fraîcheur de leur CV', async ({ page }) => {
-    await openAs(
-      page,
-      user('commercial'),
-      { 'GET /consultants': { json: CONSULTANTS } },
-      '/consultants',
-    )
+  test('montre le métier, les compétences et le CV à mettre à jour', async ({ page, isMobile }) => {
+    await openAs(page, user('commercial'), ROUTES, '/consultants')
 
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Consultants')
-    await expect(page.getByText('3 consultants')).toBeVisible()
-    const rows = page.getByRole('row')
-    await expect(rows).toHaveCount(4)
-    await expect(rows.nth(1)).toContainText('Camille Exemple')
-    await expect(rows.nth(1)).toContainText('Product Owner')
-    await expect(rows.nth(1)).toContainText(/Il y a \d+ mois/)
-    await expect(rows.nth(2)).toContainText('Il y a 9 jours')
-    await expect(rows.nth(3)).toContainText('—')
+    await expect(page.getByText('3 sur 3')).toBeVisible()
+    const list = page.getByRole('list', { name: 'Consultants' })
+    await expect(list).toContainText('Product Owner')
+    await expect(list.getByText('CV à mettre à jour')).toHaveCount(1)
+    if (isMobile) return
+    const skills = list.getByRole('list', { name: 'Compétences' }).first()
+    await expect(skills.getByRole('listitem')).toHaveText([
+      'Scrum',
+      'Jira',
+      'Kanban',
+      'SAFe',
+      /^\+3\s*et 3 autres compétences$/,
+    ])
   })
 
-  test('ne signale plus un CV ancien que son consultant a confirmé à jour', async ({ page }) => {
-    await openAs(
-      page,
-      user('commercial'),
-      { 'GET /consultants': { json: [{ ...CONSULTANTS[2], cv_confirmed_at: inDays(-9) }] } },
-      '/consultants',
-    )
+  test('cherche pendant la saisie et ne garde que les CV à mettre à jour', async ({ page }) => {
+    await openAs(page, user('manager'), ROUTES, '/consultants')
+    const search = page.getByRole('searchbox', { name: 'Nom, métier ou compétence' })
 
-    const badge = page.getByText('Il y a 9 jours')
-    await expect(badge).toHaveClass(/badge--success/)
-    await expect(badge).toHaveAttribute('title', /^Confirmé à jour le /)
-    await expect(page.getByRole('button', { name: 'Afficher les CV non à jour (0)' })).toBeVisible()
+    await search.fill('kafka')
+    await expect(page.getByText('1 sur 3')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Hugo Test' })).toBeVisible()
+
+    await search.fill('')
+    await page.getByRole('checkbox', { name: 'CV à mettre à jour seulement' }).check()
+    await expect(page.getByText('1 sur 3')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Julien Fictif' })).toBeVisible()
+
+    await search.fill('personne')
+    await expect(page.getByText('Aucun consultant ne correspond.')).toBeVisible()
   })
 
-  test('montre les 3 premières compétences dans l’ordre du CV, puis le nombre des autres', async ({
-    page,
-  }) => {
-    await openAs(
-      page,
-      user('commercial'),
-      { 'GET /consultants': { json: CONSULTANTS } },
-      '/consultants',
-    )
-
-    await expect(page.getByRole('columnheader', { name: 'Compétences' })).toBeVisible()
-    const rows = page.getByRole('row')
-    await expect(
-      rows.nth(1).getByRole('list', { name: 'Compétences' }).getByRole('listitem'),
-    ).toHaveText(['Scrum', 'Jira', 'Kanban', /^\+4\s*et 4 autres compétences$/])
-    await expect(rows.nth(2).getByRole('listitem')).toHaveText(['Java', 'Kafka'])
-    await expect(rows.nth(3).getByRole('list')).toHaveCount(0)
-    await expect(rows.nth(3).getByRole('cell').nth(2)).toHaveText('—')
-  })
-
-  test('la liste et ses compétences tiennent dans la largeur de l’écran', async ({ page }) => {
-    await openAs(
-      page,
-      user('commercial'),
-      {
-        'GET /consultants': {
-          json: [{ ...CONSULTANTS[0], skills: ['Kubernetes', 'PostgreSQL', 'Gestion de produit'] }],
-        },
-      },
-      '/consultants',
-    )
-    await expect(page.getByRole('listitem')).toHaveCount(3)
-
-    // No horizontal scrolling: on a phone, a wider table would hide the last columns.
-    const [viewport, content] = await page.evaluate<number[]>(
-      '[innerWidth, document.documentElement.scrollWidth]',
-    )
+  test('tient dans 320 px de large, aperçu ouvert ou non', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 800 })
+    await openAs(page, user('commercial'), ROUTES, '/consultants')
+    const widths = () =>
+      page.evaluate<number[]>('[innerWidth, document.documentElement.scrollWidth]')
+    await expect(page.getByRole('button', { name: 'Camille Exemple' })).toBeVisible()
+    const [viewport, content] = await widths()
     expect(content).toBeLessThanOrEqual(viewport!)
 
-    // At 320 px (WCAG reflow) the table scrolls in its own frame, which the keyboard can reach.
-    await page.setViewportSize({ width: 320, height: 800 })
-    const [narrow, narrowContent] = await page.evaluate<number[]>(
-      '[innerWidth, document.documentElement.scrollWidth]',
-    )
-    expect(narrowContent).toBeLessThanOrEqual(narrow!)
-    await expect(page.getByRole('region', { name: 'Consultants actifs' })).toHaveAttribute(
-      'tabindex',
-      '0',
-    )
+    await page.getByRole('button', { name: 'Camille Exemple' }).click()
+    await expect(page.getByRole('complementary')).toBeVisible()
+    expect((await widths())[1]).toBeLessThanOrEqual(viewport!)
+  })
+
+  test('l’aperçu montre le profil et passe d’un consultant à l’autre', async ({
+    page,
+    isMobile,
+  }) => {
+    await openAs(page, user('commercial'), ROUTES, '/consultants')
+    const row = page.getByRole('button', { name: 'Camille Exemple' })
+    await row.click()
+
+    const peek = page.getByRole('complementary', { name: 'Aperçu, Camille Exemple' })
+    await expect(peek).toContainText('12 ans d’expérience')
+    await expect(peek).toContainText('Mis à jour il y a 9 jours')
+    await expect(peek.getByRole('link', { name: 'Autre' })).toBeVisible()
+    await expect(peek.getByRole('link', { name: 'Vieille' })).toHaveCount(0)
     await expectNoA11yViolations(page)
+
+    await peek.getByRole('button', { name: 'Consultant suivant' }).click()
+    await expect(page.getByRole('complementary')).toContainText('Hugo Test')
+    if (isMobile) return
+
+    await page.getByRole('button', { name: 'Hugo Test' }).focus()
+    await page.keyboard.press('ArrowUp')
+    await expect(peek).toBeVisible()
+    await expect(row).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('complementary')).toHaveCount(0)
+    await expect(row).toBeFocused()
   })
 
-  test('la recherche envoie le terme saisi au serveur', async ({ page }) => {
-    await openAs(
+  test('voit le CV maître en grand depuis l’aperçu', async ({ page }) => {
+    await openAs(page, user('commercial'), ROUTES, '/consultants')
+    await page.getByRole('button', { name: 'Camille Exemple' }).click()
+
+    await page.getByRole('button', { name: 'Voir le CV maître' }).click()
+
+    await expect(page.getByRole('dialog', { name: 'CV maître' })).toBeVisible()
+  })
+
+  test('crée une version depuis l’aperçu, à partir d’une autre', async ({ page }) => {
+    const calls = await openAs(
       page,
       user('commercial'),
       {
-        'GET /consultants': ({ query }) => ({
-          json: query.get('q') === 'Kafka' ? [CONSULTANTS[1]] : CONSULTANTS,
-        }),
+        ...ROUTES,
+        'POST /versions/v2/duplicate': { status: 201, json: version({ id: 'v9' }) },
+        'GET /versions/v9': { json: version({ id: 'v9', status: 'draft' }) },
+        'POST /versions/v9/preview': { html: PREVIEW_HTML },
+        'GET /versions/v9/preview': { html: PREVIEW_HTML },
+        'GET /versions/v9/shares': { json: [] },
       },
       '/consultants',
     )
+    await page.getByRole('button', { name: 'Camille Exemple' }).click()
+    await page.getByRole('button', { name: 'Créer une version' }).click()
 
-    await page.getByRole('searchbox', { name: 'Rechercher par nom ou compétence' }).fill('Kafka')
-    await page.getByRole('button', { name: 'Rechercher' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Créer une version pour Camille Exemple' })
+    await dialog.getByLabel('Nom de la version').fill('AO Banque 2027')
+    await dialog.getByLabel('Client').selectOption('Enseigne Alpha')
+    await dialog.getByRole('radio', { name: 'Une version existante' }).check()
+    await dialog.getByLabel('Version', { exact: true }).selectOption('Autre')
+    await expectNoA11yViolations(page)
+    await dialog.getByRole('button', { name: 'Créer et composer' }).click()
 
-    await expect(page.getByRole('row')).toHaveCount(2)
-    await expect(page.getByRole('row').nth(1)).toContainText('Hugo Test')
-  })
-
-  test('« Afficher les CV non à jour » ne garde que les CV anciens', async ({ page }) => {
-    await openAs(
-      page,
-      user('manager'),
-      { 'GET /consultants': { json: CONSULTANTS } },
-      '/consultants',
-    )
-    const button = page.getByRole('button', { name: 'Afficher les CV non à jour (1)' })
-
-    await button.click()
-
-    await expect(button).toHaveAttribute('aria-pressed', 'true')
-    await expect(page.getByRole('row')).toHaveCount(2)
-    await expect(page.getByRole('row').nth(1)).toContainText('Julien Fictif')
-
-    await button.click()
-
-    await expect(page.getByRole('row')).toHaveCount(4)
-  })
-
-  test('une liste vide l’indique', async ({ page }) => {
-    await openAs(page, user('commercial'), { 'GET /consultants': { json: [] } }, '/consultants')
-
-    await expect(page.getByText('Aucun consultant trouvé.')).toBeVisible()
-  })
-
-  test('ouvre les versions d’un consultant', async ({ page }) => {
-    await openAs(
-      page,
-      user('commercial'),
-      {
-        'GET /consultants': { json: CONSULTANTS },
-        'GET /consultants/c1/cv': { json: { content: version().content, updated_at: inDays(-3) } },
-        'GET /consultants/c1/versions': { json: [version({ outdated: true })] },
-      },
-      '/consultants',
-    )
-
-    // The name link: the "Versions" button repeating it is not shown on a phone.
-    await page.getByRole('link', { name: 'Camille Exemple', exact: true }).click()
-
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Camille Exemple')
-    await expect(page.getByRole('link', { name: 'AO fictif — Client exemple' })).toBeVisible()
-    await expect(page.getByText('CV maître modifié depuis')).toBeVisible()
+    await expect(page).toHaveURL(/\/versions\/v9$/)
+    expect(calls.find(({ method }) => method === 'POST')?.body).toEqual({
+      name: 'AO Banque 2027',
+      client_id: 'cl1',
+    })
   })
 })
 
@@ -203,7 +186,7 @@ test.describe('liste des consultants : consultant désactivé', () => {
     await page.goto('/consultants')
 
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Consultants')
-    await expect(page.getByRole('row').filter({ hasText: consultants.active })).toBeVisible()
+    await expect(page.getByRole('button', { name: consultants.active })).toBeVisible()
     await expect(page.getByText(consultants.deactivated)).toHaveCount(0)
   })
 })

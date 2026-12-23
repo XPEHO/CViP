@@ -33,3 +33,11 @@ export function freshestDate(updatedAt: string, confirmedAt: string | null): str
 export function isStale(date: string, now: Date, months: number = STALE_AFTER_MONTHS): boolean {
   return monthsBetween(new Date(date), now) >= months
 }
+
+/** What happened last to a CV and how long ago: "Mis à jour il y a 9 jours", "Confirmé à jour aujourd’hui". */
+export function freshnessText(updatedAt: string, confirmedAt: string | null, now: Date): string {
+  const date = freshestDate(updatedAt, confirmedAt)
+  const age = ageLabel(date, now)
+  const event = date === updatedAt ? 'Mis à jour' : 'Confirmé à jour'
+  return `${event} ${age.charAt(0).toLowerCase()}${age.slice(1)}`
+}

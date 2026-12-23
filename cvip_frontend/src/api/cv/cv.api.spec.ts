@@ -18,7 +18,6 @@ describe('cv.api', () => {
 
   const calls: [string, () => Promise<unknown>, string, RequestInit?][] = [
     ['listConsultants', () => api.listConsultants(), '/consultants'],
-    ['listConsultants filtré', () => api.listConsultants('vue js'), '/consultants?q=vue%20js'],
     ['getMasterCv', () => api.getMasterCv('c1'), '/consultants/c1/cv'],
     ['listVersions', () => api.listVersions('c1'), '/consultants/c1/versions'],
     [
@@ -46,32 +45,6 @@ describe('cv.api', () => {
       () => api.resyncVersion('v1', { take: ['a1'] }),
       '/versions/v1/resync',
       { method: 'POST', body: JSON.stringify({ take: ['a1'] }) },
-    ],
-    ['listShares', () => api.listShares('v1'), '/versions/v1/shares'],
-    [
-      'createShare',
-      () =>
-        api.createShare('v1', {
-          recipients: [{ name: 'Alex', email: 'alex@example.org' }],
-          expires_in_days: 30,
-          allow_download: false,
-        }),
-      '/versions/v1/shares',
-      {
-        method: 'POST',
-        body: JSON.stringify({
-          recipients: [{ name: 'Alex', email: 'alex@example.org' }],
-          expires_in_days: 30,
-          allow_download: false,
-        }),
-      },
-    ],
-    ['revokeShare', () => api.revokeShare('s1'), '/shares/s1/revoke', { method: 'POST' }],
-    [
-      'revokeRecipient',
-      () => api.revokeRecipient('r1'),
-      '/share-recipients/r1/revoke',
-      { method: 'POST' },
     ],
   ]
 
@@ -134,10 +107,6 @@ describe('cv.api', () => {
       method: 'POST',
       body: JSON.stringify({ updated_at: '2027-01-05T10:00:00.000Z' }),
     })
-  })
-
-  it('compose l’adresse publique d’un lien sur l’origine de la page', () => {
-    expect(api.publicLinkUrl('/p/abc')).toBe(`${globalThis.location.origin}/api/p/abc`)
   })
 
   it('donne un libellé à chaque statut et niveau', () => {

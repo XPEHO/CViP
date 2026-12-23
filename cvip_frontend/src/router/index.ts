@@ -41,6 +41,12 @@ const router = createRouter({
       meta: { access: 'ownCv' },
     },
     {
+      path: '/mon-cv/partages',
+      name: RouteName.MyShares,
+      component: () => import('../views/MySharesView.vue'),
+      meta: { access: 'ownCv' },
+    },
+    {
       path: '/mes-missions',
       name: RouteName.MyMissions,
       component: () => import('../views/MyMissionsView.vue'),
@@ -72,6 +78,12 @@ const router = createRouter({
       component: () => import('../views/VersionView.vue'),
       meta: { access: 'readAllCvs', section: RouteName.Consultants, wide: true },
       props: true,
+    },
+    {
+      path: '/partages',
+      name: RouteName.Shares,
+      component: () => import('../views/SharesView.vue'),
+      meta: { access: 'writeVersions' },
     },
     {
       path: '/clients',

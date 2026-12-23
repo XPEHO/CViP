@@ -12,7 +12,7 @@ import {
 } from '../test-utils/integration.ts'
 import type { ApiClient, TestDatabase, TestServer } from '../test-utils/integration.ts'
 import { CV_DOCUMENT_FORMAT } from 'cvip_cv_render/document'
-import { MAX_SHARE_RECIPIENTS } from '../mappers/cv.mapper.ts'
+import { MAX_SHARE_RECIPIENTS } from '../services/share.service.ts'
 
 let database: TestDatabase
 let server: TestServer
@@ -1042,11 +1042,11 @@ describe('CV maître confirmé à jour', () => {
     const listed = (await sales.get('/consultants')).body as {
       id: string
       cv_confirmed_at: string | null
+      years_of_experience: number | null
     }[]
-    assert.equal(
-      listed.find((c) => c.id === consultantId)?.cv_confirmed_at,
-      confirmed.body.confirmed_at,
-    )
+    const row = listed.find((c) => c.id === consultantId)
+    assert.equal(row?.cv_confirmed_at, confirmed.body.confirmed_at)
+    assert.equal(row?.years_of_experience, before.content.years_of_experience)
   })
 
   test('une modification après une confirmation redate le CV', async () => {
@@ -1181,7 +1181,7 @@ describe('lien personnel du client', () => {
     assert.equal(limited.status, 429)
     assert.match(limited.headers.get('content-type') ?? '', /text\/html/)
     assert.match(limited.headers.get('x-robots-tag') ?? '', /noindex/)
-    assert.match(await limited.text(), /<html lang="fr">[\s\S]*Trop de demandes/)
+    assert.match(await limited.text(), /<html lang="fr-FR">[\s\S]*Trop de demandes/)
   })
 
   test(`un partage compte au plus ${MAX_SHARE_RECIPIENTS} destinataires`, async () => {

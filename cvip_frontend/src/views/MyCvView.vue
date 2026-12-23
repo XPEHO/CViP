@@ -1,17 +1,10 @@
 <script setup lang="ts">
-/** "My CV" page of the consultant: master CV form, save, confirmation that it is still accurate, full-screen preview of the CV as typed and to whom the CV was shared. */
+/** "My CV" page of the consultant: master CV form, save, confirmation that it is still accurate and full-screen preview of the CV as typed. */
 import { computed, onMounted, ref } from 'vue'
-import {
-  confirmMasterCv,
-  getMasterCv,
-  listShares,
-  listVersions,
-  previewMasterCvDraft,
-  saveMasterCv,
-} from '@/api/cv/cv.api'
-import type { CvContent, MasterCv, Share, VersionSummary } from '@/api/cv/cv.api'
+import { Check, Save } from '@lucide/vue'
+import { confirmMasterCv, getMasterCv, previewMasterCvDraft, saveMasterCv } from '@/api/cv/cv.api'
+import type { CvContent, MasterCv } from '@/api/cv/cv.api'
 import { ApiError } from '@/api/core/api-error'
-import ConsultantShares from '@/components/ConsultantShares.vue'
 import CvContentForm from '@/components/CvContentForm.vue'
 import CvPreviewButton from '@/components/CvPreviewButton.vue'
 import SkillSummary from '@/components/SkillSummary.vue'
@@ -69,26 +62,11 @@ function show(cv: MasterCv): void {
   confirmedAt.value = cv.confirmed_at
 }
 
-/** Versions shared at least once, with their shares; `null` until loaded. */
-const shared = ref<{ version: VersionSummary; shares: Share[] }[] | null>(null)
-
-/** Shares of every version of the CV, keeping the versions shared at least once. */
-async function loadShares(): Promise<void> {
-  const versions = await listVersions(consultantId)
-  const all = await Promise.all(
-    versions.map(async (version) => ({ version, shares: await listShares(version.id) })),
-  )
-  shared.value = all.filter(({ shares }) => shares.length > 0)
-}
-
-/** Loads the master CV, then to whom it was shared. */
+/** Loads the master CV. */
 async function load(): Promise<void> {
   await attempt(async () => {
     show(await getMasterCv(consultantId))
   })
-  // Apart, and only after the CV: the CV stays editable even if the shares cannot be read, and a
-  // loading error of the CV is not replaced by the one of the shares.
-  if (content.value) await attempt(loadShares)
 }
 
 /** Saves the master CV; returns whether it is saved. */
@@ -159,7 +137,7 @@ onMounted(load)
           :disabled="pending || dirty"
           @click="confirm"
         >
-          Mon CV est à jour
+          <Check aria-hidden="true" :size="16" />Mon CV est à jour
         </button>
         <CvPreviewButton
           v-if="content"
@@ -173,7 +151,7 @@ onMounted(load)
           form="master-cv"
           :disabled="pending || !content"
         >
-          Enregistrer
+          <Save aria-hidden="true" :size="16" />Enregistrer
         </button>
       </div>
     </header>
@@ -188,7 +166,6 @@ onMounted(load)
         </template>
       </CvContentForm>
     </form>
-    <ConsultantShares v-if="shared" :versions="shared" />
     <UnsavedChangesDialog
       :open="guard.asking.value"
       :pending="pending"

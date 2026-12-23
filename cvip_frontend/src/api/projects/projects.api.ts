@@ -1,6 +1,7 @@
 /** Project calls: list, sheet, creation, edition and deletion of the projects of the clients. */
 import { withQuery } from '@/utils/query-string'
 import { request } from '../core/http-client'
+import type { Page } from '../core/pages'
 import type { Mission } from '../missions/missions.api'
 
 /** State of a project or a mission today, computed by the server from its dates. */
@@ -61,10 +62,7 @@ export interface ProjectFilters {
 }
 
 /** One page of the project list, with the number of projects matching the filters. */
-export interface ProjectPage {
-  items: ProjectSummary[]
-  total: number
-}
+export type ProjectPage = Page<ProjectSummary>
 
 /** Skill that can filter the list. */
 export interface SkillOption {

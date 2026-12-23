@@ -26,7 +26,7 @@ When(
   'le destinataire {int} de {string} saisit son mot de passe',
   async function (this: CvipWorld, index: number, share: string) {
     const password = this.valueOf(share, `recipients.${index - 1}.password`)
-    await this.visit(linkOf(this, share, index), password)
+    await this.visit(linkOf(this, share, index), { password })
   },
 )
 
@@ -35,7 +35,7 @@ When(
   async function (this: CvipWorld, index: number, share: string) {
     const password = this.valueOf(share, `recipients.${index - 1}.password`)
     this.page = await callPage(linkOf(this, share, index), {
-      password,
+      form: { password },
       client: randomClientAddress(),
     })
   },
@@ -44,7 +44,18 @@ When(
 When(
   'le destinataire {int} de {string} saisit le mot de passe {string}',
   async function (this: CvipWorld, index: number, share: string, password: string) {
-    await this.visit(linkOf(this, share, index), password)
+    await this.visit(linkOf(this, share, index), { password })
+  },
+)
+
+When(
+  'depuis le lien {int} de {string}, {string} demande un accès avec l’adresse {string}',
+  async function (this: CvipWorld, index: number, share: string, name: string, email: string) {
+    await this.visit(`${linkOf(this, share, index)}/access-request`, {
+      name,
+      email: this.fill(email),
+      company: 'Société fictive',
+    })
   },
 )
 

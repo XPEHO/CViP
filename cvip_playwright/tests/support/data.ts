@@ -103,6 +103,49 @@ export function version(overrides: Record<string, unknown> = {}) {
   }
 }
 
+/** Share of a version as listed for the sales team: open, one recipient who read the CV three times. */
+export function share(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 's1',
+    expires_at: inDays(20),
+    allow_download: true,
+    revoked_at: null,
+    created_at: inDays(-10),
+    recipients: [
+      {
+        id: 'r1',
+        name: 'Alex Lecteur',
+        email: 'alex@client.example',
+        revoked_at: null,
+        views: 3,
+        downloads: 1,
+        last_viewed_at: inDays(-1),
+      },
+    ],
+    version: { id: 'v1', name: 'AO fictif — Client exemple', status: 'sent' },
+    client: { id: 'cl1', name: 'Enseigne Alpha' },
+    consultant: { id: 'c1', first_name: 'Camille', last_name: 'Exemple' },
+    ...overrides,
+  }
+}
+
+/** Access asked for by a colleague of the recipient of `share()`. */
+export function accessRequest(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 'q1',
+    name: 'Dana Demande',
+    email: 'dana@client.example',
+    company: 'Enseigne Alpha',
+    created_at: inDays(-1),
+    asked_from: 'Alex Lecteur',
+    shared_by: 'Dominique Fictif',
+    share: { id: 's1', expires_at: inDays(20), ended: false },
+    version: { id: 'v1', name: 'AO fictif — Client exemple', status: 'sent' },
+    consultant: { id: 'c1', first_name: 'Camille', last_name: 'Exemple' },
+    ...overrides,
+  }
+}
+
 /** Account as listed for HR. */
 export function account(overrides: Record<string, unknown> = {}) {
   return {

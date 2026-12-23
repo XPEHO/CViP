@@ -6,10 +6,8 @@ import { ApiError } from '../utils/api-error.ts'
 import {
   getNewVersion,
   getResyncRequest,
-  getShareRequest,
   getVersionCopy,
   getVersionUpdate,
-  MAX_SHARE_RECIPIENTS,
   parseCvContent,
   parseCvLayout,
   toCvContentResponse,
@@ -188,30 +186,4 @@ test('getNewVersion et getVersionCopy lisent le nom et le client', () => {
     clientId: null,
   })
   assert.throws(() => getVersionCopy(fakeReq({ body: { name: ' ' } })), isValidation)
-})
-
-test('getShareRequest : 30 jours par défaut, 90 au plus, téléchargement explicite', () => {
-  const recipient = { name: 'Alex Client', email: 'alex@client.example' }
-  assert.deepEqual(getShareRequest(fakeReq({ body: { recipients: [recipient] } })), {
-    recipients: [recipient],
-    expiresInDays: 30,
-    allowDownload: false,
-  })
-  assert.equal(
-    getShareRequest(fakeReq({ body: { recipients: [recipient], allow_download: 'yes' } }))
-      .allowDownload,
-    false,
-  )
-  for (const invalid of [
-    { recipients: [] },
-    { recipients: [recipient], expires_in_days: 91 },
-    { recipients: [{ name: 'Alex', email: 'pas-un-email' }] },
-    { recipients: Array.from({ length: MAX_SHARE_RECIPIENTS + 1 }, () => recipient) },
-  ]) {
-    assert.throws(
-      () => getShareRequest(fakeReq({ body: invalid })),
-      isValidation,
-      JSON.stringify(invalid),
-    )
-  }
 })

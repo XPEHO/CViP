@@ -1,9 +1,9 @@
 <script setup lang="ts">
 /** Window of the personal links just created, whose passwords are shown only once: each is copied, then passed on. */
-import { reactive, ref, watch } from 'vue'
-import { Copy } from '@lucide/vue'
-import { publicLinkUrl } from '@/api/cv/cv.api'
-import type { IssuedLink } from '@/api/cv/cv.api'
+import { reactive, watch } from 'vue'
+import { publicLinkUrl } from '@/api/shares/shares.api'
+import type { IssuedLink } from '@/api/shares/shares.api'
+import CopyButton from '@/components/CopyButton.vue'
 import ModalDialog from '@/components/ModalDialog.vue'
 
 const props = defineProps<{ open: boolean; links: IssuedLink[] }>()
@@ -15,12 +15,10 @@ const emit = defineEmits<{
 
 /** Ids of the links whose password is shown. */
 const revealed = reactive(new Set<string>())
-const message = ref('')
 
 watch(
   () => props.open,
   () => {
-    message.value = ''
     revealed.clear()
   },
 )
@@ -28,16 +26,6 @@ watch(
 /** Shows or masks the password of a link. */
 function toggleReveal(id: string): void {
   if (!revealed.delete(id)) revealed.add(id)
-}
-
-/** Copies a text to the clipboard, then says what was copied or that the browser refused. */
-async function copy(text: string, what: string): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(text)
-    message.value = `${what} copié`
-  } catch {
-    message.value = 'Copie refusée par le navigateur'
-  }
 }
 </script>
 
@@ -52,14 +40,7 @@ async function copy(text: string, what: string): Promise<void> {
       <p class="hint">{{ link.email }}</p>
       <div class="link__row">
         <span class="link__text">{{ publicLinkUrl(link.path) }}</span>
-        <button
-          type="button"
-          class="btn"
-          :aria-label="`Copier le lien de ${link.name}`"
-          @click="copy(publicLinkUrl(link.path), `Lien de ${link.name}`)"
-        >
-          <Copy aria-hidden="true" :size="16" />Copier le lien
-        </button>
+        <CopyButton :text="publicLinkUrl(link.path)" label="Copier le lien" :owner="link.name" />
       </div>
       <div class="link__row">
         <span class="link__text"
@@ -76,17 +57,9 @@ async function copy(text: string, what: string): Promise<void> {
         >
           Afficher
         </button>
-        <button
-          type="button"
-          class="btn"
-          :aria-label="`Copier le mot de passe de ${link.name}`"
-          @click="copy(link.password, `Mot de passe de ${link.name}`)"
-        >
-          <Copy aria-hidden="true" :size="16" />Copier le mot de passe
-        </button>
+        <CopyButton :text="link.password" label="Copier le mot de passe" :owner="link.name" />
       </div>
     </section>
-    <output class="copied">{{ message }}</output>
     <template #actions>
       <button type="button" class="btn btn--primary" data-autofocus @click="emit('done')">
         J’ai tout transmis
@@ -116,17 +89,6 @@ async function copy(text: string, what: string): Promise<void> {
     flex: 1 1 11rem;
     min-width: 0;
     overflow-wrap: anywhere;
-  }
-}
-
-.copied {
-  display: block;
-  margin-top: 0.75rem;
-  color: var(--color-success);
-  font-weight: 600;
-
-  &:empty {
-    margin: 0;
   }
 }
 </style>

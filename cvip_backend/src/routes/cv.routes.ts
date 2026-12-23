@@ -1,20 +1,13 @@
-/** CV, version and share routes, and the public page of the personal links. */
-import express, { Router } from 'express'
-import rateLimit from 'express-rate-limit'
+/** Routes of the CVs and versions. */
+import { Router } from 'express'
 import { createCvController } from '../controllers/cv.controller.ts'
-import {
-  createPublicShareController,
-  sendTooManyRequestsPage,
-} from '../controllers/public-share.controller.ts'
 import type { CvService } from '../services/cv.service.ts'
 
-/** Routers of the CVs: internal (rights checked per role and per consultant by the service) and public pages. */
-export const createCvRouters = (service: CvService) => {
+/** Router of the CVs and versions; rights are checked per role and per consultant by the service. */
+export const createCvRouter = (service: CvService): Router => {
   const controller = createCvController(service)
-  const publicController = createPublicShareController(service)
 
-  /** Internal CV router. */
-  const cvRouter = Router()
+  return Router()
     .get('/consultants', controller.handleListConsultants)
     .get('/consultants/:id/cv', controller.handleGetMasterCv)
     .put('/consultants/:id/cv', controller.handleSaveMasterCv)
@@ -32,30 +25,4 @@ export const createCvRouters = (service: CvService) => {
     .get('/versions/:id/preview', controller.handlePreviewVersion)
     .post('/versions/:id/preview', controller.handlePreviewVersionDraft)
     .get('/versions/:id/pdf', controller.handleVersionPdf)
-    .get('/versions/:id/shares', controller.handleListShares)
-    .post('/versions/:id/shares', controller.handleCreateShare)
-    .post('/shares/:id/revoke', controller.handleRevokeShare)
-    .post('/share-recipients/:id/revoke', controller.handleRevokeRecipient)
-
-  /** Limits the requests on the shared pages per client address (password guessing, scraping). */
-  const publicRateLimiter = rateLimit({
-    windowMs: 15 * 60 * 1000,
-    limit: 60,
-    standardHeaders: true,
-    legacyHeaders: false,
-    handler: sendTooManyRequestsPage,
-  })
-
-  /** Public router of the personal links (`/p/:token`), isolated from the internal interface. */
-  const publicShareRouter = Router()
-    .use(publicRateLimiter)
-    .get('/:token', publicController.handleShow)
-    .post(
-      '/:token',
-      express.urlencoded({ extended: false, limit: '2kb' }),
-      publicController.handleUnlock,
-    )
-    .get('/:token/pdf', publicController.handlePdf)
-
-  return { cvRouter, publicShareRouter }
 }

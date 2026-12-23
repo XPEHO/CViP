@@ -1,11 +1,14 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import type { Capability, SessionUser } from './api/auth/auth.api'
+import * as sharesApi from './api/shares/shares.api'
 import App from './App.vue'
 import { RouteName } from './router/route-name'
 import { useSessionStore } from './stores/session'
+
+vi.mock('./api/shares/shares.api')
 
 /** Mounts the application on a minimal router, with the session store of the given state and rights. */
 async function mountApp(
@@ -41,6 +44,18 @@ async function mountApp(
         name: RouteName.Consultants,
         component: { template: '<p>liste</p>' },
         meta: { access: 'readAllCvs' },
+      },
+      {
+        path: '/partages',
+        name: RouteName.Shares,
+        component: { template: '<p>partages</p>' },
+        meta: { access: 'writeVersions' },
+      },
+      {
+        path: '/mon-cv/partages',
+        name: RouteName.MyShares,
+        component: { template: '<p>mes partages</p>' },
+        meta: { access: 'ownCv' },
       },
       {
         path: '/clients',
@@ -99,9 +114,41 @@ async function mountApp(
   return mount(App, { global: { plugins: [router, pinia] } })
 }
 
-beforeEach(() => localStorage.clear())
+beforeEach(() => {
+  localStorage.clear()
+  vi.resetAllMocks()
+})
 
 describe('App', () => {
+  it('compte dans le menu les demandes d’accès à traiter, pour qui peut y répondre', async () => {
+    vi.mocked(sharesApi.listAccessRequests).mockResolvedValue([{}, {}] as never)
+
+    const wrapper = await mountApp(true, ['readAllCvs', 'writeVersions'])
+    await flushPromises()
+
+    expect(wrapper.get('.sidebar a[href="/partages"]').text()).toContain('2 demandes d’accès')
+    // Five entries of a consultant come first: « Tout » carries the number of the one it hides.
+    expect(wrapper.get('.bottombar button').attributes('aria-label')).toBe(
+      'Tout le menu, 2 demandes d’accès',
+    )
+  })
+
+  it('ne lit pas les demandes d’accès pour un consultant', async () => {
+    await mountApp(true)
+    await flushPromises()
+
+    expect(sharesApi.listAccessRequests).not.toHaveBeenCalled()
+  })
+
+  it('garde le menu sans compteur quand les demandes ne se lisent pas', async () => {
+    vi.mocked(sharesApi.listAccessRequests).mockRejectedValue(new Error('panne'))
+
+    const wrapper = await mountApp(true, ['writeVersions'])
+    await flushPromises()
+
+    expect(wrapper.find('.count').exists()).toBe(false)
+  })
+
   it('affiche le lien d’évitement et la vue courante dans le repère main, sans barre latérale hors session', async () => {
     const wrapper = await mountApp(false)
 
@@ -191,6 +238,7 @@ describe('App', () => {
       'Compétences',
       'Formations',
       'Missions',
+      'Qui a reçu',
     ])
 
     const both = await mountApp(true, ['readAllCvs', 'manageClients'])

@@ -24,6 +24,7 @@ export interface ConsultantSummary {
   firstName: string
   lastName: string
   jobTitle: string | null
+  yearsOfExperience: number | null
   cvUpdatedAt: Date
   cvConfirmedAt: Date | null
   /** `false` once the consultant was deactivated. */
@@ -230,6 +231,7 @@ export const createCvRepository = (dataSource: DataSource): CvRepository => ({
       .addSelect([
         'cv.id AS cv_id',
         'cv.job_title_fr AS job_title',
+        'cv.years_of_experience AS years_of_experience',
         'cv.updated_at AS cv_updated_at',
         'cv.confirmed_at AS cv_confirmed_at',
       ])
@@ -252,6 +254,7 @@ export const createCvRepository = (dataSource: DataSource): CvRepository => ({
       last_name: string
       active: boolean
       job_title: string | null
+      years_of_experience: number | null
       cv_updated_at: Date
       cv_confirmed_at: Date | null
     }[] = await query.getRawMany()
@@ -277,6 +280,7 @@ export const createCvRepository = (dataSource: DataSource): CvRepository => ({
       firstName: row.first_name,
       lastName: row.last_name,
       jobTitle: row.job_title,
+      yearsOfExperience: row.years_of_experience,
       cvUpdatedAt: row.cv_updated_at,
       cvConfirmedAt: row.cv_confirmed_at,
       active: row.active,

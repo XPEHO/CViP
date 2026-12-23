@@ -12,7 +12,6 @@ import {
 import { useRouter } from 'vue-router'
 import {
   Archive,
-  CircleMinus,
   CircleCheckBig,
   CopyPlus,
   Download,
@@ -26,48 +25,41 @@ import {
 } from '@lucide/vue'
 import { listAllClients } from '@/api/clients/clients.api'
 import {
-  createShare,
   deleteVersion,
   duplicateVersion,
   getVersion,
-  listShares,
-  revokeRecipient,
-  revokeShare,
   updateVersion,
   versionPdf,
 } from '@/api/cv/cv.api'
-import type {
-  CvVersion,
-  IssuedLink,
-  NewShare,
-  Share,
-  ShareRecipient,
-  VersionChanges,
-} from '@/api/cv/cv.api'
+import type { CvVersion, VersionChanges } from '@/api/cv/cv.api'
+import { createShare, listShares } from '@/api/shares/shares.api'
+import type { NewShare, Share } from '@/api/shares/shares.api'
 import ActionMenu from '@/components/ActionMenu.vue'
 import type { MenuAction } from '@/components/ActionMenu.vue'
 import ActionNotice from '@/components/ActionNotice.vue'
-import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import CvSheet from '@/components/CvSheet.vue'
-import IssuedLinksDialog from '@/components/IssuedLinksDialog.vue'
+import IssuedLinksNotice from '@/components/IssuedLinksNotice.vue'
 import ModalDialog from '@/components/ModalDialog.vue'
+import ShareCard from '@/components/ShareCard.vue'
 import ShareDialog from '@/components/ShareDialog.vue'
+import ShareDialogs from '@/components/ShareDialogs.vue'
 import UnsavedChangesDialog from '@/components/UnsavedChangesDialog.vue'
+import VersionArchiveDialog from '@/components/VersionArchiveDialog.vue'
+import VersionDeleteDialog from '@/components/VersionDeleteDialog.vue'
 import VersionGapsDialog from '@/components/VersionGapsDialog.vue'
 import VersionNameDialog from '@/components/VersionNameDialog.vue'
 import VersionReadingNotice from '@/components/VersionReadingNotice.vue'
-import VersionShares from '@/components/VersionShares.vue'
 import VersionWorkspace from '@/components/VersionWorkspace.vue'
 import type { WorkspaceTab } from '@/components/VersionWorkspace.vue'
 import { useActionStatus } from '@/composables/useActionStatus'
 import { useDraftHistory } from '@/composables/useDraftHistory'
 import { useDraftPreview } from '@/composables/useDraftPreview'
+import { useShareActions } from '@/composables/useShareActions'
 import { useToast } from '@/composables/useToast'
 import { useUnsavedChanges } from '@/composables/useUnsavedChanges'
 import { useVersionGaps } from '@/composables/useVersionGaps'
 import { RouteName } from '@/router/route-name'
 import { fullName } from '@/services/person'
-import { openRecipients } from '@/services/share-text'
 import { countOf } from '@/services/text'
 import { drawnSections } from '@/services/version-draft'
 import type { EditorSection, VersionDraft } from '@/services/version-draft'
@@ -196,7 +188,7 @@ function goForth(): void {
 function onKeydown(event: KeyboardEvent): void {
   if (!(event.ctrlKey || event.metaKey) || event.altKey || !editable.value) return
   // Behind an open window, the page changes no more.
-  if (dialog.value || asking.value) return
+  if (dialog.value || shareActions.dialog || asking.value) return
   const key = event.key.toLowerCase()
   if (key === 's') {
     event.preventDefault()
@@ -219,20 +211,14 @@ const { asking, stay, leave, saveAndLeave } = useUnsavedChanges(() => unsaved.va
 
 // Windows, one at a time.
 
-/** Window over the page; the ones that cut an access say whose. */
-type Dialog =
-  | {
-      name:
-        'gaps' | 'client-view' | 'share' | 'links' | 'duplicate' | 'rename' | 'archive' | 'delete'
-    }
-  | { name: 'revoke-recipient'; recipient: ShareRecipient }
-  | { name: 'revoke-share'; share: Share }
-const dialog = ref<Dialog | null>(null)
+/** Window over the page; those of the shares are apart. */
+type DialogName = 'gaps' | 'client-view' | 'share' | 'duplicate' | 'rename' | 'archive' | 'delete'
+const dialog = ref<DialogName | null>(null)
 /** Whether a window is the one open. */
-const isOpen = (name: Dialog['name']): boolean => dialog.value?.name === name
+const isOpen = (name: DialogName): boolean => dialog.value === name
 
 /** Opens a window, without the message of what was done before. */
-function show(next: Dialog): void {
+function show(next: DialogName): void {
   status.value = null
   dialog.value = next
 }
@@ -252,7 +238,7 @@ async function showNaming(name: 'duplicate' | 'rename'): Promise<void> {
   const loaded = await attempt(async () => {
     clients.value = await listAllClients()
   })
-  if (loaded) show({ name })
+  if (loaded) show(name)
 }
 
 /** Decides a difference in the draft; the window closes with the last one. */
@@ -328,60 +314,25 @@ async function duplicate(values: { name?: string; client_id?: string | null }): 
   toast.show('Copie créée')
 }
 
-const issued = ref<IssuedLink[]>([])
+/** Reads the shares again; the version stays on screen if this fails. */
+const loadShares = (): Promise<boolean> =>
+  attempt(async () => {
+    shares.value = await listShares(props.id)
+  })
+const shareActions = useShareActions(loadShares)
+
 /** Creates the links of the recipients, the changes saved first. */
 async function share(values: NewShare): Promise<void> {
   if (!(await saveFirst())) return
   const done = await attempt(async () => {
     const { recipients } = await createShare(props.id, values)
-    // Those of a former share stay until they are passed on: their passwords are shown nowhere else.
-    issued.value = [...issued.value, ...recipients]
+    close()
+    shareActions.give(recipients)
   })
   if (!done) return
-  show({ name: 'links' })
   if (version.value) version.value = { ...version.value, status: 'sent' }
-  await attempt(async () => {
-    shares.value = await listShares(props.id)
-  })
+  await loadShares()
 }
-
-/** Forgets the links once they were passed on. */
-function forgetLinks(): void {
-  issued.value = []
-  close()
-}
-
-/** Cuts an access, then reads the shares again. */
-async function revoke(call: () => Promise<void>, done: string): Promise<void> {
-  const ok = await attempt(async () => {
-    await call()
-    shares.value = await listShares(props.id)
-  })
-  if (!ok) return
-  close()
-  toast.show(done)
-}
-
-/** Cuts the access of the recipient named in the window. */
-async function cutRecipient(): Promise<void> {
-  if (dialog.value?.name !== 'revoke-recipient') return
-  const { id } = dialog.value.recipient
-  await revoke(() => revokeRecipient(id), 'Accès retiré')
-}
-
-/** Cuts every access of the share of the window. */
-async function cutShare(): Promise<void> {
-  if (dialog.value?.name !== 'revoke-share') return
-  const { id } = dialog.value.share
-  await revoke(() => revokeShare(id), 'Tous les accès sont retirés')
-}
-
-/** Number of links the window is about to cut. */
-const cutLinks = computed(() =>
-  dialog.value?.name === 'revoke-share'
-    ? openRecipients([dialog.value.share], new Date()).length
-    : 0,
-)
 
 /** Goes to the versions of the consultant. */
 const backToConsultant = () =>
@@ -406,12 +357,6 @@ async function remove(): Promise<void> {
   toast.show('Version supprimée')
 }
 
-/** Recipients whose access the archiving cuts. */
-const cutNames = computed(() => {
-  const names = openRecipients(shares.value, new Date()).map(({ name }) => name)
-  return new Intl.ListFormat('fr').format(names)
-})
-
 const person = computed(() => (version.value ? fullName(version.value.content) : ''))
 const readSections = computed(() => (draft.value ? drawnSections(draft.value) : []))
 
@@ -420,11 +365,11 @@ const editActions = computed<MenuAction[]>(() => [
   version.value?.status === 'ready'
     ? { label: 'Repasser en brouillon', icon: Undo2, run: () => mark('draft') }
     : { label: 'Marquer comme prête', icon: CircleCheckBig, run: () => mark('ready') },
-  { label: 'Voir comme le client', icon: Eye, run: () => show({ name: 'client-view' }) },
+  { label: 'Voir comme le client', icon: Eye, run: () => show('client-view') },
   { label: 'Télécharger le PDF', icon: Download, run: downloadPdf },
   { label: 'Dupliquer', icon: CopyPlus, run: () => showNaming('duplicate') },
   { label: 'Renommer ou changer de client', icon: PenLine, run: () => showNaming('rename') },
-  { label: 'Archiver', icon: Archive, danger: true, run: () => show({ name: 'archive' }) },
+  { label: 'Archiver', icon: Archive, danger: true, run: () => show('archive') },
 ])
 /** Actions of the menu once the version is sent or archived. */
 const frozenActions = computed<MenuAction[]>(() => [
@@ -433,19 +378,19 @@ const frozenActions = computed<MenuAction[]>(() => [
         {
           label: 'Partager à d’autres destinataires',
           icon: Send,
-          run: () => show({ name: 'share' }),
+          run: () => show('share'),
         },
       ]
     : []),
   { label: 'Télécharger le PDF', icon: Download, run: downloadPdf },
-  { label: 'Renommer', icon: PenLine, run: () => show({ name: 'rename' }) },
+  { label: 'Renommer', icon: PenLine, run: () => show('rename') },
   ...(archived.value
     ? [
         {
           label: 'Supprimer définitivement',
           icon: Trash2,
           danger: true,
-          run: () => show({ name: 'delete' }),
+          run: () => show('delete'),
         },
       ]
     : []),
@@ -490,7 +435,7 @@ const frozenActions = computed<MenuAction[]>(() => [
           <button type="button" class="btn" :disabled="!dirty || pending" @click="saveNow">
             <Save aria-hidden="true" :size="16" />Enregistrer
           </button>
-          <button type="button" class="btn btn--primary" @click="show({ name: 'share' })">
+          <button type="button" class="btn btn--primary" @click="show('share')">
             <Send aria-hidden="true" :size="16" />Partager
           </button>
           <ActionMenu label="Autres actions" :actions="editActions" />
@@ -499,7 +444,7 @@ const frozenActions = computed<MenuAction[]>(() => [
           <button type="button" class="btn btn--primary" @click="showNaming('duplicate')">
             <CopyPlus aria-hidden="true" :size="16" />Dupliquer pour modifier
           </button>
-          <button v-if="!archived" type="button" class="btn" @click="show({ name: 'archive' })">
+          <button v-if="!archived" type="button" class="btn" @click="show('archive')">
             <Archive aria-hidden="true" :size="16" />Archiver
           </button>
           <ActionMenu label="Autres actions" :actions="frozenActions" />
@@ -523,7 +468,7 @@ const frozenActions = computed<MenuAction[]>(() => [
           v-if="gaps.count.value"
           action-label="Voir les écarts"
           :icon="Eye"
-          @act="show({ name: 'gaps' })"
+          @act="show('gaps')"
         >
           <strong>Le CV maître a changé.</strong>
           {{ countOf(gaps.count.value, 'écart', 'écarts') }} avec cette version.
@@ -543,22 +488,18 @@ const frozenActions = computed<MenuAction[]>(() => [
             :consultant-inactive="consultantInactive"
             :can-edit="canEdit"
           />
-          <ActionNotice
-            v-if="issued.length"
-            action-label="Revoir les liens"
-            :icon="Eye"
-            @act="show({ name: 'links' })"
-          >
-            <strong>Liens à transmettre.</strong> Leurs mots de passe seront oubliés.
-          </ActionNotice>
-          <VersionShares
-            :shares="shares"
-            :title="`${person}, ${version.name}`"
+          <IssuedLinksNotice :actions="shareActions" />
+          <p v-if="shares.length === 0" class="hint">Cette version n’a jamais été partagée.</p>
+          <ShareCard
+            v-for="item in shares"
+            :key="item.id"
+            :share="item"
+            :version="version.name"
             :client="version.client?.name ?? null"
-            :can-revoke="canWrite"
-            @revoke-recipient="show({ name: 'revoke-recipient', recipient: $event })"
-            @revoke-share="show({ name: 'revoke-share', share: $event })"
-          />
+            :actions="canWrite && !archived ? shareActions : undefined"
+          >
+            <template #title>{{ person }}, {{ version.name }}</template>
+          </ShareCard>
         </template>
       </template>
 
@@ -612,12 +553,12 @@ const frozenActions = computed<MenuAction[]>(() => [
       @submit="share"
       @close="close"
     />
-    <IssuedLinksDialog :open="isOpen('links')" :links="issued" @done="forgetLinks" @close="close" />
+    <ShareDialogs :actions="shareActions" />
     <VersionNameDialog
       :open="isOpen('duplicate')"
       title="Dupliquer la version"
       :confirm-label="unsaved ? 'Enregistrer et dupliquer' : 'Dupliquer et modifier'"
-      :confirm-icon="CopyPlus"
+      :confirm-icon="unsaved ? Save : CopyPlus"
       hint="La version d’origine et ses accès ne changent pas."
       :name="`${version.name}, copie`"
       :client="version.client"
@@ -640,76 +581,23 @@ const frozenActions = computed<MenuAction[]>(() => [
       @submit="rename"
       @close="close"
     />
-    <ConfirmDialog
+    <VersionArchiveDialog
       :open="isOpen('archive')"
-      title="Archiver cette version ?"
-      confirm-label="Archiver"
-      :confirm-icon="Archive"
-      cancel-label="Ne pas archiver"
+      :name="version.name"
+      :shares="shares"
       :pending="pending"
       :error="dialogError"
       @confirm="archive"
       @cancel="close"
-    >
-      <p>
-        « {{ version.name }} »
-        <template v-if="cutNames"
-          >est encore ouverte à <strong>{{ cutNames }}</strong>. Ces accès seront coupés.</template
-        >
-        <template v-else>n’est ouverte à personne en ce moment.</template>
-      </p>
-      <p>Vous pourrez toujours la relire et la dupliquer.</p>
-    </ConfirmDialog>
-    <ConfirmDialog
+    />
+    <VersionDeleteDialog
       :open="isOpen('delete')"
-      title="Supprimer définitivement ?"
-      confirm-label="Supprimer"
-      :confirm-icon="Trash2"
-      cancel-label="Garder la version"
+      :name="version.name"
       :pending="pending"
       :error="dialogError"
       @confirm="remove"
       @cancel="close"
-    >
-      <p>
-        « {{ version.name }} » et l’historique de ses consultations seront effacés.
-        <strong>Cette action ne s’annule pas.</strong>
-      </p>
-    </ConfirmDialog>
-    <ConfirmDialog
-      :open="isOpen('revoke-recipient')"
-      title="Retirer cet accès ?"
-      confirm-label="Retirer l’accès"
-      :confirm-icon="CircleMinus"
-      cancel-label="Garder l’accès"
-      :pending="pending"
-      :error="dialogError"
-      @confirm="cutRecipient"
-      @cancel="close"
-    >
-      <p v-if="dialog?.name === 'revoke-recipient'">
-        <strong>{{ dialog.recipient.name }}</strong> ne pourra plus ouvrir « {{ version.name }} ».
-        Les autres destinataires gardent leur accès.
-      </p>
-    </ConfirmDialog>
-    <ConfirmDialog
-      :open="isOpen('revoke-share')"
-      title="Retirer tous les accès ?"
-      confirm-label="Retirer tous les accès"
-      :confirm-icon="CircleMinus"
-      :pending="pending"
-      :error="dialogError"
-      @confirm="cutShare"
-      @cancel="close"
-    >
-      <p>
-        <strong>{{ cutLinks > 1 ? `Les ${cutLinks} liens` : 'Le lien' }}</strong> de «
-        {{ version.name }} »
-        <template v-if="version.client">pour {{ version.client.name }}</template>
-        {{ cutLinks > 1 ? 'cesseront' : 'cessera' }} de fonctionner. C’est définitif : il faudra
-        partager à nouveau.
-      </p>
-    </ConfirmDialog>
+    />
     <UnsavedChangesDialog
       :open="asking"
       :pending="pending"

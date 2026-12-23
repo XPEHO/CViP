@@ -17,13 +17,13 @@ CvDocument + contact ──toCvView()──▶ CvView ──renderHtmlPage()─�
 | `src/cv-view.ts`        | Modèle de vue : textes prêts, rubriques visibles dans l'ordre, tuiles, compétences par catégorie, anonymisation. |
 | `src/html.ts`           | Page HTML (une colonne, repères, titres, listes, `<time>`, impression A4), sans script.                          |
 | `src/pdf.tsx`           | Gabarit PDF en composants `@formepdf/react`, rendu par `@formepdf/core` (balisé, `fr-FR`, pied paginé).          |
-| `src/password-page.ts`  | Page du mot de passe d'un CV partagé.                                                                            |
+| `src/shared-pages.ts`   | Pages d'un CV partagé hors du CV lui-même : mot de passe, lien fermé, demande d'accès.                           |
 | `src/theme.ts`          | Couleurs et tailles (en points) de la charte, communes aux deux rendus ; cadrage du logo, pied de page.          |
 | `src/markdown.ts`       | Markdown limité des textes du CV (gras, italique, listes), lu en blocs pour les deux rendus ; HTML échappé.      |
 | `src/fonts.ts`          | Polices embarquées (Roboto 400, 400 italique, 700) : octets pour le PDF et `@font-face` en base64.               |
 | `fonts/roboto/`         | Roboto 3 (version web statique de googlefonts/roboto-3-classic) et sa licence SIL OFL 1.1 (`OFL.txt`).           |
 | `assets/xpeho-logo.png` | Logo officiel XPEHO, fichier fourni tel quel.                                                                    |
-| `src/index.ts`          | API publique : `renderCvPage`, `renderCvPdf`, `renderCvPasswordPage`.                                            |
+| `src/index.ts`          | API publique : `renderCvPage`, `renderCvPdf`, `renderPasswordPage`, `renderRequestPage`, `renderMessagePage`.    |
 
 ## Commandes
 
@@ -50,6 +50,7 @@ Le backend lance ce build avant le sien (`prebuild`, `pretypecheck`). Le build p
   - pas de bordure pointillée : `DashedRule` dessine des segments ;
   - une `UnorderedList` en bas de page laisse une page presque vide : les puces sont des lignes avec un disque ;
   - `wrap={false}` empêche une coupure : chaque carte d'expérience, le titre d'une rubrique avec son premier bloc ;
+  - l'en-tête (`Fixed`) est dessiné sous le contenu, le pied par-dessus : le filigrane est donc dans le pied, en un seul dessin transparent. Forme décale ce dessin d'une distance constante, compensée par `WATERMARK_PLACE` (mesurée) ; un test vérifie qu'il couvre chaque page : si une montée de version le fait échouer, mesurer de nouveau ;
   - dans une ligne, une colonne de largeur fixe rétrécit quand le texte voisin passe à la ligne : la colonne des puces porte `flexShrink: 0`.
 - **Markdown** : une ligne non vide juste après une puce prolonge cette puce (continuation paresseuse, comme CommonMark). Un texte collé depuis un PDF coupe ses puces là où le PDF passait à la ligne ; sans cette règle, chaque morceau devenait un paragraphe espacé. Une ligne vide sépare une liste du paragraphe qui suit.
 - Aucune police ni image n'est téléchargée au rendu : le PDF lit ses polices dans le bundle et la page HTML les embarque en base64 (une page de CV ne contacte aucun hébergeur, RGPD). La photo n'est dessinée dans le PDF que si c'est une URI `data:`.

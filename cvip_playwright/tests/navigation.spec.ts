@@ -87,7 +87,7 @@ test.describe('navigation et repères', () => {
 
     await nav.getByRole('button', { name: 'Tout le menu' }).click()
 
-    await expect(page.getByRole('menuitem', { name: 'Mon CV' })).toBeVisible()
+    await expect(page.getByRole('menuitem', { name: 'Mon CV', exact: true })).toBeVisible()
     await expectNoA11yViolations(page)
     await page.getByRole('menuitem', { name: 'Comptes' }).click()
     await expect(page).toHaveURL(/\/comptes$/)

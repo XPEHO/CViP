@@ -36,6 +36,9 @@ export type ErrorCode =
   | 'CONSULTANT_INACTIVE'
   | 'SHARE_NOT_FOUND'
   | 'SHARE_RECIPIENT_NOT_FOUND'
+  | 'SHARE_ENDED'
+  | 'SHARE_FULL'
+  | 'ACCESS_REQUEST_NOT_FOUND'
   | ClientErrorCode
   | ProjectErrorCode
 

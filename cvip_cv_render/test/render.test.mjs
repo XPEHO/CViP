@@ -1,14 +1,18 @@
-/** Tests of the CV renderer bundle: XPEHO template in HTML and PDF, accessibility structure, anonymization, password page. */
+/** Tests of the CV renderer bundle: XPEHO template in HTML and PDF, accessibility structure, anonymization, pages of the shared space, watermark. */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { inflateSync } from 'node:zlib'
+import { findTextRegions } from '@formepdf/core'
 import { CEFR_LEVELS, CV_DOCUMENT_FORMAT } from '../dist/document.js'
 import {
   CV_SECTION_IDS,
   DEFAULT_LAYOUT,
   renderCvPage,
-  renderCvPasswordPage,
   renderCvPdf,
+  renderMessagePage,
+  renderPasswordPage,
+  renderRequestPage,
 } from '../dist/index.js'
 
 const content = {
@@ -408,20 +412,116 @@ test('les niveaux CECRL vont de A1 à C2', () => {
   assert.deepEqual(CEFR_LEVELS, ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'])
 })
 
+/** Password page of a link reserved to A. C. */
+const LINK = {
+  wrongPassword: false,
+  initials: 'A. C.',
+  expiresOn: '31 janvier 2027',
+  requestUrl: 'jeton/access-request',
+}
+
 test('la page de mot de passe est en français, non indexable, et annonce l’erreur au champ', () => {
-  const html = renderCvPasswordPage(true)
+  const html = renderPasswordPage({ ...LINK, wrongPassword: true })
   assert.match(html, /<html lang="fr-FR">/)
   assert.match(html, /noindex/)
-  assert.match(html, /aria-invalid="true" aria-describedby="error"/)
-  assert.match(html, /<p class="error" id="error">Mot de passe incorrect\.<\/p>/)
-  assert.doesNotMatch(renderCvPasswordPage(false), /Mot de passe incorrect|aria-invalid/)
+  assert.match(html, /aria-invalid="true" aria-describedby="password-error"/)
+  assert.match(html, /<p class="error" id="password-error">Mot de passe incorrect\.<\/p>/)
+  assert.doesNotMatch(renderPasswordPage(LINK), /Mot de passe incorrect|aria-invalid/)
 })
 
 test('le bouton de la page de mot de passe respecte le contraste AA', () => {
-  const button = /button\{[^}]*background:(#[0-9a-f]{6});color:(#[0-9a-f]{3,6})/.exec(
-    renderCvPasswordPage(false),
+  const button = /button,\.button\{[^}]*background:(#[0-9a-f]{6});color:(#[0-9a-f]{3,6})/.exec(
+    renderPasswordPage(LINK),
   )
   assert.ok(button, 'règle du bouton absente')
   const color = button[2].length === 4 ? '#ffffff' : button[2]
   assert.ok(contrast(color, button[1]) >= 4.5)
+})
+
+test('la page de mot de passe dit à qui est le lien et jusqu’à quand, et mène à la demande d’accès', () => {
+  const html = renderPasswordPage(LINK)
+  assert.match(html, /réservé à <strong>A\. C\.<\/strong>, ouvert jusqu’au 31 janvier 2027/)
+  assert.match(html, /<a class="link" href="jeton\/access-request">/)
+})
+
+test('la demande d’accès rend la saisie échappée et relie chaque erreur à son champ', () => {
+  const html = renderRequestPage({
+    values: { name: '"><script>alert(1)</script>', email: 'x' },
+    errors: { email: 'Indiquez un e-mail valide.' },
+  })
+  assert.doesNotMatch(html, /<script/)
+  assert.match(html, /<title>Erreur : /)
+  assert.match(html, /id="email"[^>]*aria-describedby="email-error"/)
+  assert.doesNotMatch(html, /id="name"[^>]*aria-invalid/)
+})
+
+test('un message s’affiche à la charte, avec ou sans bouton', () => {
+  const html = renderMessagePage({
+    title: 'Indisponible',
+    text: 'Texte',
+    link: { label: 'Demander un accès', url: 'jeton/access-request' },
+  })
+  assert.match(html, /<html lang="fr-FR">[\s\S]*noindex[\s\S]*alt="XPEHO"/)
+  assert.match(html, /<a class="button" href="jeton\/access-request">Demander un accès<\/a>/)
+  assert.doesNotMatch(renderMessagePage({ title: 'T', text: 'x' }), /<a /)
+})
+
+/** Drawing instructions of each page of a PDF, in drawing order. */
+const pageDrawings = (pdf) => {
+  const text = Buffer.from(pdf).toString('latin1')
+  return [...text.matchAll(/(?<!end)stream\r?\n/g)].flatMap(({ index, 0: mark }) => {
+    const start = index + mark.length
+    try {
+      const drawing = inflateSync(pdf.subarray(start, text.indexOf('endstream', start)))
+      return / BDC/.test(drawing.toString('latin1')) ? [drawing.toString('latin1')] : []
+    } catch {
+      return []
+    }
+  })
+}
+
+test('le filigrane couvre chaque page du PDF, par-dessus le CV et en une figure décrite, et manque sans destinataire', async () => {
+  const experiences = Array.from({ length: 12 }, () => content.experiences[0])
+  const document = { content: { ...content, experiences }, layout: DEFAULT_LAYOUT }
+  const watermark = 'Zoé Łukasiewicz • zoe@client.example • 31 janvier 2027'
+  const pdf = await renderCvPdf(document, { watermark })
+  const pages = (pdf) =>
+    Buffer.from(pdf)
+      .toString('latin1')
+      .match(/\/Type\s*\/Page\b/g).length
+  const found = await findTextRegions(pdf, [
+    { pattern: 'zoe@client.example', pattern_type: 'Literal' },
+  ])
+  const perPage = Map.groupBy(found, (region) => region.page)
+  assert.equal(perPage.size, pages(pdf))
+  assert.ok(perPage.size >= 2)
+  for (const regions of perPage.values()) {
+    const visible = regions.filter(({ x, y }) => x > 0 && x < 595 && y > 0 && y < 842)
+    assert.ok(visible.length >= 12, `${visible.length} mentions dans la page`)
+    const starts = visible.map(({ x }) => x)
+    assert.ok(Math.min(...starts) < 250 && Math.max(...starts) > 350, 'sur deux colonnes')
+    const heights = visible.map(({ y }) => y)
+    assert.ok(Math.min(...heights) < 150 && Math.max(...heights) > 690, 'du haut au bas de la page')
+  }
+  assert.equal(
+    Buffer.from(pdf)
+      .toString('latin1')
+      .match(/\/S\s*\/Figure/g).length,
+    1 + perPage.size,
+    'le logo, puis une figure par page',
+  )
+  const drawings = pageDrawings(pdf)
+  assert.equal(drawings.length, pages(pdf))
+  for (const drawing of drawings)
+    assert.equal(
+      drawing
+        .match(/\/\w+ <<[^>]*>> BDC/g)
+        .at(-1)
+        .split(' ')[0],
+      '/Figure',
+    )
+
+  const plain = await renderCvPdf(document)
+  assert.equal(pages(plain), pages(pdf), 'le filigrane ne pousse pas le contenu')
+  assert.doesNotMatch(Buffer.from(plain).toString('latin1'), /Filigrane/)
 })

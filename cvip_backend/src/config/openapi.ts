@@ -10,7 +10,7 @@ import { CV_VERSION_STATUSES } from '../entities/CvVersion.ts'
 import { PERIOD_STATUSES } from '../entities/Project.ts'
 import { USER_ROLES } from '../entities/roles.ts'
 import { CLIENT_LIMITS } from '../mappers/client.mapper.ts'
-import { MAX_SHARE_RECIPIENTS } from '../mappers/cv.mapper.ts'
+import { MAX_SHARE_DAYS, MAX_SHARE_RECIPIENTS } from '../services/share.service.ts'
 import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from '../mappers/http.mapper.ts'
 import { PROJECT_LIMITS } from '../mappers/project.mapper.ts'
 import { CAPABILITIES, PERMISSIONS } from '../services/permissions.ts'
@@ -335,6 +335,32 @@ const contributionFields: Record<string, Json> = {
 }
 /** Schema of an ISO 8601 date and time. */
 const date: Json = { type: 'string', format: 'date-time' }
+/** Recipients a link is created for. */
+const newRecipients: Json = {
+  type: 'array',
+  minItems: 1,
+  maxItems: MAX_SHARE_RECIPIENTS,
+  items: {
+    type: 'object',
+    required: ['name', 'email'],
+    properties: { name: { type: 'string' }, email: { type: 'string', format: 'email' } },
+  },
+}
+/** Version a share or an access request is about, with its consultant. */
+const sharedVersion: Json = {
+  version: {
+    type: 'object',
+    properties: {
+      id: uuid,
+      name: { type: 'string' },
+      status: { type: 'string', enum: [...CV_VERSION_STATUSES] },
+    },
+  },
+  consultant: {
+    type: 'object',
+    properties: { id: uuid, first_name: { type: 'string' }, last_name: { type: 'string' } },
+  },
+}
 /** Properties shared by mergeable referentials. */
 const mergeable: Json = {
   id: uuid,
@@ -708,6 +734,7 @@ const schemas: Json = {
       first_name: { type: 'string' },
       last_name: { type: 'string' },
       job_title: nullable({ type: 'string' }),
+      years_of_experience: nullable({ type: 'integer' }),
       cv_updated_at: date,
       cv_confirmed_at: { ...date, nullable: true },
       active: {
@@ -941,17 +968,8 @@ const schemas: Json = {
     type: 'object',
     required: ['recipients'],
     properties: {
-      recipients: {
-        type: 'array',
-        minItems: 1,
-        maxItems: MAX_SHARE_RECIPIENTS,
-        items: {
-          type: 'object',
-          required: ['name', 'email'],
-          properties: { name: { type: 'string' }, email: { type: 'string', format: 'email' } },
-        },
-      },
-      expires_in_days: { type: 'integer', minimum: 1, maximum: 90, default: 30 },
+      recipients: newRecipients,
+      expires_in_days: { type: 'integer', minimum: 1, maximum: MAX_SHARE_DAYS, default: 30 },
       allow_download: { type: 'boolean', default: false },
     },
   },
@@ -970,6 +988,52 @@ const schemas: Json = {
           password: { type: 'string' },
         },
       }),
+    },
+  },
+  ShareRecipientsRequest: {
+    type: 'object',
+    required: ['recipients'],
+    properties: { recipients: newRecipients },
+  },
+  ShareExpiryRequest: {
+    type: 'object',
+    required: ['expires_at'],
+    properties: { expires_at: date },
+  },
+  ListedShare: {
+    allOf: [
+      ref('Share'),
+      {
+        type: 'object',
+        properties: {
+          ...sharedVersion,
+          client: nullable({
+            type: 'object',
+            properties: { id: uuid, name: { type: 'string' } },
+          }),
+        },
+      },
+    ],
+  },
+  SharePage: {
+    type: 'object',
+    properties: { items: array(ref('ListedShare')), total: { type: 'integer' } },
+  },
+  AccessRequest: {
+    type: 'object',
+    properties: {
+      id: uuid,
+      name: { type: 'string' },
+      email: { type: 'string' },
+      company: { type: 'string' },
+      created_at: date,
+      asked_from: { type: 'string', description: 'Destinataire dont le lien a servi à demander' },
+      shared_by: nullable({ type: 'string', description: 'Compte qui a partagé la version' }),
+      share: {
+        type: 'object',
+        properties: { id: uuid, expires_at: date, ended: { type: 'boolean' } },
+      },
+      ...sharedVersion,
     },
   },
   Share: {
@@ -1419,6 +1483,97 @@ const domainPaths: Json = {
       },
     }),
   },
+  '/shares': {
+    get: withAccess('own-cv', {
+      tags: ['Partages'],
+      summary: 'Partages de toutes les versions, les plus récents d’abord',
+      description:
+        'Un consultant n’y trouve que les partages de son CV. Les partages expirés ou révoqués sont laissés de côté, sauf demande.',
+      parameters: [
+        query('q', { type: 'string' }, 'Consultant, version, client ou destinataire'),
+        query('consultant_id', { type: 'string', format: 'uuid' }, 'Partages de ce consultant'),
+        query('include_ended', { type: 'boolean' }, 'Inclut les partages expirés ou révoqués'),
+        query(
+          'limit',
+          { type: 'integer', minimum: 1, maximum: MAX_PAGE_SIZE, default: DEFAULT_PAGE_SIZE },
+          'Partages par page',
+        ),
+        query('offset', { type: 'integer', minimum: 0, default: 0 }, 'Partages à passer'),
+      ],
+      responses: {
+        200: { description: 'Page de partages', ...json(ref('SharePage')) },
+        400: validation,
+      },
+    }),
+  },
+  '/shares/{id}': {
+    patch: withAccess('writeVersions', {
+      tags: ['Partages'],
+      summary: 'Change la date de fin d’un partage actif',
+      description: `La fin reste après maintenant et dans ${MAX_SHARE_DAYS} jours au plus. Les liens et les mots de passe ne changent pas.`,
+      parameters: [idParam],
+      requestBody: { required: true, ...json(ref('ShareExpiryRequest')) },
+      responses: {
+        200: { description: 'Partage', ...json(ref('Share')) },
+        400: validation,
+        404: missing('SHARE_NOT_FOUND'),
+        409: conflict(['SHARE_ENDED', 'VERSION_LOCKED', 'CONSULTANT_INACTIVE']),
+      },
+    }),
+  },
+  '/shares/{id}/recipients': {
+    post: withAccess('writeVersions', {
+      tags: ['Partages'],
+      summary: 'Ajoute des destinataires à un partage actif, jusqu’à la même date que les autres',
+      parameters: [idParam],
+      requestBody: { required: true, ...json(ref('ShareRecipientsRequest')) },
+      responses: {
+        201: { description: 'Liens créés', ...json(ref('IssuedShare')) },
+        400: validation,
+        404: missing('SHARE_NOT_FOUND'),
+        409: conflict(['SHARE_ENDED', 'SHARE_FULL', 'VERSION_LOCKED', 'CONSULTANT_INACTIVE']),
+      },
+    }),
+  },
+  '/access-requests': {
+    get: withAccess('writeVersions', {
+      tags: ['Partages'],
+      summary: 'Demandes d’accès en attente, les plus anciennes d’abord',
+      responses: { 200: { description: 'Demandes', ...json(array(ref('AccessRequest'))) } },
+    }),
+  },
+  '/access-requests/{id}/accept': {
+    post: withAccess('writeVersions', {
+      tags: ['Partages'],
+      summary: 'Accepte une demande : un lien et un mot de passe, affichés une seule fois',
+      description:
+        'Sans durée, la personne rejoint le partage d’où vient la demande, jusqu’à la même date. Avec une durée, elle reçoit un nouveau partage de la même version, possible même si le premier est terminé.',
+      parameters: [idParam],
+      requestBody: {
+        required: false,
+        ...json({
+          type: 'object',
+          properties: {
+            expires_in_days: { type: 'integer', minimum: 1, maximum: MAX_SHARE_DAYS },
+          },
+        }),
+      },
+      responses: {
+        201: { description: 'Lien créé', ...json(ref('IssuedShare')) },
+        400: validation,
+        404: missing('ACCESS_REQUEST_NOT_FOUND'),
+        409: conflict(['SHARE_ENDED', 'SHARE_FULL', 'VERSION_LOCKED', 'CONSULTANT_INACTIVE']),
+      },
+    }),
+  },
+  '/access-requests/{id}/refuse': {
+    post: withAccess('writeVersions', {
+      tags: ['Partages'],
+      summary: 'Refuse une demande et efface le nom, l’e-mail et la société de la personne',
+      parameters: [idParam],
+      responses: { 204: noContent, 404: missing('ACCESS_REQUEST_NOT_FOUND') },
+    }),
+  },
   '/shares/{id}/revoke': {
     post: withAccess('writeVersions', {
       tags: ['Partages'],
@@ -1461,6 +1616,43 @@ const domainPaths: Json = {
         401: html('Mot de passe incorrect'),
         404: unavailable,
         429: html('Trop d’essais depuis cette adresse : lien bloqué 15 min pour elle seule'),
+      },
+    }),
+  },
+  '/p/{token}/access-request': {
+    get: withAccess('public', {
+      tags: ['Page publique'],
+      summary: 'Formulaire de demande d’accès, depuis un lien valide ou expiré',
+      parameters: [tokenParam],
+      responses: { 200: html('Formulaire, ou confirmation après l’envoi'), 404: unavailable },
+    }),
+    post: withAccess('public', {
+      tags: ['Page publique'],
+      summary: 'Envoie une demande d’accès',
+      description:
+        'Un même e-mail ne compte qu’une demande en attente par partage, et un partage en garde au plus cinq.',
+      parameters: [tokenParam],
+      requestBody: {
+        required: true,
+        content: {
+          'application/x-www-form-urlencoded': {
+            schema: {
+              type: 'object',
+              required: ['name', 'email', 'company'],
+              properties: {
+                name: { type: 'string' },
+                email: { type: 'string', format: 'email' },
+                company: { type: 'string' },
+              },
+            },
+          },
+        },
+      },
+      responses: {
+        303: { description: 'Demande enregistrée : page de confirmation' },
+        400: html('Formulaire avec ses erreurs'),
+        404: unavailable,
+        429: html('Trop de demandes en attente sur ce partage, ou depuis cette adresse'),
       },
     }),
   },

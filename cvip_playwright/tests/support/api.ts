@@ -72,6 +72,8 @@ export async function mockApi(page: Page, routes: MockRoutes): Promise<RecordedC
       status: 401,
       json: { code: 'AUTH_REQUIRED', message: 'Authentification requise.' },
     },
+    // Counted by the menu on every page of the sales team.
+    'GET /access-requests': { json: [] },
     ...routes,
   }
   const compiled = Object.entries(withSession).map(([key, handler]) => ({

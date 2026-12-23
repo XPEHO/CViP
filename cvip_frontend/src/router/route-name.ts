@@ -9,6 +9,8 @@ export enum RouteName {
   Consultants = 'consultants',
   ConsultantVersions = 'consultant-versions',
   Version = 'version',
+  Shares = 'shares',
+  MyShares = 'my-shares',
   Accounts = 'accounts',
   Clients = 'clients',
   Client = 'client',
