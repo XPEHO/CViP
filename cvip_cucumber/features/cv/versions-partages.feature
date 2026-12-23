@@ -99,7 +99,7 @@ Fonctionnalité: Versions commerciales et partage au client
       """
       { "name": "{tag} Docker", "category": "DevOps" }
       """
-    Et j’envoie une requête PUT sur "/consultants/{item:cible.consultant_id}/cv" avec le corps :
+    Et j’enregistre le CV maître sur "/consultants/{item:cible.consultant_id}/cv" avec le corps :
       """
       { "content": { "summary": "", "skills": [{ "name": "{tag} Vue.js", "level": 5, "years": 6 }, { "name": "{tag} Docker", "level": 4, "years": 4 }], "experiences": [], "sectors": [], "interests": "" } }
       """
@@ -158,7 +158,7 @@ Fonctionnalité: Versions commerciales et partage au client
       """
       { "name": "{tag} Node.js" }
       """
-    Et j’envoie une requête PUT sur "/consultants/{item:cible.consultant_id}/cv" avec le corps :
+    Et j’enregistre le CV maître sur "/consultants/{item:cible.consultant_id}/cv" avec le corps :
       """
       { "content": { "summary": "Synthèse du CV maître.", "skills": [{ "name": "{tag} Vue.js", "level": 5, "years": 6 }, { "name": "{tag} Node.js", "level": 4, "years": 4 }], "experiences": [], "sectors": [], "interests": "" } }
       """
@@ -213,7 +213,7 @@ Fonctionnalité: Versions commerciales et partage au client
     Soit je garde cette session sous le nom "commercial"
     Et je suis connecté en tant qu’administrateur
     Et je garde cette session sous le nom "administrateur"
-    Et j’envoie une requête PUT sur "/consultants/{item:cible.consultant_id}/cv" avec le corps :
+    Et j’enregistre le CV maître sur "/consultants/{item:cible.consultant_id}/cv" avec le corps :
       """
       { "content": { "summary": "Première synthèse.", "skills": [], "experiences": [], "sectors": [], "interests": "" } }
       """
@@ -228,7 +228,7 @@ Fonctionnalité: Versions commerciales et partage au client
     Et la version n’est plus en écart avec le CV maître
     Et la synthèse de la version vaut ""
     Quand je reprends la session "administrateur"
-    Et j’envoie une requête PUT sur "/consultants/{item:cible.consultant_id}/cv" avec le corps :
+    Et j’enregistre le CV maître sur "/consultants/{item:cible.consultant_id}/cv" avec le corps :
       """
       { "content": { "summary": "Seconde synthèse.", "skills": [], "experiences": [], "sectors": [], "interests": "" } }
       """
@@ -249,7 +249,7 @@ Fonctionnalité: Versions commerciales et partage au client
     Et je garde cette session sous le nom "commercial"
     Et je suis connecté en tant qu’administrateur
     Et je garde cette session sous le nom "administrateur"
-    Et j’envoie une requête PUT sur "/consultants/{item:cible.consultant_id}/cv" avec le corps :
+    Et j’enregistre le CV maître sur "/consultants/{item:cible.consultant_id}/cv" avec le corps :
       """
       { "content": { "summary": "", "skills": [], "languages": [{ "code": "en", "level": "B2" }], "experiences": [], "sectors": [], "interests": "" } }
       """
@@ -265,7 +265,7 @@ Fonctionnalité: Versions commerciales et partage au client
     Quand je lis "/versions/{id:autre-version}/diff"
     Alors la rubrique "languages" des écarts a un élément "added"
     Quand je reprends la session "administrateur"
-    Et j’envoie une requête PUT sur "/consultants/{item:cible.consultant_id}/cv" avec le corps :
+    Et j’enregistre le CV maître sur "/consultants/{item:cible.consultant_id}/cv" avec le corps :
       """
       { "content": { "summary": "", "skills": [], "languages": [{ "code": "en", "level": "C1" }], "experiences": [], "sectors": [], "interests": "" } }
       """
@@ -284,7 +284,7 @@ Fonctionnalité: Versions commerciales et partage au client
       """
       { "name": "{tag} Autre" }
       """
-    Et j’envoie une requête PUT sur "/consultants/{item:cible.consultant_id}/cv" avec le corps :
+    Et j’enregistre le CV maître sur "/consultants/{item:cible.consultant_id}/cv" avec le corps :
       """
       { "content": { "summary": "", "skills": [{ "name": "{tag} Outil", "level": 3, "years": 2 }], "experiences": [], "sectors": [], "interests": "" } }
       """
@@ -331,7 +331,7 @@ Fonctionnalité: Versions commerciales et partage au client
     Soit je garde cette session sous le nom "commercial"
     Et je suis connecté en tant qu’administrateur
     Et je garde cette session sous le nom "administrateur"
-    Et j’envoie une requête PUT sur "/consultants/{item:cible.consultant_id}/cv" avec le corps :
+    Et j’enregistre le CV maître sur "/consultants/{item:cible.consultant_id}/cv" avec le corps :
       """
       { "content": { "summary": "", "skills": [], "languages": [], "experiences": [{ "kind": "mission", "company": "Enseigne Alpha", "title": "Product Owner", "start_date": "2024-01-01", "end_date": null, "description": "Texte du CV maître.", "skills": [] }], "sectors": [], "interests": "" } }
       """
@@ -352,7 +352,7 @@ Fonctionnalité: Versions commerciales et partage au client
       """
     Alors je reçois le statut 200
     Quand je reprends la session "administrateur"
-    Et j’envoie une requête PUT sur "/consultants/{item:cible.consultant_id}/cv" avec le corps :
+    Et j’enregistre le CV maître sur "/consultants/{item:cible.consultant_id}/cv" avec le corps :
       """
       { "content": { "summary": "", "skills": [], "languages": [], "experiences": [{ "kind": "mission", "company": "Enseigne Alpha", "title": "Product Owner", "start_date": "2024-03-01", "end_date": null, "description": "Texte du CV maître.", "skills": [] }], "sectors": [], "interests": "" } }
       """
@@ -426,7 +426,7 @@ Fonctionnalité: Versions commerciales et partage au client
   Scénario: Seul un enregistrement qui change le CV maître met ses versions en écart
     Soit je garde cette session sous le nom "commercial"
     Et je suis connecté en tant qu’administrateur
-    Et j’envoie une requête PUT sur "/consultants/{item:cible.consultant_id}/cv" avec le corps :
+    Et j’enregistre le CV maître sur "/consultants/{item:cible.consultant_id}/cv" avec le corps :
       """
       { "content": { "summary": "Synthèse du CV maître.", "skills": [], "experiences": [], "sectors": [], "interests": "" } }
       """
@@ -438,14 +438,14 @@ Fonctionnalité: Versions commerciales et partage au client
       { "name": "{tag} AO écart" }
       """
     Quand je reprends la session "administrateur"
-    Et j’envoie une requête PUT sur "/consultants/{item:cible.consultant_id}/cv" avec le corps :
+    Et j’enregistre le CV maître sur "/consultants/{item:cible.consultant_id}/cv" avec le corps :
       """
       { "content": { "summary": "Synthèse du CV maître.", "skills": [], "experiences": [], "sectors": [], "interests": "" } }
       """
     Alors je reçois le statut 200
     Quand je lis "/versions/{id:version-ecart}"
     Alors la version n’est plus en écart avec le CV maître
-    Quand j’envoie une requête PUT sur "/consultants/{item:cible.consultant_id}/cv" avec le corps :
+    Quand j’enregistre le CV maître sur "/consultants/{item:cible.consultant_id}/cv" avec le corps :
       """
       { "content": { "summary": "Synthèse modifiée.", "skills": [], "experiences": [], "sectors": [], "interests": "" } }
       """
@@ -456,7 +456,7 @@ Fonctionnalité: Versions commerciales et partage au client
   Scénario: Le détail des écarts d'une version prend le CV maître pour source, sans rien écrire
     Soit je garde cette session sous le nom "commercial"
     Et je suis connecté en tant qu’administrateur
-    Et j’envoie une requête PUT sur "/consultants/{item:cible.consultant_id}/cv" avec le corps :
+    Et j’enregistre le CV maître sur "/consultants/{item:cible.consultant_id}/cv" avec le corps :
       """
       { "content": { "summary": "Synthèse du CV maître.", "skills": [], "experiences": [], "sectors": [], "interests": "" } }
       """
@@ -468,7 +468,7 @@ Fonctionnalité: Versions commerciales et partage au client
       { "name": "{tag} AO détail" }
       """
     Quand je reprends la session "administrateur"
-    Et j’envoie une requête PUT sur "/consultants/{item:cible.consultant_id}/cv" avec le corps :
+    Et j’enregistre le CV maître sur "/consultants/{item:cible.consultant_id}/cv" avec le corps :
       """
       { "content": { "summary": "Synthèse modifiée.", "skills": [], "experiences": [], "sectors": [], "interests": "" } }
       """
@@ -511,7 +511,7 @@ Fonctionnalité: Versions commerciales et partage au client
     Soit je suis connecté en tant qu’administrateur
     Quand je lis "/consultants/{item:cible.consultant_id}/cv"
     Et je mémorise la réponse sous le nom "lu"
-    Et j’envoie une requête PUT sur "/consultants/{item:cible.consultant_id}/cv" avec le corps :
+    Et j’enregistre le CV maître sur "/consultants/{item:cible.consultant_id}/cv" avec le corps :
       """
       { "content": { "summary": "{tag} Modifié par un autre.", "skills": [], "experiences": [], "sectors": [], "interests": "" } }
       """

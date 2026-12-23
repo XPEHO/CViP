@@ -5,6 +5,7 @@ import {
   assertUnavailable,
   createAccount,
   insertConsultant,
+  putCv,
   migrate,
   migrateBefore,
   shareVersion,
@@ -174,7 +175,7 @@ describe('versions d’un consultant désactivé', () => {
     await setActive(leaving.userId, false)
     const cv = await admin.get(`/consultants/${leaving.consultantId}/cv`)
     assert.equal(cv.status, 200)
-    const saved = await admin.put(`/consultants/${leaving.consultantId}/cv`, {
+    const saved = await putCv(admin, `/consultants/${leaving.consultantId}/cv`, {
       content: cv.body.content,
     })
     assert.equal(saved.status, 200, JSON.stringify(saved.body))

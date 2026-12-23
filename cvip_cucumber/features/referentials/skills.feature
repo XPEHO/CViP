@@ -109,7 +109,7 @@ Fonctionnalité: Référentiel de compétences
       """
       { "name": "{tag} Compte libre" }
       """
-    Quand j’envoie une requête PUT sur "/consultants/{item:cible.consultant_id}/cv" avec le corps :
+    Quand j’enregistre le CV maître sur "/consultants/{item:cible.consultant_id}/cv" avec le corps :
       """
       { "content": { "summary": "", "skills": [{ "name": "{tag} Compte declare" }], "experiences": [], "sectors": [], "interests": "" } }
       """

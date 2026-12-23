@@ -12,6 +12,9 @@ import type { ApiClient, TestDatabase, TestServer } from '../test-utils/integrat
 const ROLES = ['consultant', 'commercial', 'manager', 'hr', 'admin'] as const
 type Role = (typeof ROLES)[number]
 
+/** An empty master CV on a date it never had: enough to tell whether the rights let the request through. */
+const CV_BODY = { content: {}, updated_at: '2026-01-01T00:00:00.000Z' }
+
 let database: TestDatabase
 let server: TestServer
 let api: ApiClient
@@ -148,10 +151,8 @@ describe('droits sur les CV, les versions et les comptes', () => {
   })
 
   test('seuls le consultant lui-même et l’administrateur modifient un CV maître', async () => {
-    await expectStatus('CV autre', (c) => c.put(`/consultants/${otherId}/cv`, { content: {} }), [
-      'admin',
-    ])
-    await expectStatus('CV propre', (c) => c.put(`/consultants/${ownId}/cv`, { content: {} }), [
+    await expectStatus('CV autre', (c) => c.put(`/consultants/${otherId}/cv`, CV_BODY), ['admin'])
+    await expectStatus('CV propre', (c) => c.put(`/consultants/${ownId}/cv`, CV_BODY), [
       'consultant',
       'admin',
     ])
@@ -257,19 +258,13 @@ describe('cumul de rôles', () => {
       'FORBIDDEN',
     )
     assert.equal((await client.get('/users')).status, 200)
-    assert.equal(
-      (await client.put(`/consultants/${otherId}/cv`, { content: {} })).body.code,
-      'FORBIDDEN',
-    )
+    assert.equal((await client.put(`/consultants/${otherId}/cv`, CV_BODY)).body.code, 'FORBIDDEN')
   })
 
   test('un consultant qui est aussi commercial garde son CV et crée des versions', async () => {
     const mine = await insertConsultant(database, 'cumul@example.com')
     const client = await signInWith('consultant-commercial', ['consultant', 'commercial'], mine)
-    assert.notEqual(
-      (await client.put(`/consultants/${mine}/cv`, { content: {} })).body?.code,
-      'FORBIDDEN',
-    )
+    assert.notEqual((await client.put(`/consultants/${mine}/cv`, CV_BODY)).body?.code, 'FORBIDDEN')
     assert.notEqual(
       (await client.post(`/consultants/${otherId}/versions`, { name: 'Cumul' })).body?.code,
       'FORBIDDEN',

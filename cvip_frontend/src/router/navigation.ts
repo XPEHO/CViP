@@ -8,9 +8,11 @@ import {
   FolderKanban,
   GraduationCap,
   Library,
+  Route,
   Send,
   Sparkles,
   UserCog,
+  UserRound,
   Users,
 } from '@lucide/vue'
 import type { RouteLocationNormalizedLoaded } from 'vue-router'
@@ -58,13 +60,15 @@ const GROUPS: DeclaredGroup[] = [
     title: 'Compléter mon CV',
     area: false,
     entries: [
-      { name: RouteName.MySkills, label: 'Mes compétences', short: 'Compétences', icon: Sparkles },
+      { name: RouteName.MyCareer, label: 'Parcours', icon: Route },
+      { name: RouteName.MySkills, label: 'Compétences', icon: Sparkles },
       {
         name: RouteName.MyTraining,
-        label: 'Formations & certifications',
+        label: 'Formations et langues',
         short: 'Formations',
         icon: GraduationCap,
       },
+      { name: RouteName.MyProfile, label: 'Profil', icon: UserRound },
       { name: RouteName.MyMissions, label: 'Mes missions', short: 'Missions', icon: CalendarRange },
     ],
   },

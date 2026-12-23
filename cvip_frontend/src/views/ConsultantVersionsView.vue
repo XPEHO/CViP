@@ -209,7 +209,9 @@ const notice = computed(() => {
           <RouterLink :to="{ name: RouteName.Consultants }">Consultants</RouterLink>
         </p>
         <h1>{{ name || 'Consultant' }}</h1>
-        <p v-if="content?.job_title" class="page-header__subtitle">{{ content.job_title }}</p>
+        <p v-if="content?.job_title || master?.city" class="page-header__subtitle">
+          {{ [content?.job_title, master?.city].filter(Boolean).join(' · ') }}
+        </p>
       </div>
       <div v-if="content" class="actions">
         <template v-if="neighbour(1)">

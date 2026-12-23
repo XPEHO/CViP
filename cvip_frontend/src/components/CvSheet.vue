@@ -15,11 +15,15 @@ const props = defineProps<{
   title: string
   /** Whether a click on a section picks it. */
   clickable?: boolean
+  /** Whether each experience can also be clicked on its own. */
+  byExperience?: boolean
   /** Section shown as picked. */
   selected?: EditorSection | null
 }>()
 const emit = defineEmits<{
   pick: [section: EditorSection]
+  /** Rank of the experience clicked among those of the sheet. */
+  experience: [rank: number]
   /** Estimated number of pages, `null` when the sheet is too narrow to tell. */
   pages: [count: number | null]
 }>()
@@ -37,6 +41,8 @@ const available = ref(0)
 const height = ref(0)
 const zones = ref<Zone[]>([])
 const ends = ref<number[]>([])
+/** Places of the experience cards, when they are clickable on their own. */
+const cards = ref<Omit<Zone, 'section'>[]>([])
 /** Left edge and width of the sheet, for the marks of the pages. */
 const sheetBox = ref({ left: 0, width: 0 })
 
@@ -44,6 +50,17 @@ const sheetBox = ref({ left: 0, width: 0 })
 const narrow = computed(() => available.value < NARROWEST)
 const width = computed(() => (narrow.value ? available.value : Math.max(PAPER, available.value)))
 const scale = computed(() => (width.value ? available.value / width.value : 1))
+
+/** Place of an element of the sheet. */
+function boxOf(element: Element) {
+  const { top, left, width: across, height: down } = element.getBoundingClientRect()
+  return { top, left, width: across, height: down }
+}
+
+/** Style that lays a zone over its place. */
+function placeOf({ top, left, width: across, height: down }: ReturnType<typeof boxOf>) {
+  return { top: `${top}px`, left: `${left}px`, width: `${across}px`, height: `${down}px` }
+}
 
 /** Reads the size of the CV and the place of its blocks. */
 function measure(): void {
@@ -56,10 +73,12 @@ function measure(): void {
   zones.value = mergeZones(
     [...sheet.querySelectorAll<HTMLElement>(':scope > *')].flatMap((block) => {
       const section = sectionOfBlock(block)
-      const { top, left, width: across, height: down } = block.getBoundingClientRect()
-      return section ? [{ section, top, left, width: across, height: down }] : []
+      return section ? [{ section, ...boxOf(block) }] : []
     }),
   )
+  cards.value = props.byExperience
+    ? [...sheet.querySelectorAll<HTMLElement>('.cv-exp')].map(boxOf)
+    : []
   ends.value = narrow.value ? [] : pageEnds(paper.height).map((end) => paper.top + end)
   emit('pages', narrow.value ? null : ends.value.length + 1)
 }
@@ -147,13 +166,19 @@ defineExpose({ scrollTo })
         ]"
         :title="clickable ? `Modifier : ${sectionInText(zone.section)}` : undefined"
         aria-hidden="true"
-        :style="{
-          top: `${zone.top}px`,
-          left: `${zone.left}px`,
-          width: `${zone.width}px`,
-          height: `${zone.height}px`,
-        }"
+        :style="placeOf(zone)"
         @click="clickable && emit('pick', zone.section)"
+      />
+      <!-- Over the zone of their section, which they narrow down to one experience. -->
+      <div
+        v-for="(card, rank) in cards"
+        :key="rank"
+        class="sheet__zone sheet__zone--clickable"
+        :data-experience="rank"
+        title="Modifier cette expérience"
+        aria-hidden="true"
+        :style="placeOf(card)"
+        @click="emit('experience', rank)"
       />
     </div>
   </div>

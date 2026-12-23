@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from './api-error'
-import { isServerReachable, request } from './http-client'
+import { isServerReachable, request, requestFile } from './http-client'
 
 function jsonResponse(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -94,5 +94,28 @@ describe('http-client request', () => {
     vi.mocked(fetch).mockRejectedValueOnce(new TypeError('Failed to fetch'))
 
     expect(await isServerReachable()).toBe(false)
+  })
+})
+
+describe('http-client requestFile', () => {
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn())
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it.each([
+    ['attachment; filename="Exemple-Camille-CV.pdf"', 'Exemple-Camille-CV.pdf'],
+    // Beyond Latin-1, the server writes the name a second time, encoded.
+    ['attachment; filename="?-Zoe.pdf"; filename*=UTF-8\'\'%C5%81-Zoe.pdf', 'Ł-Zoe.pdf'],
+    ['attachment', null],
+  ])('donne au fichier le nom envoyé par le serveur (%s)', async (disposition, name) => {
+    vi.mocked(fetch).mockResolvedValueOnce(
+      new Response('%PDF', { headers: { 'Content-Disposition': disposition } }),
+    )
+
+    expect((await requestFile('/consultants/c1/cv/pdf')).name).toBe(name)
   })
 })

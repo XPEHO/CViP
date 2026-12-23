@@ -1,191 +1,215 @@
 <script setup lang="ts">
-/** "My CV" page of the consultant: master CV form, save, confirmation that it is still accurate and full-screen preview of the CV as typed. */
-import { computed, onMounted, ref } from 'vue'
-import { Check, Save } from '@lucide/vue'
-import { confirmMasterCv, getMasterCv, previewMasterCvDraft, saveMasterCv } from '@/api/cv/cv.api'
-import type { CvContent, MasterCv } from '@/api/cv/cv.api'
+/** « Mon CV » of the consultant: the CV as the client reads it, each part leading to its page, what is left to fill, its confirmation and its PDF. */
+import { computed, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import { Check, Download } from '@lucide/vue'
 import { ApiError } from '@/api/core/api-error'
-import CvContentForm from '@/components/CvContentForm.vue'
-import CvPreviewButton from '@/components/CvPreviewButton.vue'
-import SkillSummary from '@/components/SkillSummary.vue'
-import TrainingSummary from '@/components/TrainingSummary.vue'
-import UnsavedChangesDialog from '@/components/UnsavedChangesDialog.vue'
+import { confirmMasterCv, masterCvPdf, previewMasterCv } from '@/api/cv/cv.api'
+import CvCompletion from '@/components/CvCompletion.vue'
+import CvPage from '@/components/CvPage.vue'
+import CvSheet from '@/components/CvSheet.vue'
 import { useActionStatus } from '@/composables/useActionStatus'
-import { useSkillLevels } from '@/composables/useSkillLevels'
-import { useUnsavedChanges } from '@/composables/useUnsavedChanges'
-import { freshestDate, isStale } from '@/services/cv-freshness'
-import { localDate } from '@/utils/date'
+import { useCvDraft } from '@/composables/useCvDraft'
+import { useToast } from '@/composables/useToast'
+import { RouteName } from '@/router/route-name'
+import { completionOf } from '@/services/cv-completion'
+import { freshestDate, freshnessText, isStale, STALE_AFTER_MONTHS } from '@/services/cv-freshness'
+import { experiencesOf } from '@/services/version-draft'
+import type { EditorSection } from '@/services/version-draft'
 import { useSessionStore } from '@/stores/session'
+import { localDate } from '@/utils/date'
+import { downloadFile } from '@/utils/download'
+import { errorMessage } from '@/utils/errors/error-message'
 
-const session = useSessionStore()
-const consultantId = session.user?.consultant_id ?? ''
+const router = useRouter()
+const cv = useCvDraft()
+const toast = useToast()
+const consultantId = useSessionStore().user?.consultant_id ?? ''
 const { status, pending, attempt } = useActionStatus()
-const today = localDate(new Date())
-const { labels } = useSkillLevels()
+const now = new Date()
+const today = localDate(now)
 
-const form = ref<HTMLFormElement | null>(null)
-const content = ref<CvContent | null>(null)
-const updatedAt = ref<string | null>(null)
-const confirmedAt = ref<string | null>(null)
-/** The CV as last loaded or saved, to tell whether the form holds unsaved changes. */
-const savedJson = ref('')
-const dirty = computed(
-  () => content.value !== null && JSON.stringify(content.value) !== savedJson.value,
-)
-const guard = useUnsavedChanges(() => dirty.value)
-
-/** What happened last to the saved CV, a change or a confirmation, as shown in the header. */
-const freshness = computed(() => {
-  if (!updatedAt.value) return null
-  const date = freshestDate(updatedAt.value, confirmedAt.value)
-  if (date === updatedAt.value)
-    return {
-      kind: 'warning',
-      text: `Dernière mise à jour : ${new Date(date).toLocaleString('fr-FR')}`,
-    }
-  const day = new Date(date).toLocaleDateString('fr-FR')
-  return isStale(date, new Date())
-    ? { kind: 'warning', text: `Confirmé le ${day}, à revérifier` }
-    : { kind: 'success', text: `À jour, confirmé le ${day}` }
+/** Date of what happened last to the saved CV, a change or a confirmation. */
+const freshAt = computed(() => {
+  const stored = cv.stored.value
+  return stored ? freshestDate(stored.updated_at, stored.confirmed_at) : null
 })
+/** Whether the CV was declared still accurate today. */
+const confirmedToday = computed(
+  () =>
+    freshAt.value !== null &&
+    freshAt.value === cv.stored.value?.confirmed_at &&
+    localDate(new Date(freshAt.value)) === today,
+)
+const subtitle = computed(() => {
+  const stored = cv.stored.value
+  if (!stored || !freshAt.value) return ''
+  if (confirmedToday.value) return 'Confirmé à jour aujourd’hui.'
+  const { updated_at, confirmed_at } = stored
+  const age = `${freshnessText(updated_at, confirmed_at, now, 'Dernière mise à jour')}.`
+  return isStale(freshAt.value, now)
+    ? `${age} Au-delà de ${STALE_AFTER_MONTHS} mois, il est signalé comme à mettre à jour.`
+    : age
+})
+const parts = computed(() => (cv.draft.value ? completionOf(cv.draft.value, today) : []))
 
-/** Puts a CV from the server in the form, as the saved state. */
-function setSaved(cv: CvContent): void {
-  content.value = cv
-  savedJson.value = JSON.stringify(cv)
+/** The saved CV as a page, asked again when it is read changed. */
+const html = ref<string | null>(null)
+/** Why the last rendering failed, `null` when it did not. */
+const failure = ref<string | null>(null)
+
+/** Asks for the rendering of the saved CV. */
+async function draw(): Promise<void> {
+  failure.value = null
+  try {
+    html.value = await previewMasterCv(consultantId)
+  } catch (error) {
+    failure.value = errorMessage(error)
+  }
 }
 
-/** Shows a master CV read from the server: its content and its dates. */
-function show(cv: MasterCv): void {
-  setSaved(cv.content)
-  updatedAt.value = cv.updated_at
-  confirmedAt.value = cv.confirmed_at
+watch(
+  () => cv.stored.value?.updated_at,
+  (updatedAt) => {
+    if (updatedAt) void draw()
+  },
+)
+
+// From the sheet to the page of each part.
+
+/** Page where each section of the CV is filled. */
+const PAGES: Record<EditorSection, RouteName> = {
+  heading: RouteName.MyProfile,
+  aiExpertise: RouteName.MyProfile,
+  sectors: RouteName.MyProfile,
+  interests: RouteName.MyProfile,
+  experience: RouteName.MyCareer,
+  skills: RouteName.MySkills,
+  training: RouteName.MyTraining,
 }
 
-/** Loads the master CV. */
-async function load(): Promise<void> {
-  await attempt(async () => {
-    show(await getMasterCv(consultantId))
-  })
+/** Goes to the page of a section of the sheet. */
+function pick(section: EditorSection): void {
+  const hash = section === 'aiExpertise' ? '#ai-expertise' : ''
+  void router.push({ name: PAGES[section], hash })
 }
 
-/** Saves the master CV; returns whether it is saved. */
-async function save(): Promise<boolean> {
-  if (!content.value) return false
-  const cv = content.value
-  return attempt(async () => {
-    show(await saveMasterCv(consultantId, cv))
-  }, 'CV enregistré.')
+/** Goes to the experience shown this many cards down the sheet, which lists the missions first. */
+function pickExperience(rank: number): void {
+  const experiences = cv.draft.value?.experiences ?? []
+  const found = (['mission', 'previous'] as const).flatMap((kind) =>
+    experiencesOf(experiences, kind),
+  )[rank]
+  if (found)
+    void router.push({ name: RouteName.MyCareer, query: { experience: String(found.index) } })
 }
 
-/** Shows the master CV as it is now on the server, unless something was typed meanwhile. */
-async function showCurrent(): Promise<void> {
-  if (dirty.value) return
-  const cv = await getMasterCv(consultantId)
-  // Checked again: the form stays editable while the CV is being read.
-  if (!dirty.value) show(cv)
-}
-
-/** Declares the saved CV still accurate, or shows it again if it was changed elsewhere. */
+/** Declares the saved CV still accurate, or reads it again if it was changed elsewhere. */
 async function confirm(): Promise<void> {
-  const read = updatedAt.value
-  if (!read) return
+  const stored = cv.stored.value
+  if (!stored) return
   await attempt(async () => {
     try {
-      confirmedAt.value = (await confirmMasterCv(consultantId, read)).confirmed_at
+      const { confirmed_at } = await confirmMasterCv(consultantId, stored.updated_at)
+      cv.stored.value = { ...stored, confirmed_at }
+      toast.show('Merci. La date de votre CV est celle d’aujourd’hui.')
     } catch (error) {
-      if (error instanceof ApiError && error.code === 'CV_CONFLICT') await showCurrent()
+      if (error instanceof ApiError && error.code === 'CV_CONFLICT') await cv.reload()
       throw error
     }
-  }, 'C’est noté : votre CV est à jour.')
-}
-
-/** Rendering of the CV as typed, or `null` when a field is invalid or the server refused (the page says why). */
-async function loadPreview(): Promise<string | null> {
-  const cv = content.value
-  // The button is outside the form: without this, an incomplete entry would only fail on the server.
-  if (!cv || !form.value?.reportValidity()) return null
-  let html: string | null = null
-  await attempt(async () => {
-    html = await previewMasterCvDraft(consultantId, cv)
   })
-  return html
 }
 
-onMounted(load)
+/** Whether the PDF is being made: it is not asked twice. */
+const downloading = ref(false)
+
+/** Downloads the PDF of the CV. */
+async function download(): Promise<void> {
+  downloading.value = true
+  await attempt(async () => {
+    const { blob, name } = await masterCvPdf(consultantId)
+    downloadFile(blob, name ?? 'CV.pdf')
+  })
+  downloading.value = false
+}
 </script>
 
 <template>
-  <section class="page">
-    <header class="page-header">
-      <div>
-        <p class="page-header__eyebrow">Espace consultant</p>
-        <h1>Mon CV</h1>
-        <p class="page-header__subtitle">
-          CV maître — la source de toutes les versions envoyées aux clients
-        </p>
+  <CvPage title="Mon CV" :subtitle="subtitle" :cv="cv" immediate>
+    <template #actions>
+      <button
+        v-if="cv.draft.value"
+        type="button"
+        class="btn my-cv__action"
+        :disabled="downloading"
+        @click="download"
+      >
+        <Download aria-hidden="true" :size="16" />Télécharger le PDF
+      </button>
+      <button
+        v-if="cv.draft.value && !confirmedToday"
+        type="button"
+        class="btn btn--primary my-cv__action"
+        :disabled="pending"
+        @click="confirm"
+      >
+        <Check aria-hidden="true" :size="16" />Mon CV est à jour
+      </button>
+    </template>
+    <template #default>
+      <output v-if="status" :class="`message message--${status.kind}`">{{ status.text }}</output>
+      <div v-if="failure" class="alert my-cv__failure" role="alert">
+        {{ failure }}
+        <button type="button" class="btn btn--small" @click="draw">Réessayer</button>
       </div>
-      <div class="actions">
-        <span v-if="freshness" :class="`badge badge--${freshness.kind}`">
-          {{ freshness.text }}
-        </span>
-        <!-- Disabled rather than removed while editing, so the header does not reflow as you type. -->
-        <button
-          v-if="content"
-          class="btn"
-          type="button"
-          :disabled="pending || dirty"
-          @click="confirm"
-        >
-          <Check aria-hidden="true" :size="16" />Mon CV est à jour
-        </button>
-        <CvPreviewButton
-          v-if="content"
-          label="Prévisualiser en HTML"
-          title="Aperçu de mon CV"
-          :load="loadPreview"
+      <div class="my-cv">
+        <CvCompletion :parts="parts" />
+        <CvSheet
+          :html="html"
+          title="Mon CV"
+          clickable
+          by-experience
+          @pick="pick"
+          @experience="pickExperience"
         />
-        <button
-          class="btn btn--primary"
-          type="submit"
-          form="master-cv"
-          :disabled="pending || !content"
-        >
-          <Save aria-hidden="true" :size="16" />Enregistrer
-        </button>
       </div>
-    </header>
-    <output v-if="status" :class="`message message--${status.kind}`">{{ status.text }}</output>
-    <form v-if="content" id="master-cv" ref="form" class="cv-columns" @submit.prevent="save">
-      <CvContentForm v-model="content">
-        <template #skills>
-          <SkillSummary :skills="content.skills" :labels="labels" />
-        </template>
-        <template #training>
-          <TrainingSummary :content="content" :today="today" />
-        </template>
-      </CvContentForm>
-    </form>
-    <UnsavedChangesDialog
-      :open="guard.asking.value"
-      :pending="pending"
-      @stay="guard.stay"
-      @leave="guard.leave"
-      @save="guard.saveAndLeave(save, form)"
-    />
-  </section>
+    </template>
+  </CvPage>
 </template>
 
 <style scoped lang="scss">
-// Main column next to a narrower side column; stacked on small screens.
-.cv-columns {
+.my-cv__failure .btn {
+  margin-left: 0.5rem;
+}
+
+// « Compléter mon CV » comes first in the page: above the sheet on a narrow screen, on its right on a wide one.
+.my-cv {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(18rem, 22rem);
-  gap: 1rem;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.25rem;
   align-items: start;
 
-  @media (width <= 64rem) {
-    grid-template-columns: minmax(0, 1fr);
+  @media (width > 67.5rem) {
+    grid-template-columns: minmax(0, 1fr) 20.625rem;
+
+    > * {
+      grid-row: 1;
+      grid-column: 1;
+    }
+
+    // It follows the sheet.
+    > aside {
+      position: sticky;
+      top: 1rem;
+      grid-column: 2;
+    }
+  }
+}
+
+// Narrower, so the two actions stay on one line on a phone.
+.my-cv__action {
+  @media (width <= 40rem) {
+    padding-inline: 0.625rem;
   }
 }
 </style>

@@ -165,10 +165,15 @@ const yearBadge = (year: string | null | undefined): TrainingEntryView['badge'] 
 /** `2027-03-01` → `01/03/2027`. */
 const frenchDate = (date: string): string => date.split('-').reverse().join('/')
 
+/** Words of the CV for the terms of a previous experience. */
+const CONTRACT_WORDS = { apprenticeship: 'alternance', internship: 'stage' } as const
+
 /** Experience card of an experience. */
 const experienceView = (experience: CvExperience): ExperienceView => ({
   title: experience.title,
-  company: experience.company,
+  company: experience.contract
+    ? `${experience.company} (${CONTRACT_WORDS[experience.contract]})`
+    : experience.company,
   period: {
     start: month(experience.startDate),
     end: experience.endDate === null ? null : month(experience.endDate),

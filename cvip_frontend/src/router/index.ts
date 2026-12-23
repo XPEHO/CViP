@@ -29,6 +29,18 @@ const router = createRouter({
       meta: { access: 'ownCv' },
     },
     {
+      path: '/mon-cv/parcours',
+      name: RouteName.MyCareer,
+      component: () => import('../views/MyCareerView.vue'),
+      meta: { access: 'ownCv' },
+    },
+    {
+      path: '/mon-cv/profil',
+      name: RouteName.MyProfile,
+      component: () => import('../views/MyProfileView.vue'),
+      meta: { access: 'ownCv' },
+    },
+    {
       path: '/mon-cv/formations',
       name: RouteName.MyTraining,
       component: () => import('../views/MyTrainingView.vue'),

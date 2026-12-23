@@ -3,6 +3,7 @@ import type { Request } from 'express'
 import {
   CEFR_LEVELS,
   CV_SECTION_IDS,
+  EXPERIENCE_CONTRACTS,
   EXPERIENCE_KINDS,
   MAX_FEATURED_CATEGORIES,
   MAX_SKILL_LEVEL,
@@ -12,6 +13,7 @@ import type {
   CvContent,
   CvLayout,
   CvSectionId,
+  ExperienceContract,
   ExperienceKind,
 } from 'cvip_cv_render/document'
 import type { CvVersion } from '../entities/CvVersion.ts'
@@ -30,6 +32,7 @@ import {
   parseMarkdown as markdown,
   parseName as name,
   parseObject as object,
+  parseText,
   parseUuid,
   rejectUnknownKeys,
 } from '../utils/validation.ts'
@@ -54,6 +57,17 @@ const optionalInt = (value: unknown, path: string, min: number, max: number): nu
 /** Kind of an experience, a mission when not given. */
 const experienceKind = (value: unknown, path: string): ExperienceKind =>
   value === null || value === undefined ? 'mission' : parseEnum(value, path, EXPERIENCE_KINDS)
+
+/** Terms of a previous experience that was part of studies, left out when there are none. */
+const contractOf = (
+  value: unknown,
+  kind: ExperienceKind,
+  path: string,
+): { contract?: ExperienceContract } => {
+  if (value === null || value === undefined) return {}
+  if (kind !== 'previous') throw validationError(`${path} ne concerne qu’une expérience antérieure`)
+  return { contract: parseEnum(value, path, EXPERIENCE_CONTRACTS) }
+}
 
 /** Mark of an entry a version hides, omitted when it is shown. */
 const hiddenFlag = (value: unknown): { hidden?: true } => (value === true ? { hidden: true } : {})
@@ -119,8 +133,10 @@ export const parseCvContent = (value: unknown): CvContent => {
       const experience = object(item, `experiences[${i}]`)
       const startDate = optionalDate(experience.start_date, `experiences[${i}].start_date`)
       if (!startDate) throw validationError(`experiences[${i}].start_date est obligatoire`)
+      const kind = experienceKind(experience.kind, `experiences[${i}].kind`)
       return {
-        kind: experienceKind(experience.kind, `experiences[${i}].kind`),
+        kind,
+        ...contractOf(experience.contract, kind, `experiences[${i}].contract`),
         company: name(experience.company, `experiences[${i}].company`),
         title: name(experience.title, `experiences[${i}].title`),
         startDate,
@@ -190,6 +206,7 @@ export const toCvContentResponse = (content: CvContent) => ({
   })),
   experiences: content.experiences.map((e) => ({
     kind: e.kind,
+    ...(e.contract ? { contract: e.contract } : {}),
     company: e.company,
     title: e.title,
     start_date: e.startDate,
@@ -260,6 +277,16 @@ export const getResyncRequest = (req: Request): VersionDraft & { take: string[] 
   return { ...parseDraft(body), take: gapIds(body.take, 'take') }
 }
 
+/** Longest city name accepted, as the database checks it. */
+const MAX_CITY = 100
+
+/** City of a consultant as typed, `null` to clear it. */
+export const getCity = (req: Request): string | null => {
+  const body = object(req.body ?? {}, 'body')
+  rejectUnknownKeys(body, ['city'])
+  return parseText(body.city, 'city', MAX_CITY)
+}
+
 /** Date of last change of the master CV as the caller read it. */
 export const getReadCvDate = (req: Request): Date => {
   const value = object(req.body ?? {}, 'body').updated_at
@@ -295,6 +322,7 @@ export const toMasterCvResponse = (cv: StoredCv) => ({
   updated_at: cv.updatedAt,
   confirmed_at: cv.confirmedAt,
   consultant_active: cv.consultantActive,
+  city: cv.city,
 })
 
 /** JSON of a version as listed: without its content and layout. */
@@ -347,6 +375,7 @@ export const toConsultantResponse = (consultant: ConsultantSummary) => ({
   years_of_experience: consultant.yearsOfExperience,
   cv_updated_at: consultant.cvUpdatedAt,
   cv_confirmed_at: consultant.cvConfirmedAt,
+  city: consultant.city,
   active: consultant.active,
   skills: consultant.skills,
 })

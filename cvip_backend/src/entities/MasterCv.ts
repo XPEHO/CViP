@@ -7,8 +7,8 @@ import {
   PrimaryColumn,
   PrimaryGeneratedColumn,
 } from 'typeorm'
-import { EXPERIENCE_KINDS } from 'cvip_cv_render/document'
-import type { ExperienceKind } from 'cvip_cv_render/document'
+import { EXPERIENCE_CONTRACTS, EXPERIENCE_KINDS } from 'cvip_cv_render/document'
+import type { ExperienceContract, ExperienceKind } from 'cvip_cv_render/document'
 import { Skill } from './Skill.ts'
 
 /** Master CV of a consultant (table `master_cv`); its sections reference it by `cv_id`. */
@@ -161,6 +161,14 @@ export class CvExperienceRow {
 
   @Column({ type: 'enum', enum: EXPERIENCE_KINDS, enumName: 'experience_kind' })
   kind!: ExperienceKind
+
+  @Column({
+    type: 'enum',
+    enum: EXPERIENCE_CONTRACTS,
+    enumName: 'experience_contract',
+    nullable: true,
+  })
+  contract!: ExperienceContract | null
 
   @Column({ type: 'text' })
   company!: string

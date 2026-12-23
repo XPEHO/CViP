@@ -9,7 +9,7 @@ import { Italic } from '@tiptap/extension-italic'
 import { BulletList, ListItem, ListKeymap } from '@tiptap/extension-list'
 import { Paragraph } from '@tiptap/extension-paragraph'
 import { Text } from '@tiptap/extension-text'
-import { UndoRedo } from '@tiptap/extensions'
+import { Placeholder, UndoRedo } from '@tiptap/extensions'
 import { Plugin } from '@tiptap/pm/state'
 import { Editor, EditorContent } from '@tiptap/vue-3'
 import { Bold as BoldIcon, Italic as ItalicIcon, List as ListIcon } from '@lucide/vue'
@@ -22,10 +22,12 @@ const props = withDefaults(
     id: string
     label: string
     hint?: string
+    /** Example shown while the field is empty. */
+    placeholder?: string
     /** Height of the empty field, in lines. */
     rows?: number
   }>(),
-  { hint: undefined, rows: 4 },
+  { hint: undefined, placeholder: '', rows: 4 },
 )
 const text = defineModel<string>({ required: true })
 
@@ -67,6 +69,7 @@ const editor = new Editor({
     ListKeymap,
     UndoRedo,
     PastedBullets,
+    ...(props.placeholder ? [Placeholder.configure({ placeholder: props.placeholder })] : []),
   ],
   editorProps: {
     attributes: () => ({
@@ -76,6 +79,7 @@ const editor = new Editor({
       'aria-multiline': 'true',
       'aria-labelledby': labelId.value,
       ...(props.hint ? { 'aria-describedby': hintId.value } : {}),
+      ...(props.placeholder ? { 'aria-placeholder': props.placeholder } : {}),
     }),
   },
   onUpdate: ({ editor: changed }) => {
@@ -87,6 +91,11 @@ const editor = new Editor({
   },
 })
 onBeforeUnmount(() => editor.destroy())
+
+defineExpose({
+  /** Puts the cursor in the field, without moving the page. */
+  focus: () => editor.commands.focus(null, { scrollIntoView: false }),
+})
 
 watch(text, (value) => {
   if (value === current) return
@@ -187,6 +196,7 @@ function onToolbarKey(event: KeyboardEvent): void {
 .rich {
   &__head {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 0.5rem;
@@ -243,6 +253,14 @@ function onToolbarKey(event: KeyboardEvent): void {
 
     li p {
       margin: 0;
+    }
+
+    p.is-editor-empty:first-child::before {
+      float: left;
+      height: 0;
+      color: var(--color-muted);
+      content: attr(data-placeholder);
+      pointer-events: none;
     }
   }
 }

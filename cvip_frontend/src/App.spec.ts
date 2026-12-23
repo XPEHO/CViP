@@ -28,6 +28,17 @@ async function mountApp(
         meta: { access: 'ownCv' },
       },
       {
+        path: '/mon-cv/profil',
+        name: RouteName.MyProfile,
+        component: { template: '<p>profil</p>' },
+      },
+      {
+        path: '/mon-cv/parcours',
+        name: RouteName.MyCareer,
+        component: { template: '<p>compétences</p>' },
+        meta: { access: 'ownCv' },
+      },
+      {
         path: '/mon-cv/competences',
         name: RouteName.MySkills,
         component: { template: '<p>compétences</p>' },
@@ -167,8 +178,8 @@ describe('App', () => {
     expect(header.get('a').text()).toBe('')
     const nav = header.get('nav').text()
     expect(nav).toContain('Mon CV')
-    expect(nav).toContain('Mes compétences')
-    expect(nav).toContain('Formations & certifications')
+    expect(nav).toContain('Compétences')
+    expect(nav).toContain('Formations et langues')
     expect(nav).toContain('Mes missions')
     // The navigation follows the rights: a consultant sees neither the list nor the accounts.
     expect(nav).not.toContain('Consultants')
@@ -235,10 +246,10 @@ describe('App', () => {
     const consultant = await mountApp(true)
     expect(consultant.findAll('.bottombar__entry').map((entry) => entry.text())).toEqual([
       'Mon CV',
+      'Parcours',
       'Compétences',
       'Formations',
-      'Missions',
-      'Qui a reçu',
+      'Tout',
     ])
 
     const both = await mountApp(true, ['readAllCvs', 'manageClients'])

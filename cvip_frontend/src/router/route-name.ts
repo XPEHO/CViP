@@ -6,6 +6,8 @@ export enum RouteName {
   MyCv = 'my-cv',
   MyTraining = 'my-training',
   MySkills = 'my-skills',
+  MyCareer = 'my-career',
+  MyProfile = 'my-profile',
   Consultants = 'consultants',
   ConsultantVersions = 'consultant-versions',
   Version = 'version',

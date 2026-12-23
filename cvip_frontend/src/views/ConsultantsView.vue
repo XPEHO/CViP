@@ -9,6 +9,7 @@ import SkillBadges from '@/components/SkillBadges.vue'
 import VersionCreateDialog from '@/components/VersionCreateDialog.vue'
 import { useActionStatus } from '@/composables/useActionStatus'
 import { useVersionCreation } from '@/composables/useVersionCreation'
+import { distinctValues } from '@/services/referential-admin'
 import { freshestDate, isStale } from '@/services/cv-freshness'
 import { fullName } from '@/services/person'
 import { foldText } from '@/services/text'
@@ -21,8 +22,10 @@ const now = new Date()
 
 const consultants = ref<ConsultantSummary[]>([])
 const loaded = ref(false)
-const filters = reactive({ q: '', stale: false })
+const filters = reactive({ q: '', city: '', stale: false })
 const search = computed(() => filters.q.trim())
+/** Cities of the consultants listed, in order. */
+const cities = computed(() => distinctValues(consultants.value.map(({ city }) => city ?? null)))
 
 /** Whether the CV of a consultant needs an update. */
 const isOld = (consultant: ConsultantSummary): boolean =>
@@ -33,6 +36,7 @@ const shown = computed(() => {
   return consultants.value.filter(
     (consultant) =>
       (!filters.stale || isOld(consultant)) &&
+      (!filters.city || consultant.city === filters.city) &&
       [fullName(consultant), consultant.job_title ?? '', ...consultant.skills].some((text) =>
         foldText(text).includes(wanted),
       ),
@@ -134,6 +138,10 @@ const notice = computed(() => status.value ?? (creation.consultant ? null : crea
         type="search"
         placeholder="Nom, métier ou compétence"
       />
+      <select v-if="cities.length" v-model="filters.city" aria-label="Ville">
+        <option value="">Toutes les villes</option>
+        <option v-for="city in cities" :key="city" :value="city">{{ city }}</option>
+      </select>
       <label class="check">
         <input v-model="filters.stale" type="checkbox" />
         CV à mettre à jour seulement
@@ -161,7 +169,9 @@ const notice = computed(() => status.value ?? (creation.consultant ? null : crea
             >
               {{ fullName(consultant) }}
             </button>
-            <span class="entry-detail">{{ consultant.job_title }}</span>
+            <span class="entry-detail">{{
+              [consultant.job_title, consultant.city].filter(Boolean).join(' · ')
+            }}</span>
           </div>
           <SkillBadges
             v-if="consultant.skills.length"

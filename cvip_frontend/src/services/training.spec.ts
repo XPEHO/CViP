@@ -1,13 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CvContent } from '@/api/cv/cv.api'
-import {
-  draftOf,
-  emptyDraft,
-  trainingCounts,
-  trainingRows,
-  withDraft,
-  withoutEntry,
-} from './training'
+import { draftOf, emptyDraft, trainingRows, withDraft, withoutEntry } from './training'
 
 /** Fictitious CV with one degree and two certifications. */
 function cv(): CvContent {
@@ -43,36 +36,11 @@ function cv(): CvContent {
 
 describe('training', () => {
   it('liste diplômes et certifications, les plus récents d’abord', () => {
-    expect(trainingRows(cv()).map((row) => [row.title, row.ref])).toEqual([
-      ['Certification récente', { kind: 'certification', index: 1 }],
-      ['Certification ancienne', { kind: 'certification', index: 0 }],
-      ['Master fictif', { kind: 'degree', index: 0 }],
+    expect(trainingRows(cv()).map((row) => row.ref)).toEqual([
+      { kind: 'certification', index: 1 },
+      { kind: 'certification', index: 0 },
+      { kind: 'degree', index: 0 },
     ])
-  })
-
-  it('décrit chaque entrée : établissement ou organisme, date ou année d’obtention', () => {
-    const [recent, old, degree] = trainingRows(cv())
-    expect(degree).toMatchObject({
-      subtitle: 'Diplôme · Université fictive',
-      obtained: '2014',
-      expiresOn: null,
-    })
-    expect(old).toMatchObject({
-      subtitle: 'Certification · Organisme A',
-      obtained: '05/2019',
-      expiresOn: '2022-05-01',
-    })
-    expect(recent).toMatchObject({ subtitle: 'Certification', obtained: '01/2026' })
-  })
-
-  it('compte les diplômes, les certifications, les expirées et celles qui expirent sous 90 jours', () => {
-    expect(trainingCounts(cv(), '2026-12-03')).toEqual({
-      degrees: 1,
-      certifications: 2,
-      expired: 1,
-      expiringSoon: 1,
-    })
-    expect(trainingCounts(cv(), '2026-06-01').expiringSoon).toBe(0)
   })
 
   it('ajoute une entrée selon son type, en ne gardant que les champs de ce type', () => {

@@ -29,6 +29,7 @@ export interface ConsultantSummary {
   cvConfirmedAt: Date | null
   /** `false` once the consultant was deactivated. */
   active: boolean
+  city: string | null
   /** Names of the skills of the master CV, in the order of the CV. */
   skills: string[]
 }
@@ -45,6 +46,8 @@ export interface StoredCv {
   updatedAt: Date
   confirmedAt: Date | null
   consultantActive: boolean
+  /** City of the consultant, apart from the CV. */
+  city: string | null
 }
 
 /** Sector of the referential as a CV uses it. */
@@ -63,13 +66,18 @@ export interface ResolvedReferences {
 export interface CvRepository {
   /** Active consultants matching `q`; the deactivated ones too with `includeInactive`. */
   listConsultants: (filter: ConsultantFilter) => Promise<ConsultantSummary[]>
+  /** Cities of the active consultants, each once and in order. */
+  listCities: () => Promise<string[]>
+  /** Writes the city of a consultant; `false` if there is none. */
+  setCity: (consultantId: string, city: string | null) => Promise<boolean>
   load: (consultantId: string) => Promise<StoredCv | null>
-  /** Replaces the content of the master CV, if it differs; returns `false` if the consultant has none. */
+  /** Replaces the content of the master CV last changed at `readAt`, if it differs; returns `'changed'` if it was changed since, `false` if the consultant has none. */
   save: (
     consultantId: string,
     content: CvContent,
     references: ResolvedReferences,
-  ) => Promise<boolean>
+    readAt: Date,
+  ) => Promise<boolean | 'changed'>
   /** Declares still accurate the master CV last changed at `updatedAt`; returns the date, `'changed'` if it was changed since, or `null` if the consultant has none. */
   confirm: (consultantId: string, updatedAt: Date) => Promise<Date | 'changed' | null>
   /** Sectors a consultant's CV may name, by lowercased name: the active ones and those already on it. */
@@ -136,6 +144,7 @@ const loadCv = async (manager: EntityManager, consultantId: string): Promise<Sto
     updatedAt: cv.updatedAt,
     confirmedAt: cv.confirmedAt,
     consultantActive: consultant.active,
+    city: consultant.city,
     content: {
       firstName: consultant.firstName,
       lastName: consultant.lastName,
@@ -161,6 +170,8 @@ const loadCv = async (manager: EntityManager, consultantId: string): Promise<Sto
       })),
       experiences: experiences.map((e) => ({
         kind: e.kind,
+        // Left out rather than `null`: the contents stored by the versions have no such key.
+        ...(e.contract ? { contract: e.contract } : {}),
         company: e.company,
         title: e.titleFr,
         startDate: e.startDate,
@@ -189,12 +200,13 @@ class UnchangedCvError extends Error {}
 
 // Rolled back rather than skipped: the triggers move the date of the CV on any write. `loadCv` must
 // read everything `write` persists, otherwise a change of the unread part alone would be rolled back.
-/** Runs `write` on a master CV, keeping it only if the CV changed; returns `false` if there is no CV. */
+/** Runs `write` on the master CV last changed at `readAt`, keeping it only if the CV changed; returns `'changed'` if it was changed since, `false` if there is none. */
 const writeIfChanged = async (
   dataSource: DataSource,
   consultantId: string,
+  readAt: Date,
   write: (manager: EntityManager, cvId: string) => Promise<void>,
-): Promise<boolean> => {
+): Promise<boolean | 'changed'> => {
   try {
     return await dataSource.transaction(async (manager) => {
       // Locked: a concurrent save would otherwise slip between the two reads that are compared.
@@ -203,6 +215,8 @@ const writeIfChanged = async (
         lock: { mode: 'pessimistic_write' },
       })
       if (!cv) return false
+      // Both to the millisecond: the caller got the date as JSON, which drops the microseconds.
+      if (cv.updatedAt.getTime() !== readAt.getTime()) return 'changed'
       const before = comparable(await loadCv(manager, consultantId))
       await write(manager, cv.id)
       if (isDeepStrictEqual(comparable(await loadCv(manager, consultantId)), before))
@@ -227,6 +241,7 @@ export const createCvRepository = (dataSource: DataSource): CvRepository => ({
         'c.first_name AS first_name',
         'c.last_name AS last_name',
         'c.active AS active',
+        'c.city AS city',
       ])
       .addSelect([
         'cv.id AS cv_id',
@@ -253,6 +268,7 @@ export const createCvRepository = (dataSource: DataSource): CvRepository => ({
       first_name: string
       last_name: string
       active: boolean
+      city: string | null
       job_title: string | null
       years_of_experience: number | null
       cv_updated_at: Date
@@ -284,14 +300,36 @@ export const createCvRepository = (dataSource: DataSource): CvRepository => ({
       cvUpdatedAt: row.cv_updated_at,
       cvConfirmedAt: row.cv_confirmed_at,
       active: row.active,
+      city: row.city,
       skills: skillsByCv.get(row.cv_id) ?? [],
     }))
   },
 
-  load: (consultantId) => loadCv(dataSource.manager, consultantId),
+  listCities: async () => {
+    const rows: { city: string }[] = await dataSource
+      .getRepository(Consultant)
+      .createQueryBuilder('c')
+      .select('c.city', 'city')
+      .distinct()
+      .where('c.active AND c.city IS NOT NULL')
+      .orderBy('city')
+      .getRawMany()
+    return rows.map(({ city }) => city)
+  },
 
-  save: (consultantId, content, { skillIds, sectorIds }) =>
-    writeIfChanged(dataSource, consultantId, async (manager, cvId) => {
+  setCity: async (consultantId, city) => {
+    const { affected } = await dataSource
+      .getRepository(Consultant)
+      .update({ id: consultantId }, { city })
+    return affected === 1
+  },
+
+  // One snapshot for all the queries: a save committing between two of them would mix two states.
+  load: (consultantId) =>
+    dataSource.transaction('REPEATABLE READ', (manager) => loadCv(manager, consultantId)),
+
+  save: (consultantId, content, { skillIds, sectorIds }, readAt) =>
+    writeIfChanged(dataSource, consultantId, readAt, async (manager, cvId) => {
       await manager.update(
         MasterCv,
         { id: cvId },
@@ -370,6 +408,7 @@ export const createCvRepository = (dataSource: DataSource): CvRepository => ({
           id: randomUUID(),
           cvId,
           kind: experience.kind,
+          contract: experience.contract ?? null,
           company: experience.company,
           titleFr: experience.title,
           startDate: experience.startDate,

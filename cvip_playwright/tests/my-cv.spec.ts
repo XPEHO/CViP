@@ -1,294 +1,167 @@
+import type { Page } from '@playwright/test'
 import { expect, expectNoA11yViolations, test } from './support/fixtures'
-import { openAs } from './support/api'
+import { openAs, type MockRoutes } from './support/api'
 import { cvContent, inDays, PREVIEW_HTML, user } from './support/data'
 
-const ROUTES = {
+/** API of « Mon CV »: the master CV and its rendering. */
+const ROUTES: MockRoutes = {
   'GET /consultants/c1/cv': {
     json: { content: cvContent(), updated_at: inDays(-3), confirmed_at: null },
   },
-  'POST /consultants/c1/cv/preview': { html: PREVIEW_HTML },
-  'GET /consultants/c1/versions': { json: [] },
+  'GET /consultants/c1/cv/preview': { html: PREVIEW_HTML },
   'GET /skill-levels': { json: [] },
 }
 
+/** The rendering of the CV. */
+const sheet = (page: Page) => page.frameLocator('iframe[title="Mon CV"]')
+
+/** The box of what is left to fill. */
+const completion = (page: Page) => page.getByRole('complementary', { name: 'Compléter mon CV' })
+
 test.describe('Mon CV', () => {
-  test('affiche l’en-tête et les cartes du CV maître', async ({ page }) => {
+  test('montre le CV tel que le client le lit et ce qui reste à compléter', async ({ page }) => {
     await openAs(page, user('consultant'), ROUTES, '/mon-cv')
 
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Mon CV')
-    await expect(page.getByText('Espace consultant')).toBeVisible()
-    await expect(page.getByText('Dernière mise à jour')).toBeVisible()
-    for (const title of [
-      'Identité & synthèse',
-      'Expertise IA',
-      'Expériences',
-      'Langues',
-      "Secteurs & centres d'intérêt",
-    ]) {
-      await expect(page.getByRole('group', { name: title })).toBeVisible()
-    }
-    await expect(page.getByRole('region', { name: 'Compétences' })).toContainText('Scrum')
-    const training = page.getByRole('region', { name: 'Études & formations' })
-    await expect(training).toContainText('Master fictif')
-    await expect(page.getByLabel('Titre du CV')).toHaveValue('Product Owner')
-    await expect(page.getByLabel("Années d'expérience")).toHaveValue('12')
+    await expect(page.getByText('Dernière mise à jour il y a 3 jours.')).toBeVisible()
+    await expect(sheet(page).getByRole('heading', { name: 'Aperçu fictif' })).toBeVisible()
+    await expect(completion(page).getByRole('link')).toHaveText([
+      /Profil\s*Complet/,
+      /Parcours\s*Complet/,
+      /Compétences\s*1 à ajouter/,
+      /Formations et langues\s*Complet/,
+      /Expertise IA\s*Complet/,
+    ])
+
+    const [viewport, width] = await page.evaluate<number[]>(
+      '[innerWidth, document.documentElement.scrollWidth]',
+    )
+    expect(width).toBeLessThanOrEqual(viewport!)
   })
 
-  test('enregistre le CV modifié et le confirme', async ({ page }) => {
-    const calls = await openAs(
+  test('place « Compléter mon CV » à droite du CV, ou au-dessus sur un petit écran', async ({
+    page,
+  }) => {
+    await openAs(page, user('consultant'), ROUTES, '/mon-cv')
+    const card = (await completion(page).boundingBox())!
+    const cv = (await page.locator('iframe[title="Mon CV"]').boundingBox())!
+
+    if (page.viewportSize()!.width > 1080) expect(card.x).toBeGreaterThan(cv.x + cv.width)
+    else expect(card.y + card.height).toBeLessThanOrEqual(cv.y)
+  })
+
+  test('mène d’une rubrique du CV à sa page', async ({ page }) => {
+    await openAs(page, user('consultant'), ROUTES, '/mon-cv')
+    await expect(sheet(page).getByRole('heading', { name: 'Aperçu fictif' })).toBeVisible()
+
+    await page.locator('[data-zone="skills"]').click()
+
+    await expect(page).toHaveURL(/\/mon-cv\/competences$/)
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Compétences')
+  })
+
+  test('mène « Expertise IA » à son champ, dans le Profil', async ({ page }) => {
+    await openAs(
       page,
       user('consultant'),
-      {
-        ...ROUTES,
-        'PUT /consultants/c1/cv': ({ body }) => ({
-          json: { content: (body as { content: unknown }).content, updated_at: inDays(0) },
-        }),
-      },
+      { ...ROUTES, 'GET /sectors': { json: [] }, 'GET /consultants/cities': { json: [] } },
       '/mon-cv',
     )
 
-    await page.getByLabel('Titre du CV').fill('Responsable produit')
-    await page.getByRole('button', { name: 'Enregistrer' }).click()
+    await completion(page)
+      .getByRole('link', { name: /Expertise IA/ })
+      .click()
 
-    await expect(page.getByRole('status')).toHaveText('CV enregistré.')
-    const saved = calls.find((call) => call.method === 'PUT')?.body as {
-      content: { job_title: string }
-    }
-    expect(saved.content.job_title).toBe('Responsable produit')
+    await expect(page).toHaveURL(/\/mon-cv\/profil#ai-expertise$/)
+    const field = page.getByRole('textbox', { name: 'Expertise IA' })
+    await expect(field).toBeInViewport()
+    await expect(field).toBeFocused()
   })
 
   test('déclare le CV encore à jour, sans l’enregistrer', async ({ page }) => {
     const calls = await openAs(
       page,
       user('consultant'),
-      {
-        ...ROUTES,
-        'POST /consultants/c1/cv/confirm': { json: { confirmed_at: inDays(0) } },
-      },
+      { ...ROUTES, 'POST /consultants/c1/cv/confirm': { json: { confirmed_at: inDays(0) } } },
       '/mon-cv',
     )
 
     await page.getByRole('button', { name: 'Mon CV est à jour' }).click()
 
-    await expect(page.getByRole('status')).toHaveText('C’est noté : votre CV est à jour.')
-    await expect(page.getByText(/À jour, confirmé le/)).toBeVisible()
-    await expect(page.getByText('Dernière mise à jour')).toBeHidden()
+    await expect(page.getByText('Confirmé à jour aujourd’hui.')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Mon CV est à jour' })).toHaveCount(0)
     expect(calls.filter((call) => call.method === 'PUT')).toEqual([])
   })
 
-  test('ne déclare pas à jour un CV modifié ailleurs depuis son ouverture, et le réaffiche', async ({
-    page,
-  }) => {
+  test('relit un CV modifié ailleurs au lieu de le déclarer à jour', async ({ page }) => {
     let reads = 0
-    const calls = await openAs(
-      page,
-      user('consultant'),
-      {
-        ...ROUTES,
-        'GET /consultants/c1/cv': () => ({
-          json:
-            ++reads === 1
-              ? { content: cvContent(), updated_at: inDays(-3), confirmed_at: null }
-              : {
-                  content: { ...cvContent(), job_title: 'Intitulé posé par un autre' },
-                  updated_at: inDays(-1),
-                  confirmed_at: null,
-                },
-        }),
-        'POST /consultants/c1/cv/confirm': {
-          status: 409,
-          json: {
-            code: 'CV_CONFLICT',
-            message:
-              'Ce CV a été modifié depuis que vous l’avez ouvert. Relisez-le avant de continuer.',
-          },
-        },
-      },
-      '/mon-cv',
-    )
-
-    await page.getByRole('button', { name: 'Mon CV est à jour' }).click()
-
-    await expect(page.getByRole('status')).toContainText('modifié depuis que vous l’avez ouvert')
-    await expect(page.getByLabel('Titre du CV')).toHaveValue('Intitulé posé par un autre')
-    await expect(page.getByText(/À jour, confirmé le/)).toBeHidden()
-    expect(calls.find((call) => call.path === '/consultants/c1/cv/confirm')?.body).toEqual({
-      updated_at: expect.any(String),
-    })
-    await expectNoA11yViolations(page)
-  })
-
-  test('demande de revérifier un CV confirmé il y a longtemps', async ({ page }) => {
     await openAs(
       page,
       user('consultant'),
       {
         ...ROUTES,
-        'GET /consultants/c1/cv': {
-          json: { content: cvContent(), updated_at: inDays(-500), confirmed_at: inDays(-240) },
+        'GET /consultants/c1/cv': () => ({
+          json: {
+            content: cvContent(),
+            updated_at: inDays(++reads === 1 ? -3 : -2),
+            confirmed_at: null,
+          },
+        }),
+        'POST /consultants/c1/cv/confirm': {
+          status: 409,
+          json: { code: 'CV_CONFLICT', message: 'Ce CV a été modifié depuis son ouverture.' },
         },
       },
       '/mon-cv',
     )
 
-    await expect(page.getByText(/Confirmé le .*, à revérifier/)).toBeVisible()
-    await expect(page.getByText(/À jour, confirmé le/)).toBeHidden()
-  })
+    await page.getByRole('button', { name: 'Mon CV est à jour' }).click()
 
-  test('désactive « Mon CV est à jour » pendant la modification sans déplacer l’en-tête', async ({
-    page,
-  }) => {
-    await openAs(page, user('consultant'), ROUTES, '/mon-cv')
-    const button = page.getByRole('button', { name: 'Mon CV est à jour' })
-    const field = page.getByLabel('Titre du CV')
-    await expect(button).toBeEnabled()
-    const before = (await field.boundingBox())?.y
-
-    await page.getByLabel('Titre du CV').fill('Responsable produit')
-
-    await expect(button).toBeDisabled()
-    expect((await field.boundingBox())?.y).toBe(before)
-  })
-
-  test('saisit l’expertise IA et classe une expérience comme antérieure', async ({ page }) => {
-    const calls = await openAs(
-      page,
-      user('consultant'),
-      {
-        ...ROUTES,
-        'PUT /consultants/c1/cv': ({ body }) => ({
-          json: { content: (body as { content: unknown }).content, updated_at: inDays(0) },
-        }),
-      },
-      '/mon-cv',
-    )
-
-    await page
-      .getByRole('textbox', { name: "Usage professionnel de l'IA" })
-      .fill('Revue de code assistée par IA.')
-    await expect(page.getByLabel('Type')).toHaveValue('mission')
-    await page.getByLabel('Type').selectOption({ label: 'Expérience antérieure' })
-    await page.getByRole('button', { name: 'Enregistrer' }).click()
-
-    await expect(page.getByRole('status')).toHaveText('CV enregistré.')
-    const saved = calls.find((call) => call.method === 'PUT')?.body as {
-      content: { ai_expertise: string; experiences: { kind: string }[] }
-    }
-    expect(saved.content.ai_expertise).toBe('Revue de code assistée par IA.')
-    expect(saved.content.experiences[0]?.kind).toBe('previous')
-  })
-
-  test('demande confirmation avant de quitter le CV modifié sans l’enregistrer', async ({
-    page,
-  }) => {
-    await openAs(page, user('consultant'), ROUTES, '/mon-cv')
-    const title = page.getByLabel('Titre du CV')
-    await title.fill('Responsable produit')
-    const link = page.getByRole('link', { name: 'Gérer les formations et certifications' })
-
-    await link.click()
-    const dialog = page.getByRole('dialog', { name: 'Quitter sans enregistrer ?' })
-    await expect(dialog).toBeVisible()
-    await expect(dialog.getByRole('button', { name: 'Rester ici' })).toBeFocused()
+    await expect(page.getByText('Ce CV a été modifié depuis son ouverture.')).toBeVisible()
+    await expect(page.getByText('Dernière mise à jour il y a 1 jour.')).toBeVisible()
     await expectNoA11yViolations(page)
-    await page.keyboard.press('Escape')
-    await expect(dialog).toBeHidden()
-    await expect(page).toHaveURL(/\/mon-cv$/)
-    await expect(title).toHaveValue('Responsable produit')
-
-    await link.click()
-    await dialog.getByRole('button', { name: 'Ne pas enregistrer' }).click()
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Formations & certifications')
   })
 
-  test('« Enregistrer et quitter » montre le champ à corriger au lieu de quitter', async ({
-    page,
-  }) => {
-    await openAs(page, user('consultant'), ROUTES, '/mon-cv')
-    const years = page.getByLabel("Années d'expérience")
-    await years.fill('-5')
-    await page.getByRole('link', { name: 'Gérer les formations et certifications' }).click()
-    const dialog = page.getByRole('dialog', { name: 'Quitter sans enregistrer ?' })
-
-    await dialog.getByRole('button', { name: 'Enregistrer et quitter' }).click()
-
-    await expect(dialog).toBeHidden()
-    await expect(years).toBeFocused()
-    await expect(page).toHaveURL(/\/mon-cv$/)
-  })
-
-  test('redemande avant de quitter, même après un Échap répété', async ({ page }) => {
-    await openAs(page, user('consultant'), ROUTES, '/mon-cv')
-    await page.getByLabel('Titre du CV').fill('Responsable produit')
-    const dialog = page.getByRole('dialog', { name: 'Quitter sans enregistrer ?' })
-    const link = page.getByRole('link', { name: 'Gérer les formations et certifications' })
-
-    for (let round = 0; round < 3; round += 1) {
-      // A click made by a script: for the browser, the user has not acted since the last Escape.
-      await link.dispatchEvent('click')
-      await expect(dialog).toBeVisible()
-      await page.keyboard.press('Escape')
-      await expect(dialog).toBeHidden()
-    }
-  })
-
-  test('quitte le CV sans question quand rien n’a changé', async ({ page }) => {
-    await openAs(page, user('consultant'), ROUTES, '/mon-cv')
-
-    await page.getByRole('link', { name: 'Gérer les formations et certifications' }).click()
-
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Formations & certifications')
-    await expect(page.getByRole('dialog')).toHaveCount(0)
-  })
-
-  test('prévisualise le CV en grand en un clic, et le referme avec Échap', async ({ page }) => {
-    await openAs(page, user('consultant'), ROUTES, '/mon-cv')
-    const preview = page.getByRole('button', { name: 'Prévisualiser en HTML' })
-    const frame = page.locator('iframe[title="Aperçu de mon CV"]')
-
-    await preview.click()
-    await expect(page.getByRole('dialog', { name: 'Aperçu de mon CV' })).toBeVisible()
-    await expect(frame).toBeVisible()
-    await page.keyboard.press('Escape')
-    await expect(frame).toHaveCount(0)
-    await expect(preview).toBeFocused()
-
-    // Left open, so that the accessibility check of the fixture covers the dialog too.
-    await preview.click()
-    await expect(page.getByRole('button', { name: 'Fermer l’aperçu' })).toBeVisible()
-  })
-
-  test('prévisualise les modifications en cours, sans les enregistrer', async ({ page }) => {
-    const calls = await openAs(
+  test('propose de réessayer quand le CV ne se dessine pas', async ({ page }) => {
+    let asked = 0
+    await openAs(
       page,
       user('consultant'),
       {
         ...ROUTES,
-        'POST /consultants/c1/cv/preview': ({ body }) => ({
-          html: `<html lang="fr"><title>CV</title><h1>${(body as { content: { job_title: string } }).content.job_title}</h1></html>`,
-        }),
+        'GET /consultants/c1/cv/preview': () =>
+          ++asked === 1
+            ? { status: 500, json: { code: 'INTERNAL_ERROR', message: 'Erreur interne.' } }
+            : { html: PREVIEW_HTML },
       },
       '/mon-cv',
     )
+    const alert = page.getByRole('alert')
+    await expect(alert).toBeVisible()
+    await expectNoA11yViolations(page)
 
-    await page.getByLabel('Titre du CV').fill('Responsable produit')
-    await page.getByRole('button', { name: 'Prévisualiser en HTML' }).click()
+    await alert.getByRole('button', { name: 'Réessayer' }).click()
 
-    const frame = page.frameLocator('iframe[title="Aperçu de mon CV"]')
-    await expect(frame.getByRole('heading', { level: 1 })).toHaveText('Responsable produit')
-    expect(calls.filter((call) => call.method === 'PUT')).toEqual([])
+    await expect(sheet(page).getByRole('heading', { name: 'Aperçu fictif' })).toBeVisible()
+    await expect(alert).toHaveCount(0)
   })
 
-  test('ne demande pas d’aperçu tant qu’un champ obligatoire est vide', async ({ page }) => {
-    const calls = await openAs(page, user('consultant'), ROUTES, '/mon-cv')
-    const company = page.getByLabel('Entreprise ou client')
+  test('télécharge le PDF du CV sous le nom donné par le serveur', async ({ page }) => {
+    const pdf = {
+      html: '%PDF-1.7 fictif',
+      headers: { 'Content-Disposition': 'attachment; filename="Exemple-Camille-CV.pdf"' },
+    }
+    await openAs(
+      page,
+      user('consultant'),
+      { ...ROUTES, 'GET /consultants/c1/cv/pdf': pdf },
+      '/mon-cv',
+    )
 
-    await company.fill('')
-    await page.getByRole('button', { name: 'Prévisualiser en HTML' }).click()
+    const download = page.waitForEvent('download')
+    await page.getByRole('button', { name: 'Télécharger le PDF' }).click()
 
-    await expect(company).toBeFocused()
-    await expect(page.getByRole('dialog')).toHaveCount(0)
-    expect(calls.filter((call) => call.path.endsWith('/cv/preview'))).toEqual([])
+    expect((await download).suggestedFilename()).toBe('Exemple-Camille-CV.pdf')
   })
 
   test('affiche l’erreur du serveur quand le CV ne se charge pas', async ({ page }) => {
@@ -304,6 +177,6 @@ test.describe('Mon CV', () => {
       '/mon-cv',
     )
 
-    await expect(page.getByRole('status')).toHaveText('CV introuvable.')
+    await expect(page.getByText('CV introuvable.')).toBeVisible()
   })
 })

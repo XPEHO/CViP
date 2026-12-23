@@ -50,6 +50,7 @@ export const DIFF_FIELDS = [
   'title',
   'startDate',
   'endDate',
+  'contract',
   'description',
   'skills',
 ] as const
@@ -176,7 +177,7 @@ export const LIST_SECTIONS: Partial<Record<DiffSectionId, ListSection>> = {
     key: experienceKey,
     name: (experience) => experience.company,
     naming: 'company',
-    fields: ['company', 'title', 'startDate', 'endDate', 'description', 'skills'],
+    fields: ['company', 'title', 'startDate', 'endDate', 'contract', 'description', 'skills'],
   }),
   sectors: {
     read: (content) => keyed(content.sectors, nameKey, (name) => ({ name })),

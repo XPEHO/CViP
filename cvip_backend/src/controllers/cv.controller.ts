@@ -3,6 +3,7 @@ import type { Request, RequestHandler } from 'express'
 import type { CvVersion } from '../entities/CvVersion.ts'
 import {
   getNewVersion,
+  getCity,
   getReadCvDate,
   getResyncRequest,
   getVersionCopy,
@@ -31,9 +32,10 @@ export interface CvController {
   handleListConsultants: RequestHandler
   handleGetMasterCv: RequestHandler
   handleSaveMasterCv: RequestHandler
+  handleListCities: RequestHandler
+  handleSetCity: RequestHandler
   handleConfirmMasterCv: RequestHandler
   handlePreviewMasterCv: RequestHandler
-  handlePreviewMasterCvDraft: RequestHandler
   handleListVersions: RequestHandler
   handleCreateVersion: RequestHandler
   handleGetVersion: RequestHandler
@@ -45,11 +47,19 @@ export interface CvController {
   handlePreviewVersion: RequestHandler
   handlePreviewVersionDraft: RequestHandler
   handleVersionPdf: RequestHandler
+  handleMasterCvPdf: RequestHandler
 }
+
+/** Name written without the characters a file name cannot hold. */
+const fileName = (name: string): string => name.replaceAll(/[^\p{L}\p{N}-]+/gu, '_')
+
+/** File name of the PDF of a master CV. */
+export const masterPdfName = (names: { lastName: string; firstName: string }): string =>
+  `${fileName(names.lastName)}-${fileName(names.firstName)}-CV.pdf`
 
 /** File name of the PDF of a version, without the characters a file name cannot hold. */
 export const pdfName = (version: CvVersion): string =>
-  `${version.content.lastName}-${version.name}`.replaceAll(/[^\p{L}\p{N}-]+/gu, '_') + '.pdf'
+  `${fileName(`${version.content.lastName}-${version.name}`)}.pdf`
 
 /** Creates the HTTP handlers of the CVs and versions. */
 export const createCvController = (service: CvService): CvController => ({
@@ -68,8 +78,23 @@ export const createCvController = (service: CvService): CvController => ({
   },
 
   handleSaveMasterCv: async (req, res) => {
-    const saved = await service.saveMasterCv(currentUser(req), getId(req), getMasterCvContent(req))
+    const saved = await service.saveMasterCv(
+      currentUser(req),
+      getId(req),
+      getMasterCvContent(req),
+      getReadCvDate(req),
+    )
     res.json(toMasterCvResponse(saved))
+  },
+
+  handleListCities: async (_req, res) => {
+    res.json(await service.listCities())
+  },
+
+  handleSetCity: async (req, res) => {
+    const city = getCity(req)
+    await service.setCity(currentUser(req), getId(req), city)
+    res.json({ city })
   },
 
   handleConfirmMasterCv: async (req, res) => {
@@ -83,11 +108,6 @@ export const createCvController = (service: CvService): CvController => ({
 
   handlePreviewMasterCv: async (req, res) => {
     sendCvHtml(res, await service.renderMasterCv(currentUser(req), getId(req)))
-  },
-
-  handlePreviewMasterCvDraft: async (req, res) => {
-    const content = getMasterCvContent(req)
-    sendCvHtml(res, await service.renderMasterCvDraft(currentUser(req), getId(req), content))
   },
 
   handleListVersions: async (req, res) => {
@@ -149,5 +169,10 @@ export const createCvController = (service: CvService): CvController => ({
   handleVersionPdf: async (req, res) => {
     const { pdf, version } = await service.versionPdf(currentUser(req), getId(req))
     sendCvPdf(res, pdf, pdfName(version))
+  },
+
+  handleMasterCvPdf: async (req, res) => {
+    const { pdf, cv } = await service.masterCvPdf(currentUser(req), getId(req))
+    sendCvPdf(res, pdf, masterPdfName(cv.content))
   },
 })

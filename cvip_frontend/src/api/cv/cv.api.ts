@@ -1,5 +1,5 @@
 /** CV calls: master CV, commercial versions and previews. */
-import { request, requestBlob, requestText } from '../core/http-client'
+import { request, requestBlob, requestFile, requestText } from '../core/http-client'
 
 /** CEFR language levels, from beginner to mastery. */
 export const CEFR_LEVELS = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'] as const
@@ -31,15 +31,17 @@ export interface CvSkill {
 /** Kind of an experience: a mission for XPEHO, or a position held before. */
 export type ExperienceKind = 'mission' | 'previous'
 
-/** Labels of the experience kinds. */
-export const EXPERIENCE_KIND_LABELS: Record<ExperienceKind, string> = {
-  mission: 'Mission XPEHO',
-  previous: 'Expérience antérieure',
-}
+/** Terms of a previous experience that was part of studies, in the order of the choice list. */
+export const CONTRACT_LABELS = { apprenticeship: 'Alternance', internship: 'Stage' } as const
+
+/** Terms of a previous experience that was part of studies. */
+export type ExperienceContract = keyof typeof CONTRACT_LABELS
 
 /** Professional experience (dates `YYYY-MM-DD`). */
 export interface CvExperience {
   kind: ExperienceKind
+  /** Only on a previous experience that was part of studies. */
+  contract?: ExperienceContract
   company: string
   title: string
   start_date: string
@@ -123,6 +125,7 @@ export interface ConsultantSummary {
   cv_confirmed_at: string | null
   /** Names of the skills of the master CV, in the order of the CV. */
   skills: string[]
+  city?: string | null
 }
 
 /** Master CV of a consultant, with the dates of its last change and of its last confirmation. */
@@ -132,7 +135,16 @@ export interface MasterCv {
   confirmed_at: string | null
   /** `false` once the consultant was deactivated: their versions no longer accept any write. */
   consultant_active?: boolean
+  /** City of the consultant, apart from the CV. */
+  city?: string | null
 }
+
+/** Cities already typed by consultants, in order. */
+export const listCities = (): Promise<string[]> => request('/consultants/cities')
+
+/** Writes the city of a consultant, cleared when empty. */
+export const saveCity = (consultantId: string, city: string): Promise<{ city: string | null }> =>
+  request(`/consultants/${consultantId}/city`, { method: 'PUT', body: JSON.stringify({ city }) })
 
 /** Every active consultant, by name. */
 export const listConsultants = (): Promise<ConsultantSummary[]> => request('/consultants')
@@ -141,9 +153,16 @@ export const listConsultants = (): Promise<ConsultantSummary[]> => request('/con
 export const getMasterCv = (consultantId: string): Promise<MasterCv> =>
   request(`/consultants/${consultantId}/cv`)
 
-/** Saves the whole master CV. */
-export const saveMasterCv = (consultantId: string, content: CvContent): Promise<MasterCv> =>
-  request(`/consultants/${consultantId}/cv`, { method: 'PUT', body: JSON.stringify({ content }) })
+/** Saves the whole master CV as typed on the one last changed at `updatedAt`; refused if it was changed since. */
+export const saveMasterCv = (
+  consultantId: string,
+  content: CvContent,
+  updatedAt: string,
+): Promise<MasterCv> =>
+  request(`/consultants/${consultantId}/cv`, {
+    method: 'PUT',
+    body: JSON.stringify({ content, updated_at: updatedAt }),
+  })
 
 /** Declares still accurate the master CV last changed at `updatedAt`; refused if it was changed since. */
 export const confirmMasterCv = (
@@ -158,13 +177,6 @@ export const confirmMasterCv = (
 /** HTML rendering of the master CV. */
 export const previewMasterCv = (consultantId: string): Promise<string> =>
   requestText(`/consultants/${consultantId}/cv/preview`)
-
-/** HTML rendering of the master CV as it would be once `content` is saved; saves nothing. */
-export const previewMasterCvDraft = (consultantId: string, content: CvContent): Promise<string> =>
-  requestText(`/consultants/${consultantId}/cv/preview`, {
-    method: 'POST',
-    body: JSON.stringify({ content }),
-  })
 
 /** Versions of a consultant's CV, without their content. */
 export const listVersions = (consultantId: string): Promise<VersionSummary[]> =>
@@ -252,6 +264,7 @@ export type DiffField =
   | 'title'
   | 'startDate'
   | 'endDate'
+  | 'contract'
   | 'description'
   | 'skills'
 
@@ -310,3 +323,7 @@ export const previewVersionDraft = (
 
 /** PDF of a version. */
 export const versionPdf = (id: string): Promise<Blob> => requestBlob(`/versions/${id}/pdf`)
+
+/** PDF of the master CV, with its file name. */
+export const masterCvPdf = (consultantId: string): Promise<{ blob: Blob; name: string | null }> =>
+  requestFile(`/consultants/${consultantId}/cv/pdf`)

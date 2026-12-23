@@ -7,6 +7,7 @@ import type {
   CvSkill,
   ExperienceKind,
 } from '@/api/cv/cv.api'
+import { moveWithinKind } from './career'
 import { moveItem, putAt, toggleItem } from './list'
 import { MAX_FEATURED_CATEGORIES, OTHER_SKILLS } from './skills'
 import { countOf } from './text'
@@ -230,10 +231,7 @@ export const withMovedExperience = (
   from: number,
   to: number,
 ): VersionDraft => {
-  const placed = experiencesOf(draft.content.experiences, kind)
-  const moved = moveItem(placed, from, to - from)
-  const experiences = [...draft.content.experiences]
-  for (const [rank, { index }] of placed.entries()) experiences[index] = moved[rank]!.experience
+  const experiences = moveWithinKind(draft.content.experiences, kind, from, to)
   return withContent(draft, { experiences })
 }
 

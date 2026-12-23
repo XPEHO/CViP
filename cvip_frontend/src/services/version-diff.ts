@@ -1,5 +1,12 @@
 /** Wording of the differences between a version and the master CV; no Vue and no network. */
-import type { DiffEntry, DiffField, DiffKind, DiffSectionId } from '@/api/cv/cv.api'
+import { CONTRACT_LABELS } from '@/api/cv/cv.api'
+import type {
+  DiffEntry,
+  DiffField,
+  DiffKind,
+  DiffSectionId,
+  ExperienceContract,
+} from '@/api/cv/cv.api'
 import { formatMonth } from '@/utils/date'
 import { monthPeriodText } from './period'
 import { levelText } from './skills'
@@ -51,13 +58,17 @@ export const DIFF_FIELD_LABELS: Record<DiffField, string> = {
   title: 'Poste',
   startDate: 'Début',
   endDate: 'Fin',
+  contract: 'Alternance ou stage',
   description: 'Tâches réalisées',
   skills: 'Environnement technique',
 }
 
+/** French names of the languages, built once: the choice of a language asks for a hundred. */
+const LANGUAGE_NAMES = new Intl.DisplayNames('fr', { type: 'language' })
+
 /** Name of a language from its code, with a capital. */
 export function languageName(code: string): string {
-  const name = new Intl.DisplayNames('fr', { type: 'language' }).of(code) ?? code
+  const name = LANGUAGE_NAMES.of(code) ?? code
   return name.charAt(0).toLocaleUpperCase('fr') + name.slice(1)
 }
 
@@ -72,6 +83,7 @@ export function diffValue(field: DiffField, value: string | null): string {
   if (field === 'endDate') return value ? formatMonth(value) : 'En cours'
   if (!value) return '—'
   if (field === 'photoUrl') return 'Une photo'
+  if (field === 'contract') return CONTRACT_LABELS[value as ExperienceContract]
   if (field === 'level' && /^\d$/.test(value)) return levelText(Number(value), new Map())
   if (field === 'years' || field === 'yearsOfExperience') return countOf(Number(value), 'an', 'ans')
   return /^\d{4}-\d{2}-\d{2}$/.test(value) ? formatMonth(value) : value
@@ -89,7 +101,9 @@ function detailOf(
     /** Value of a field of the experience, if filled. */
     const read = (field: DiffField) => details.find((detail) => detail.field === field)?.value
     const period = start && monthPeriodText(start, read('endDate') ?? null)
-    return [read('title'), name, period].filter(Boolean).join(', ')
+    const contract = read('contract')
+    const words = contract && diffValue('contract', contract).toLowerCase()
+    return [read('title'), name, words, period].filter(Boolean).join(', ')
   }
   const values = details
     .filter(({ field }) => !LEFT_OUT.has(field))

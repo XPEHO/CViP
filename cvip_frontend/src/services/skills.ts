@@ -1,16 +1,6 @@
 /** Skills of the master CV: grouping by category, edits that return a new content, duplicate check and texts. */
 import type { CvContent, CvSkill } from '@/api/cv/cv.api'
-import type { SkillSuggestion } from '@/api/referentials/skills.api'
-import type { ComboboxOption } from '@/utils/combobox-option'
-import { moveItem, putAt, removeAt } from './list'
-import { countOf } from './text'
-
-/** Skill being added or edited. */
-export interface SkillDraft {
-  name: string
-  level: number | null
-  years: number | null
-}
+import { moveItem, removeAt } from './list'
 
 /** Skill of a CV with its position in it. */
 export interface PlacedSkill {
@@ -36,35 +26,12 @@ export const MAX_FEATURED_CATEGORIES = 3
 /** Skills named on the tile of a category: its first ones, as the renderer draws them. */
 export const TILE_SKILLS = 3
 
-/** Draft of a new skill. */
-export const emptySkillDraft = (): SkillDraft => ({ name: '', level: null, years: null })
-
-/** Draft of an existing skill of the CV. */
-export function draftOfSkill(content: Pick<CvContent, 'skills'>, index: number): SkillDraft {
-  const skill = content.skills[index]
-  return { name: skill?.name ?? '', level: skill?.level ?? null, years: skill?.years ?? null }
-}
-
 /** Name compared without case or surrounding blanks, as the referential matches names. */
 export const skillKey = (name: string): string => name.trim().toLocaleLowerCase('fr')
 
-/** Whether another skill of the CV (not the one at `except`) already has this name. */
-export function hasSkill(
-  content: Pick<CvContent, 'skills'>,
-  name: string,
-  except: number | null,
-): boolean {
-  return content.skills.some((skill, i) => i !== except && skillKey(skill.name) === skillKey(name))
-}
-
-/** Content with the draft added at the end, or replacing the skill at `index`. */
-export function withSkill<T extends Pick<CvContent, 'skills'>>(
-  content: T,
-  draft: SkillDraft,
-  index: number | null,
-): T {
-  const skill: CvSkill = { name: draft.name.trim(), level: draft.level, years: draft.years }
-  return { ...content, skills: putAt(content.skills, skill, index) }
+/** Content with the skill added at the end, its name trimmed. */
+export function withSkill<T extends Pick<CvContent, 'skills'>>(content: T, skill: CvSkill): T {
+  return { ...content, skills: [...content.skills, { ...skill, name: skill.name.trim() }] }
 }
 
 /** Skills grouped by category, categories in the order of their first skill. */
@@ -77,31 +44,18 @@ export function groupSkills(skills: readonly CvSkill[]): SkillGroup[] {
   return [...groups].map(([category, placed]) => ({ category, skills: placed }))
 }
 
-/** Position of the skill before (`delta` -1) or after (1) the one at `index` in its category, `null` at the edge. */
-export function skillNeighbour(
-  skills: readonly CvSkill[],
-  index: number,
-  delta: number,
-): number | null {
-  for (const group of groupSkills(skills)) {
-    const rank = group.skills.findIndex((placed) => placed.index === index)
-    if (rank >= 0) return group.skills[rank + delta]?.index ?? null
-  }
-  return null
-}
-
-/** Content with the skills at `a` and `b` in each other's place: the other skills, so the groups, keep theirs. */
-export function withSwappedSkills<T extends Pick<CvContent, 'skills'>>(
+/** Content with a skill of `category` moved from a rank to another of its group, the other skills keeping their places. */
+export function withMovedSkill<T extends Pick<CvContent, 'skills'>>(
   content: T,
-  a: number,
-  b: number,
+  category: string,
+  from: number,
+  to: number,
 ): T {
+  const places = groupSkills(content.skills).find((group) => group.category === category)?.skills
+  if (!places) return content
+  const moved = moveItem(places, from, to - from)
   const skills = [...content.skills]
-  const [first, second] = [skills[a], skills[b]]
-  if (first && second) {
-    skills[a] = second
-    skills[b] = first
-  }
+  for (const [rank, { index }] of places.entries()) skills[index] = moved[rank]!.skill
   return { ...content, skills }
 }
 
@@ -118,16 +72,6 @@ export function withMovedCategory<T extends Pick<CvContent, 'skills'>>(
   )
   return { ...content, skills }
 }
-
-/** Referential skill as an option of a name field, told apart by its category and how many consultants declared it. */
-export const skillOption = ({
-  name,
-  category,
-  consultant_count,
-}: Pick<SkillSuggestion, 'name' | 'category' | 'consultant_count'>): ComboboxOption => ({
-  value: name,
-  detail: `${category ?? OTHER_SKILLS} · ${countOf(consultant_count, 'consultant', 'consultants')}`,
-})
 
 /** Content without the skill at `index`. */
 export function withoutSkill<T extends Pick<CvContent, 'skills'>>(content: T, index: number): T {

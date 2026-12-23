@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { request, requestBlob, requestText } from '../core/http-client'
+import { request, requestBlob, requestFile, requestText } from '../core/http-client'
 import * as api from './cv.api'
 
 vi.mock('../core/http-client', () => ({
@@ -7,6 +7,9 @@ vi.mock('../core/http-client', () => ({
   request: vi.fn<() => Promise<undefined>>().mockResolvedValue(undefined),
   requestText: vi.fn<() => Promise<string>>().mockResolvedValue('<p>cv</p>'),
   requestBlob: vi.fn<() => Promise<Blob>>().mockResolvedValue(new Blob()),
+  requestFile: vi
+    .fn<() => Promise<{ blob: Blob; name: string }>>()
+    .mockResolvedValue({ blob: new Blob(), name: 'CV.pdf' }),
 }))
 
 describe('cv.api', () => {
@@ -57,11 +60,11 @@ describe('cv.api', () => {
   it('enregistre le CV maître en remplaçant tout le contenu', async () => {
     const content = { first_name: 'Camille' } as api.CvContent
 
-    await api.saveMasterCv('c1', content)
+    await api.saveMasterCv('c1', content, '2027-01-05T10:00:00Z')
 
     expect(request).toHaveBeenCalledWith('/consultants/c1/cv', {
       method: 'PUT',
-      body: JSON.stringify({ content }),
+      body: JSON.stringify({ content, updated_at: '2027-01-05T10:00:00Z' }),
     })
   })
 
@@ -73,6 +76,9 @@ describe('cv.api', () => {
     expect(requestText).toHaveBeenCalledWith('/consultants/c1/cv/preview')
     expect(requestText).toHaveBeenCalledWith('/versions/v1/preview')
     expect(requestBlob).toHaveBeenCalledWith('/versions/v1/pdf')
+
+    await api.masterCvPdf('c1')
+    expect(requestFile).toHaveBeenCalledWith('/consultants/c1/cv/pdf')
   })
 
   it('demande le rendu d’une version avec ses modifications non enregistrées', async () => {
@@ -89,17 +95,6 @@ describe('cv.api', () => {
     })
   })
 
-  it('demande le rendu d’un contenu de CV maître non enregistré', async () => {
-    const content = { first_name: 'Camille' } as api.CvContent
-
-    expect(await api.previewMasterCvDraft('c1', content)).toBe('<p>cv</p>')
-
-    expect(requestText).toHaveBeenCalledWith('/consultants/c1/cv/preview', {
-      method: 'POST',
-      body: JSON.stringify({ content }),
-    })
-  })
-
   it('déclare le CV maître encore à jour', async () => {
     await api.confirmMasterCv('c1', '2027-01-05T10:00:00.000Z')
 
@@ -111,7 +106,6 @@ describe('cv.api', () => {
 
   it('donne un libellé à chaque statut et niveau', () => {
     expect(Object.keys(api.STATUS_LABELS)).toEqual(['draft', 'ready', 'sent', 'archived'])
-    expect(Object.keys(api.EXPERIENCE_KIND_LABELS)).toEqual(['mission', 'previous'])
     expect(api.CEFR_LEVELS).toEqual(['A1', 'A2', 'B1', 'B2', 'C1', 'C2'])
   })
 })

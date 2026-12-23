@@ -332,6 +332,7 @@ $phone: 56.25rem;
       border-radius: 0.5625rem;
       color: inherit;
       font-weight: 600;
+      white-space: nowrap;
       text-decoration: none;
 
       svg {

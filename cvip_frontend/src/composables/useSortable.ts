@@ -155,11 +155,13 @@ export function useSortable({ list, count, wraps, move }: SortableOptions): Sort
     bar.hidden = far > REACH
     if (bar.hidden) return
     const boxes = items().map((item) => item.getBoundingClientRect())
-    const next = boxes.findIndex((box) =>
-      wraps()
-        ? y < box.top || (y < box.bottom && x < box.left + box.width / 2)
-        : y < box.top + box.height / 2,
-    )
+    // A list laid out in columns reads down one column, then down the next.
+    const columns = !wraps() && boxes.some((box) => box.left > boxes[0]!.left)
+    const next = boxes.findIndex((box) => {
+      if (wraps()) return y < box.top || (y < box.bottom && x < box.left + box.width / 2)
+      const above = y < box.top + box.height / 2
+      return columns ? x < box.left || (x < box.right && above) : above
+    })
     current.slot = next === -1 ? boxes.length : next
     const box = boxes[current.slot] ?? boxes.at(-1)!
     const after = next === -1

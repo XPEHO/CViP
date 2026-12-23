@@ -31,6 +31,7 @@ import {
   ShareRecipientNotFoundError,
   UnknownSectorError,
   CvConflictError,
+  OpenPreviousExperienceError,
   ConsultantInactiveError,
   VersionGapChangedError,
   VersionInvalidReferenceError,
@@ -92,6 +93,7 @@ const CODES: [ErrorClass, ErrorCode, string][] = [
   [UserDuplicateError, 'USER_DUPLICATE', 'Un compte utilise déjà cet e-mail.'],
   [ConsultantNotFoundError, 'CONSULTANT_NOT_FOUND', 'Consultant introuvable.'],
   [UnknownSectorError, 'CV_SECTOR_UNKNOWN', ''],
+  [OpenPreviousExperienceError, 'VALIDATION_ERROR', 'Une expérience antérieure a une date de fin.'],
   [
     CvConflictError,
     'CV_CONFLICT',

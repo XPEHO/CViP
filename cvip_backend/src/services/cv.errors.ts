@@ -10,6 +10,9 @@ export class UnknownSectorError extends Error {
   }
 }
 
+/** A previous experience is saved without an end date, and was not already stored so. */
+export class OpenPreviousExperienceError extends Error {}
+
 /** The master CV changed since the caller read it. */
 export class CvConflictError extends Error {}
 

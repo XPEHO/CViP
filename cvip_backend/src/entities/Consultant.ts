@@ -16,6 +16,9 @@ export class Consultant {
   @Column({ type: 'text' })
   email!: string
 
+  @Column({ type: 'text', nullable: true })
+  city!: string | null
+
   @Column({ type: 'boolean' })
   active!: boolean
 

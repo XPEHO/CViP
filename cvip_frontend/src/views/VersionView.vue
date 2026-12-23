@@ -1,14 +1,6 @@
 <script setup lang="ts">
 /** Commercial version of a CV: edited section by section beside the CV the client will read; once sent, archived or out of reach of the user, only read, with its shares. */
-import {
-  computed,
-  defineAsyncComponent,
-  nextTick,
-  onBeforeUnmount,
-  onMounted,
-  ref,
-  watch,
-} from 'vue'
+import { computed, defineAsyncComponent, nextTick, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   Archive,
@@ -54,6 +46,7 @@ import type { WorkspaceTab } from '@/components/VersionWorkspace.vue'
 import { useActionStatus } from '@/composables/useActionStatus'
 import { useDraftHistory } from '@/composables/useDraftHistory'
 import { useDraftPreview } from '@/composables/useDraftPreview'
+import { useDraftShortcuts } from '@/composables/useDraftShortcuts'
 import { useShareActions } from '@/composables/useShareActions'
 import { useToast } from '@/composables/useToast'
 import { useUnsavedChanges } from '@/composables/useUnsavedChanges'
@@ -64,6 +57,7 @@ import { countOf } from '@/services/text'
 import { drawnSections } from '@/services/version-draft'
 import type { EditorSection, VersionDraft } from '@/services/version-draft'
 import { useSessionStore } from '@/stores/session'
+import { downloadFile } from '@/utils/download'
 
 // Loaded apart: its text editor is of no use to those who only read the version.
 const VersionPanel = defineAsyncComponent(() => import('@/components/VersionPanel.vue'))
@@ -184,30 +178,14 @@ function goForth(): void {
   redo()
 }
 
-/** Shortcuts of the page: save anywhere, undo and redo outside the fields, which undo their own typing. */
-function onKeydown(event: KeyboardEvent): void {
-  if (!(event.ctrlKey || event.metaKey) || event.altKey || !editable.value) return
-  // Behind an open window, the page changes no more.
-  if (dialog.value || shareActions.dialog || asking.value) return
-  const key = event.key.toLowerCase()
-  if (key === 's') {
-    event.preventDefault()
-    void saveNow()
-    return
-  }
-  const back = key === 'z' && !event.shiftKey
-  const forth = key === 'y' || (key === 'z' && event.shiftKey)
-  const target = event.target as HTMLElement
-  const typing = target.matches('input:not([type=checkbox]), textarea') || target.isContentEditable
-  if (typing || !(back || forth)) return
-  event.preventDefault()
-  if (back) goBack()
-  else goForth()
-}
-onMounted(() => document.addEventListener('keydown', onKeydown))
-onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
-
 const { asking, stay, leave, saveAndLeave } = useUnsavedChanges(() => unsaved.value)
+useDraftShortcuts({
+  // Behind an open window, the page changes no more.
+  enabled: () => editable.value && !dialog.value && !shareActions.dialog && !asking.value,
+  save: () => saveNow(),
+  undo: () => goBack(),
+  redo: () => goForth(),
+})
 
 // Windows, one at a time.
 
@@ -284,12 +262,7 @@ async function downloadPdf(): Promise<void> {
   const saves = unsaved.value
   if (!(await saveFirst())) return
   const done = await attempt(async () => {
-    const url = URL.createObjectURL(await versionPdf(props.id))
-    const link = document.createElement('a')
-    link.href = url
-    link.download = `${version.value?.name ?? 'cv'}.pdf`
-    link.click()
-    URL.revokeObjectURL(url)
+    downloadFile(await versionPdf(props.id), `${version.value?.name ?? 'cv'}.pdf`)
   })
   if (done) toast.show(saves ? 'Version enregistrée, puis PDF préparé' : 'PDF préparé')
 }
