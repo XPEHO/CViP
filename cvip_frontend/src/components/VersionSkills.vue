@@ -20,6 +20,8 @@ const emit = defineEmits<{
 }>()
 
 const root = ref<HTMLElement | null>(null)
+/** Key of a category in the list. */
+const categoryOf = (group: SkillCategory): string => group.category
 const board = computed(() => skillBoard(props.draft.content.skills))
 const tiles = computed(() => props.draft.layout.featured_categories)
 
@@ -49,7 +51,7 @@ async function toggle(skill: CvSkill): Promise<void> {
     <SortableList
       class="categories"
       :items="board"
-      :item-key="(group: SkillCategory) => group.category"
+      :item-key="categoryOf"
       @move="(from, to) => emit('change', withMovedGroup(draft, from, to))"
     >
       <template #default="{ item: group, index }">

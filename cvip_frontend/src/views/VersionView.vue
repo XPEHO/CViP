@@ -108,14 +108,14 @@ const sheet = ref<InstanceType<typeof CvSheet> | null>(null)
 
 /** Loads the version, its rendering, its shares and its differences with the master CV. */
 async function load(): Promise<void> {
-  void preview.load()
-  await attempt(async () => {
+  const loading = attempt(async () => {
     const [loaded, list] = await Promise.all([getVersion(props.id), listShares(props.id)])
     version.value = loaded
     shares.value = list
     reset({ content: loaded.content, layout: loaded.layout, settled: [] })
     await gaps.load(loaded.outdated)
   })
+  await Promise.all([preview.load(), loading])
 }
 onMounted(load)
 
@@ -513,9 +513,9 @@ const frozenActions = computed<MenuAction[]>(() => [
         <output v-if="status && !dialog" :class="`message message--${status.kind}`">{{
           status.text
         }}</output>
-        <p v-if="preview.failed.value" class="alert" role="status">
+        <output v-if="preview.failed.value" class="alert">
           Le CV affiché n’est pas à jour : son aperçu n’a pas pu être préparé.
-        </p>
+        </output>
       </template>
 
       <template #panel>

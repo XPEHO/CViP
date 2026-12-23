@@ -20,7 +20,8 @@ UPDATE cv_version v SET
       ORDER BY t.i)
     FROM jsonb_array_elements(v.source_content -> 'skills') WITH ORDINALITY AS t (skill, i)
     LEFT JOIN skill s ON lower(s.name) = lower(t.skill ->> 'name')
-  ), '[]'::jsonb));
+  ), '[]'::jsonb))
+WHERE v.content -> 'skills' <> '[]'::jsonb OR v.source_content -> 'skills' <> '[]'::jsonb;
 
 ALTER TABLE cv_version ENABLE TRIGGER cv_version_set_updated_at;
 
@@ -36,6 +37,7 @@ UPDATE cv_version v SET
   source_content = jsonb_set(v.source_content, '{skills}', COALESCE((
     SELECT jsonb_agg(t.skill - 'referentialIds' ORDER BY t.i)
     FROM jsonb_array_elements(v.source_content -> 'skills') WITH ORDINALITY AS t (skill, i)
-  ), '[]'::jsonb));
+  ), '[]'::jsonb))
+WHERE v.content -> 'skills' <> '[]'::jsonb OR v.source_content -> 'skills' <> '[]'::jsonb;
 
 ALTER TABLE cv_version ENABLE TRIGGER cv_version_set_updated_at;

@@ -18,10 +18,12 @@ HTMLElement.prototype.showPopover = function showPopover(this: HTMLElement) {
 config.global.stubs = { ...config.global.stubs, TransitionGroup: false }
 
 // No layout either: nothing is resized, scrolled nor animated.
+/** Does nothing. */
+const ignore = () => undefined
 globalThis.ResizeObserver = class {
-  observe(): void {}
-  unobserve(): void {}
-  disconnect(): void {}
+  observe = ignore
+  unobserve = ignore
+  disconnect = ignore
 }
 Element.prototype.scrollIntoView = function scrollIntoView() {}
 globalThis.matchMedia = (query: string) => ({ matches: false, media: query }) as MediaQueryList

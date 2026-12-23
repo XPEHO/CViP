@@ -240,8 +240,9 @@ const SINGLE_SECTIONS: Partial<Record<DiffSectionId, DiffField[]>> = {
 
 /** Text of a value, `null` when it is empty. */
 const text = (value: unknown): string | null => {
-  const written = Array.isArray(value) ? value.join(', ') : String(value ?? '')
-  return written === '' ? null : written
+  const written = Array.isArray(value) ? value.join(', ') : value
+  if (typeof written === 'number') return String(written)
+  return typeof written === 'string' && written !== '' ? written : null
 }
 
 /** Fields that differ between the version and the master CV, among those given. */

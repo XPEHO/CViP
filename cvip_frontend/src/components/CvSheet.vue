@@ -54,7 +54,7 @@ function measure(): void {
   const paper = sheet.getBoundingClientRect()
   sheetBox.value = { left: paper.left, width: paper.width }
   zones.value = mergeZones(
-    [...sheet.children].flatMap((block) => {
+    [...sheet.querySelectorAll<HTMLElement>(':scope > *')].flatMap((block) => {
       const section = sectionOfBlock(block)
       const { top, left, width: across, height: down } = block.getBoundingClientRect()
       return section ? [{ section, top, left, width: across, height: down }] : []

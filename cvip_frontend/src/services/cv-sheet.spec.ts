@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { mergeZones, pageEnds, sectionOfBlock } from './cv-sheet'
 
 /** Block of a sheet as the renderer draws it. */
-const block = (html: string): Element =>
-  new DOMParser().parseFromString(html, 'text/html').body.firstElementChild!
+const block = (html: string): HTMLElement =>
+  new DOMParser().parseFromString(html, 'text/html').body.querySelector<HTMLElement>(':scope > *')!
 
 describe('sectionOfBlock', () => {
   it('rattache un bloc à la rubrique de l’éditeur qui le contient, et le pied de page à aucune', () => {

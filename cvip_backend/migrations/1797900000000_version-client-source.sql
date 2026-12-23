@@ -31,7 +31,8 @@ UPDATE cv_version v SET source_content = v.content || jsonb_build_object(
     SELECT jsonb_agg(t.experience - 'hidden' ORDER BY t.i)
     FROM jsonb_array_elements(v.content -> 'experiences') WITH ORDINALITY AS t (experience, i)
   ), '[]'::jsonb)
-);
+)
+WHERE v.source_content IS NULL;
 
 ALTER TABLE cv_version ENABLE TRIGGER cv_version_set_updated_at;
 ALTER TABLE cv_version ALTER COLUMN source_content SET NOT NULL;

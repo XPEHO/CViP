@@ -488,6 +488,7 @@ textarea {
 
 // Highlighted notice that stays on the page (not a status message), like the amber banner of the mock-ups.
 .alert {
+  display: block;
   margin: 0 0 1rem;
   padding: 0.75rem 0.875rem;
   border-radius: var(--radius-md);

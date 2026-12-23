@@ -1,6 +1,12 @@
 /** Changes of a commercial version being edited: each function returns a new draft, nothing is changed in place. */
-import type { CvContent, CvExperience, CvLayout, CvSectionId, CvSkill } from '@/api/cv/cv.api'
-import type { ExperienceKind } from '@/api/cv/cv.api'
+import type {
+  CvContent,
+  CvExperience,
+  CvLayout,
+  CvSectionId,
+  CvSkill,
+  ExperienceKind,
+} from '@/api/cv/cv.api'
 import { moveItem, putAt, toggleItem } from './list'
 import { MAX_FEATURED_CATEGORIES, OTHER_SKILLS } from './skills'
 import { countOf } from './text'

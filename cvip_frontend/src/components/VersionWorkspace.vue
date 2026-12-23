@@ -71,7 +71,7 @@ const tabs = computed<{ id: WorkspaceTab; label: string }[]>(() => [
         <slot name="state" />
         <slot name="actions" />
       </div>
-      <div class="bar__tabs" role="group" aria-label="Partie affichée">
+      <fieldset class="bar__tabs" aria-label="Partie affichée">
         <button
           v-for="{ id, label } in tabs"
           :key="id"
@@ -81,15 +81,15 @@ const tabs = computed<{ id: WorkspaceTab; label: string }[]>(() => [
         >
           {{ label }}
         </button>
-      </div>
+      </fieldset>
     </header>
     <div v-if="$slots.notices" class="workspace__notices"><slot name="notices" /></div>
     <div :class="['work', `work--${tab}`]">
       <div class="work__panel"><slot name="panel" /></div>
       <!-- Focusable so that the keyboard can scroll it. -->
-      <div class="work__sheet" role="region" aria-label="Aperçu du CV" tabindex="0">
+      <section class="work__sheet" aria-label="Aperçu du CV" tabindex="0">
         <slot name="sheet" />
-      </div>
+      </section>
     </div>
   </section>
 </template>
@@ -194,7 +194,10 @@ $tall: 40rem;
   &__tabs {
     display: none;
     gap: 0.125rem;
+    min-width: 0;
+    margin: 0;
     padding: 0.1875rem;
+    border: 0;
     border-radius: 0.5625rem;
     background: #dbe3ee;
 

@@ -4,9 +4,9 @@ import { editorSectionOf } from './version-draft'
 import type { EditorSection } from './version-draft'
 
 /** Section of the editor a block of the sheet belongs to, from the name the renderer gives it; `null` for the footer. */
-export const sectionOfBlock = (block: Element): EditorSection | null => {
-  const name = block.getAttribute('data-section')
-  return name === null ? null : editorSectionOf(name as CvSectionId)
+export const sectionOfBlock = (block: HTMLElement): EditorSection | null => {
+  const name = block.dataset.section
+  return name === undefined ? null : editorSectionOf(name as CvSectionId)
 }
 
 /** Place of a section on the sheet, in CSS pixels. */
