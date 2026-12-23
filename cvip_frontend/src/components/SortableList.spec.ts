@@ -35,12 +35,12 @@ function mountList({ whole = false, locked = false } = {}) {
 }
 
 /** Sends a pointer event, as jsdom has no layout nor pointer of its own. */
-function point(target: EventTarget, type: string, y: number, pointerId = 1): void {
+function point(target: EventTarget, type: string, y: number, pointerId = 1, x = 10): void {
   const event = new MouseEvent(type, {
     bubbles: true,
     cancelable: true,
     button: 0,
-    clientX: 10,
+    clientX: x,
     clientY: y,
   })
   target.dispatchEvent(Object.assign(event, { pointerId }))
@@ -91,6 +91,29 @@ describe('SortableList', () => {
     expect(items.value).toEqual(['B', 'C', 'A'])
     expect(document.querySelector('.sort-ghost, .sort-bar, .sort-dragged, .sort-zone')).toBeNull()
     expect(useAnnouncer().announcement.value.text).toBe('Déplacé en position 3 sur 3')
+  })
+
+  it('en colonnes, dépose sous la dernière ligne de la colonne visée', async () => {
+    // « A » and « B » in the left column, « C » at the top of the right one.
+    const places = [
+      new DOMRect(0, 0, 200, 40),
+      new DOMRect(0, 40, 200, 40),
+      new DOMRect(220, 0, 200, 40),
+    ]
+    vi.mocked(Element.prototype.getBoundingClientRect).mockImplementation(function (this: Element) {
+      const rows = this.parentElement ? [...this.parentElement.children] : []
+      if (this.matches('[data-sort-item]')) return places[rows.indexOf(this)]!
+      return new DOMRect(0, 0, 420, 80)
+    })
+    const { wrapper, items } = mountList()
+    const grip = wrapper.findAll('[data-sort-grip]')[0]!.element
+
+    point(grip, 'pointerdown', 20)
+    point(window, 'pointermove', 35, 1, 300)
+    point(window, 'pointerup', 35, 1, 300)
+    await nextTick()
+
+    expect(items.value).toEqual(['B', 'C', 'A'])
   })
 
   it('ne change rien pour un simple clic, un dépôt trop loin ou Échap', () => {

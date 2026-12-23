@@ -75,9 +75,17 @@ export const EXPERIENCE_KINDS = ['mission', 'previous'] as const
 /** Kind of an experience. */
 export type ExperienceKind = (typeof EXPERIENCE_KINDS)[number]
 
+/** Terms under which a previous experience was part of studies. */
+export const EXPERIENCE_CONTRACTS = ['apprenticeship', 'internship'] as const
+
+/** Terms of a previous experience that was part of studies. */
+export type ExperienceContract = (typeof EXPERIENCE_CONTRACTS)[number]
+
 /** Professional experience; dates as `YYYY-MM-DD`, description in limited Markdown. */
 export interface CvExperience {
   kind: ExperienceKind
+  /** Only on a previous experience that was part of studies. */
+  contract?: ExperienceContract
   company: string
   title: string
   startDate: string

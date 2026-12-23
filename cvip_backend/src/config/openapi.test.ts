@@ -84,7 +84,6 @@ test('la spec documente les comptes, les CV, les versions, les partages et la pa
     ['get', '/consultants/{id}/cv'],
     ['put', '/consultants/{id}/cv'],
     ['get', '/consultants/{id}/cv/preview'],
-    ['post', '/consultants/{id}/cv/preview'],
     ['post', '/consultants/{id}/cv/confirm'],
     ['get', '/consultants/{id}/versions'],
     ['post', '/consultants/{id}/versions'],

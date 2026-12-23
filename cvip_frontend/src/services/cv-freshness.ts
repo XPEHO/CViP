@@ -35,9 +35,15 @@ export function isStale(date: string, now: Date, months: number = STALE_AFTER_MO
 }
 
 /** What happened last to a CV and how long ago: "Mis à jour il y a 9 jours", "Confirmé à jour aujourd’hui". */
-export function freshnessText(updatedAt: string, confirmedAt: string | null, now: Date): string {
+export function freshnessText(
+  updatedAt: string,
+  confirmedAt: string | null,
+  now: Date,
+  /** Words for a change, as the screen says them. */
+  updated = 'Mis à jour',
+): string {
   const date = freshestDate(updatedAt, confirmedAt)
   const age = ageLabel(date, now)
-  const event = date === updatedAt ? 'Mis à jour' : 'Confirmé à jour'
+  const event = date === updatedAt ? updated : 'Confirmé à jour'
   return `${event} ${age.charAt(0).toLowerCase()}${age.slice(1)}`
 }

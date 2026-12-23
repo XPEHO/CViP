@@ -1,247 +1,213 @@
 <script setup lang="ts">
-/** "Mes compétences" page of the consultant: the skills of the master CV by category, those its experiences cite without declaring them, a panel to add or edit one and how the figures are obtained. */
+/** « Compétences » of the consultant: the skills of the master CV by category, in the order of the CV, each change saved at once. */
 import { computed, nextTick, ref } from 'vue'
+import { ChevronDown, CircleMinus } from '@lucide/vue'
 import type { CvContent, CvSkill } from '@/api/cv/cv.api'
-import { suggestSkills } from '@/api/referentials/skills.api'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
-import SkillEntryForm from '@/components/SkillEntryForm.vue'
-import SkillList from '@/components/SkillList.vue'
-import SkillSuggestions from '@/components/SkillSuggestions.vue'
-import { useEntryDraft } from '@/composables/useEntryDraft'
-import { useMasterCv } from '@/composables/useMasterCv'
+import CvPage from '@/components/CvPage.vue'
+import SkillCategory from '@/components/SkillCategory.vue'
+import SkillSearch from '@/components/SkillSearch.vue'
+import SortableList from '@/components/SortableList.vue'
+import { useCvDraft } from '@/composables/useCvDraft'
 import { useSkillLevels } from '@/composables/useSkillLevels'
+import { useToast } from '@/composables/useToast'
+import { skillUsage, suggestedSkills, usageText } from '@/services/skill-usage'
 import {
-  skillUsage,
-  suggestedSkills,
-  type SkillSuggestion,
-  type SkillUsage,
-} from '@/services/skill-usage'
-import {
-  draftOfSkill,
-  emptySkillDraft,
   groupSkills,
-  hasSkill,
-  skillNeighbour,
-  skillOption,
+  skillKey,
   withMovedCategory,
+  withMovedSkill,
   withoutSkill,
   withSkill,
-  withSwappedSkills,
 } from '@/services/skills'
+import type { SkillGroup } from '@/services/skills'
 import { countOf } from '@/services/text'
 import { localDate } from '@/utils/date'
+import { scrollToElement } from '@/utils/scroll'
 
-const { content, status, pending, save } = useMasterCv()
-const { levels, labels } = useSkillLevels()
-
+const cv = useCvDraft()
+const toast = useToast()
+const { labels } = useSkillLevels()
 /** Ongoing experiences run to this date. */
 const today = localDate(new Date())
-const { draft, reset, guard } = useEntryDraft(emptySkillDraft)
-/** Index of the skill shown in the panel, `null` when adding a new one. */
-const editing = ref<number | null>(null)
-/** Whether a long list of skills is shown whole. */
-const expanded = ref(false)
+/** Name of the skill to remove, once confirmed. */
+const removing = ref<string | null>(null)
 
-const duplicate = computed(
-  () =>
-    content.value !== null &&
-    draft.value.name.trim() !== '' &&
-    hasSkill(content.value, draft.value.name, editing.value),
-)
+const skills = computed(() => cv.draft.value?.skills ?? [])
+const groups = computed(() => groupSkills(skills.value))
 const usage = computed(() =>
-  content.value ? skillUsage(content.value, today) : new Map<string, SkillUsage>(),
+  cv.draft.value ? skillUsage(cv.draft.value, today) : new Map<string, never>(),
 )
-const suggestions = computed(() =>
-  content.value ? suggestedSkills(content.value, usage.value) : [],
+const cited = computed(() =>
+  cv.draft.value ? suggestedSkills(cv.draft.value, usage.value).map(({ name }) => name) : [],
 )
-const editingName = computed(() =>
-  editing.value === null ? null : (content.value?.skills[editing.value]?.name ?? null),
+const subtitle = computed(
+  () =>
+    `${countOf(skills.value.length, 'compétence', 'compétences')}. Chaque changement est enregistré tout de suite.`,
 )
-// A no-break space keeps each rank with its label when the legend wraps on a phone.
-const legend = computed(() =>
-  levels.value.map((level) => `${level.rank}\u00a0${level.label_fr}`).join(' · '),
-)
-const countText = computed(() =>
-  countOf(content.value?.skills.length ?? 0, 'compétence déclarée', 'compétences déclarées'),
-)
-/** Referential skills matching a query, each with its category and use. */
-const suggestOptions = async (query: string) => (await suggestSkills(query)).map(skillOption)
 
-/** Opens the panel on a skill to edit, or empties it to add one, and moves the focus to its name. */
-async function startEntry(index: number | null = null): Promise<void> {
-  editing.value = index
-  reset(index !== null && content.value ? draftOfSkill(content.value, index) : undefined)
+/** Whether what the experiences say of each skill is shown. */
+const explained = ref(false)
+/** Use of a skill written out, when asked for. */
+const citedText = (skill: CvSkill): string | null => {
+  if (!explained.value) return null
+  const use = usage.value.get(skillKey(skill.name))
+  return use ? usageText(use) : null
+}
+
+/** Saves a change of the CV; `done` says it, with « Annuler ». */
+async function apply(change: (content: CvContent) => CvContent, done?: string): Promise<void> {
+  const content = cv.draft.value
+  if (!content) return
+  // The message on screen would undo this change instead of its own.
+  toast.dismiss()
+  if ((await cv.apply(change(content))) && done) toast.show(done, cv.stepBack)
+}
+
+/** Changes some values of a skill. */
+const change = (index: number, values: Partial<CvSkill>) =>
+  apply((content) => ({
+    ...content,
+    skills: content.skills.map((skill, i) => (i === index ? { ...skill, ...values } : skill)),
+  }))
+
+/** Adds a skill to the CV, its level still to choose. */
+const add = (name: string) =>
+  apply(
+    (content) => withSkill(content, { name, level: null, years: null }),
+    `${name} ajoutée. Indiquez votre niveau.`,
+  )
+
+/** Position of a skill of the CV. */
+const indexOf = (name: string): number => skills.value.findIndex((skill) => skill.name === name)
+
+/** Takes the skill confirmed out of the CV. */
+async function remove(): Promise<void> {
+  const name = removing.value
+  removing.value = null
+  if (name === null || indexOf(name) === -1) return
+  await apply((content) => withoutSkill(content, indexOf(name)), `${name} retirée de votre CV`)
+}
+
+/** Brings a skill into view and gives the focus to its level. */
+async function see(name: string): Promise<void> {
   await nextTick()
-  document.getElementById('skill-name')?.focus()
+  const row = [...document.querySelectorAll<HTMLElement>('[data-skill]')].find(
+    (element) => element.dataset.skill === name,
+  )
+  if (!row) return
+  scrollToElement(row, 'center')
+  row.classList.remove('flash')
+  // Read to restart the animation on a skill shown twice.
+  row.getBoundingClientRect()
+  row.classList.add('flash')
+  row.querySelector<HTMLElement>('fieldset button')?.focus({ preventScroll: true })
 }
 
-/** Fills the panel with a skill cited by the experiences and moves the focus to its level, the one thing left to choose. */
-async function prepareSuggestion(suggestion: SkillSuggestion): Promise<void> {
-  editing.value = null
-  reset({ name: suggestion.name, level: null, years: suggestion.years })
-  await nextTick()
-  document.getElementById('skill-level')?.focus()
-}
+/** Key of a category in the list. */
+const categoryKey = (group: SkillGroup): string => group.category
 
-/** Saves the skill of the panel, unless it is already declared. */
-async function submit(): Promise<void> {
-  if (!content.value || duplicate.value) return
-  const index = editing.value
-  const category = index === null ? undefined : content.value.skills[index]?.category
-  const done = index === null ? 'Compétence ajoutée.' : 'Compétence modifiée.'
-  if (await save(withSkill(content.value, draft.value, index), done)) {
-    // A new skill, or one that changed category, may be below the fold: unfold the list to show it.
-    if (index === null || content.value.skills[index]?.category !== category) expanded.value = true
-    editing.value = null
-    reset()
-  }
-}
+/** Moves a category among the others. */
+const moveCategory = (from: number, to: number) =>
+  apply(
+    (content) => withMovedCategory(content, groups.value[from]!.category, to - from),
+    'Ordre enregistré',
+  )
 
-/** Keeps the panel on the skill it edits once the list has changed under it, emptying it if that skill is gone. */
-function followEditing(before: readonly CvSkill[], after: readonly CvSkill[]): void {
-  const edited = editing.value === null ? undefined : before[editing.value]
-  if (!edited) return
-  const index = after.indexOf(edited)
-  if (index >= 0) {
-    editing.value = index
-  } else {
-    editing.value = null
-    reset()
-  }
-}
-
-/** Saves a CV whose skills left or changed place; returns whether it succeeded. */
-async function saveSkills(next: CvContent, done: string): Promise<boolean> {
-  const before = content.value?.skills ?? []
-  const saved = await save(next, done)
-  if (saved) followEditing(before, next.skills)
-  return saved
-}
-
-/** Gives the focus back to the arrow used, at the place it now has. */
-async function focusArrow(kind: 'skill' | 'category', delta: number, place: number): Promise<void> {
-  await nextTick()
-  document.getElementById(`${kind}-${delta < 0 ? 'up' : 'down'}-${place}`)?.focus()
-}
-
-/** Removes a skill from the CV. */
-async function remove(index: number): Promise<void> {
-  // A second click would send the same content again, or bring back a skill just removed.
-  if (!content.value || pending.value) return
-  await saveSkills(withoutSkill(content.value, index), 'Compétence retirée.')
-}
-
-/** Moves a skill up or down within its category. */
-async function move(index: number, delta: number): Promise<void> {
-  if (!content.value || pending.value) return
-  const target = skillNeighbour(content.value.skills, index, delta)
-  if (target === null) return
-  const next = withSwappedSkills(content.value, index, target)
-  const moved = await saveSkills(next, 'Ordre enregistré.')
-  await focusArrow('skill', delta, moved ? target : index)
-}
-
-/** Moves a whole category up or down. */
-async function moveCategory(category: string, delta: number): Promise<void> {
-  if (!content.value || pending.value) return
-  const from = groupSkills(content.value.skills).findIndex((group) => group.category === category)
-  const next = withMovedCategory(content.value, category, delta)
-  const moved = await saveSkills(next, 'Ordre enregistré.')
-  await focusArrow('category', delta, moved ? from + delta : from)
-}
+/** Moves a skill within its category. */
+const moveSkill = (category: string, from: number, to: number) =>
+  apply((content) => withMovedSkill(content, category, from, to), 'Ordre enregistré')
 </script>
 
 <template>
-  <section class="page">
-    <header class="page-header">
-      <div>
-        <p class="page-header__eyebrow">Espace consultant</p>
-        <h1>Mes compétences</h1>
-        <p class="page-header__subtitle">
-          {{ countText }}, choisies dans le référentiel commun. Elles paraissent sur le CV dans cet
-          ordre.
-        </p>
-      </div>
-    </header>
-    <output v-if="status" :class="`message message--${status.kind}`">{{ status.text }}</output>
-    <SkillSuggestions
-      v-if="suggestions.length"
-      class="card"
-      :suggestions="suggestions"
-      @add="prepareSuggestion"
-    />
-    <div v-if="content" class="panel-columns">
-      <div class="card">
-        <p v-if="levels.length" class="legend">Niveaux : {{ legend }}</p>
-        <SkillList
-          v-if="content.skills.length"
-          v-model:expanded="expanded"
-          :skills="content.skills"
-          :labels="labels"
-          :usage="usage"
-          @move="move"
-          @move-category="moveCategory"
-          @edit="startEntry"
-          @remove="remove"
-        />
-        <p v-else class="hint">Aucune compétence déclarée pour l’instant.</p>
-      </div>
-      <div class="side">
-        <SkillEntryForm
-          v-model="draft"
-          :editing="editingName"
-          :duplicate="duplicate"
-          :pending="pending"
-          :levels="levels"
-          :suggest="suggestOptions"
-          @submit="submit"
-          @cancel="startEntry()"
-        />
-        <section class="card" aria-labelledby="skill-calculation-title">
-          <h2 id="skill-calculation-title">Comment c’est calculé</h2>
-          <p>
-            Sous chaque compétence, le nombre d’expériences et leur durée sont déduits des
-            expériences de votre CV : les mois qui se chevauchent comptent une fois, et une
-            expérience en cours compte jusqu’à ce mois-ci.
-          </p>
-          <p>
-            Le niveau est déclaratif, comme les années de pratique : ce sont les années que vous
-            saisissez qui figurent sur le CV.
-          </p>
-        </section>
-      </div>
+  <CvPage title="Compétences" :subtitle="subtitle" :cv="cv" immediate>
+    <SkillSearch :skills="skills" :labels="labels" :cited="cited" @add="add" @see="see" />
+    <div class="hint-bar skills-order">
+      <p class="hint">Glissez une compétence ou une catégorie : votre CV suit cet ordre.</p>
+      <button
+        type="button"
+        class="btn btn--quiet btn--small"
+        aria-controls="calculation"
+        :aria-expanded="explained"
+        @click="explained = !explained"
+      >
+        Ce que dit mon parcours<ChevronDown aria-hidden="true" :size="14" />
+      </button>
     </div>
-    <ConfirmDialog
-      :open="guard.asking.value"
-      title="Quitter sans enregistrer ?"
-      confirm-label="Quitter sans enregistrer"
-      cancel-label="Rester sur la page"
-      @confirm="guard.leave"
-      @cancel="guard.stay"
-    >
-      Votre saisie dans le panneau n’est pas enregistrée : elle sera perdue si vous quittez cette
-      page.
-    </ConfirmDialog>
-  </section>
+    <div v-if="explained" id="calculation" class="calculation">
+      <p>
+        Sous chaque compétence, le nombre d’expériences et leur durée sont déduits des expériences
+        de votre CV : les mois qui se chevauchent comptent une fois, et une expérience en cours
+        compte jusqu’à ce mois-ci.
+      </p>
+      <p>
+        Le niveau est déclaratif, comme les années de pratique : ce sont les années que vous
+        saisissez qui figurent sur le CV.
+      </p>
+    </div>
+    <p v-if="skills.length === 0" class="card empty">Aucune compétence pour l’instant.</p>
+    <SortableList class="skills" :items="groups" :item-key="categoryKey" @move="moveCategory">
+      <template #default="{ item: group, index }">
+        <SkillCategory
+          class="skills__category"
+          :group="group"
+          :index="index"
+          :labels="labels"
+          :cited="citedText"
+          @move="(from, to) => moveSkill(group.category, from, to)"
+          @change="change"
+          @remove="removing = $event"
+        />
+      </template>
+    </SortableList>
+  </CvPage>
+  <ConfirmDialog
+    :open="removing !== null"
+    title="Retirer cette compétence ?"
+    confirm-label="Retirer la compétence"
+    :confirm-icon="CircleMinus"
+    @confirm="remove"
+    @cancel="removing = null"
+  >
+    <p>
+      <b>{{ removing }}</b> quitte votre CV, avec son niveau et ses années. Les commerciaux ne vous
+      trouveront plus en la cherchant.
+    </p>
+  </ConfirmDialog>
 </template>
 
 <style scoped lang="scss">
-.legend {
-  margin: 0 0 0.5rem;
-  color: var(--color-text-soft);
-  font-size: 0.8125rem;
+.skills-order {
+  margin-bottom: 0.75rem;
+
+  // Its text, not its invisible padding, lines up with the edges of the page.
+  .btn {
+    margin-inline: -0.5625rem;
+  }
+
+  [aria-expanded='true'] svg {
+    rotate: 180deg;
+  }
 }
 
-// The panels beside the list, one under the other.
-.side {
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-  min-width: 0;
+.calculation {
+  margin-bottom: 1rem;
+  font-size: 0.875rem;
 
   p {
-    margin: 0 0 0.5rem;
-    color: var(--color-text-soft);
+    max-width: 44rem;
+    margin: 0.5rem 0 0;
+  }
+}
+
+// Two columns where each is wide enough for a skill on one line.
+.skills {
+  columns: 32rem 2;
+  column-gap: 1rem;
+
+  :deep(> li) {
+    padding-bottom: 1rem;
+    break-inside: avoid;
   }
 }
 </style>

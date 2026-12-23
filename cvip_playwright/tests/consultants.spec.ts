@@ -82,6 +82,26 @@ test.describe('liste des consultants', () => {
     await expect(page.getByText('Aucun consultant ne correspond.')).toBeVisible()
   })
 
+  test('montre la ville de chacun et filtre par ville', async ({ page }) => {
+    const [first, ...others] = CONSULTANTS
+    await openAs(
+      page,
+      user('commercial'),
+      {
+        ...ROUTES,
+        'GET /consultants': {
+          json: [{ ...first, city: 'Lille' }, ...others.map((c) => ({ ...c, city: 'Nantes' }))],
+        },
+      },
+      '/consultants',
+    )
+
+    await page.getByRole('combobox', { name: 'Ville' }).selectOption('Lille')
+
+    await expect(page.getByText('1 sur 3')).toBeVisible()
+    await expect(page.getByRole('list', { name: 'Consultants' })).toContainText('· Lille')
+  })
+
   test('tient dans 320 px de large, aperçu ouvert ou non', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 800 })
     await openAs(page, user('commercial'), ROUTES, '/consultants')

@@ -206,10 +206,12 @@ test.describe('navigation et repères', () => {
         'GET /consultants/c1/versions': { json: [] },
         'GET /skill-levels': { json: [] },
         'GET /health': { json: {} },
+        'GET /sectors': { json: [] },
+        'GET /consultants/cities': { json: [] },
       },
-      '/mon-cv',
+      '/mon-cv/profil',
     )
-    await page.getByLabel('Titre du CV').fill('Responsable produit')
+    await page.getByRole('textbox', { name: 'Expertise IA' }).fill('En cours.')
     await page.route(/\/assets\/MySkillsView-[^/]+\.js$/, (route) => route.abort())
     let asked = 0
     page.on('dialog', (dialog) => {
@@ -218,7 +220,7 @@ test.describe('navigation et repères', () => {
     })
     const link = page
       .getByRole('navigation', { name: 'Navigation principale' })
-      .getByRole('link', { name: 'Mes compétences' })
+      .getByRole('link', { name: 'Compétences' })
     const leave = page.getByRole('button', { name: 'Ne pas enregistrer' })
 
     await link.click()
@@ -228,7 +230,7 @@ test.describe('navigation et repères', () => {
     await link.click()
     await leave.click()
     await expect.poll(() => asked).toBe(2)
-    await expect(page.getByLabel('Titre du CV')).toHaveValue('Responsable produit')
+    await expect(page.getByRole('textbox', { name: 'Expertise IA' })).toContainText('En cours.')
   })
 
   test('un rôle sans droit sur la page est renvoyé vers son écran', async ({ page }) => {

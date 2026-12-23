@@ -4,42 +4,61 @@ import { createPinia, setActivePinia } from 'pinia'
 import { defineComponent, h } from 'vue'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 import type { Router } from 'vue-router'
-import * as cvApi from '@/api/cv/cv.api'
-import * as levelsApi from '@/api/referentials/skill-levels.api'
-import type { CvContent } from '@/api/cv/cv.api'
 import { ApiError } from '@/api/core/api-error'
+import * as cvApi from '@/api/cv/cv.api'
+import type { CvContent } from '@/api/cv/cv.api'
+import CvSheet from '@/components/CvSheet.vue'
+import { useToast } from '@/composables/useToast'
 import { RouteName } from '@/router/route-name'
 import { useSessionStore } from '@/stores/session'
+import * as files from '@/utils/download'
 import MyCvView from './MyCvView.vue'
 
-vi.mock('@/api/cv/cv.api')
-vi.mock('@/api/referentials/skill-levels.api')
+vi.mock('@/api/cv/cv.api', async (original) => ({
+  ...(await original<typeof cvApi>()),
+  getMasterCv: vi.fn<typeof cvApi.getMasterCv>(),
+  confirmMasterCv: vi.fn<typeof cvApi.confirmMasterCv>(),
+  previewMasterCv: vi.fn<typeof cvApi.previewMasterCv>(),
+  masterCvPdf: vi.fn<typeof cvApi.masterCvPdf>(),
+}))
+vi.mock('@/utils/download')
 vi.mock('@/api/core/http-client', () => ({
   setSessionExpiredHandler: vi.fn<(handler: (() => void) | null) => void>(),
 }))
+
+/** Experience of the fictitious CV. */
+const experience = (kind: 'mission' | 'previous', company: string) => ({
+  kind,
+  company,
+  title: 'Développeuse',
+  start_date: '2020-01-01',
+  end_date: '2021-01-01',
+  description: 'Fait.',
+  skills: [],
+})
 
 const CONTENT: CvContent = {
   first_name: 'Camille',
   last_name: 'Exemple',
   job_title: 'Développeuse',
   years_of_experience: 5,
-  summary: 'Profil fictif.',
+  summary: 'Une synthèse.',
   ai_expertise: '',
   skills: [],
   languages: [],
   education: [],
   certifications: [],
-  experiences: [],
+  experiences: [experience('previous', 'Ancienne'), experience('mission', 'Cliente')],
   sectors: [],
   interests: '',
 }
 
-/** Page reached from « Mon CV », to test leaving it. */
+/** Page another part of the CV leads to. */
 const Elsewhere = { render: () => h('p', 'Ailleurs') }
 
 let router: Router
 
-/** Mounts the page for a consultant, inside a router so that leaving it can be tested. */
+/** Mounts « Mon CV » for a consultant and waits for the CV and its sheet. */
 async function mountPage() {
   const pinia = createPinia()
   setActivePinia(pinia)
@@ -56,27 +75,35 @@ async function mountPage() {
     history: createMemoryHistory(),
     routes: [
       { path: '/mon-cv', name: RouteName.MyCv, component: MyCvView },
-      { path: '/mon-cv/formations', name: RouteName.MyTraining, component: Elsewhere },
-      { path: '/mon-cv/competences', name: RouteName.MySkills, component: Elsewhere },
-      { path: '/connexion', name: RouteName.Login, component: Elsewhere },
+      ...[RouteName.MyProfile, RouteName.MyCareer, RouteName.MySkills, RouteName.MyTraining].map(
+        (name) => ({ path: `/${name}`, name, component: Elsewhere }),
+      ),
     ],
   })
   await router.push('/mon-cv')
   await router.isReady()
-  return mount(defineComponent({ render: () => h(RouterView) }), {
+  const wrapper = mount(defineComponent({ render: () => h(RouterView) }), {
     attachTo: document.body,
-    global: { plugins: [pinia, router] },
+    global: { plugins: [pinia, router], stubs: { CvSheet: true } },
   })
-}
-
-/** Starts leaving the page for the training screen; resolves once the navigation is settled. */
-async function leave() {
-  const navigation = router.push({ name: RouteName.MyTraining })
   await flushPromises()
-  return navigation
+  return wrapper
 }
 
-// Each page listens to `beforeunload` until unmounted.
+type Wrapper = Awaited<ReturnType<typeof mountPage>>
+
+/** Button found by its text. */
+const button = (wrapper: Wrapper, name: string) =>
+  wrapper.findAll('button').find((b) => b.text() === name)
+
+/** Serves the CV as last changed and confirmed at these dates. */
+const serve = (updatedAt: string, confirmedAt: string | null = null) =>
+  vi.mocked(cvApi.getMasterCv).mockResolvedValue({
+    content: structuredClone(CONTENT),
+    updated_at: updatedAt,
+    confirmed_at: confirmedAt,
+  })
+
 enableAutoUnmount(afterEach)
 
 describe('MyCvView', () => {
@@ -86,437 +113,108 @@ describe('MyCvView', () => {
 
   beforeEach(() => {
     vi.resetAllMocks()
-    vi.mocked(cvApi.getMasterCv).mockResolvedValue({
-      content: structuredClone(CONTENT),
-      updated_at: '2027-01-05T10:00:00Z',
-      confirmed_at: null,
+    useToast().dismiss()
+    serve('2020-01-05T10:00:00Z')
+    vi.mocked(cvApi.previewMasterCv).mockResolvedValue('<html><body>CV</body></html>')
+    vi.mocked(cvApi.masterCvPdf).mockResolvedValue({
+      blob: new Blob(['%PDF']),
+      name: 'Exemple-Camille-CV.pdf',
     })
-    vi.mocked(cvApi.listVersions).mockResolvedValue([])
-    vi.mocked(levelsApi.listSkillLevels).mockResolvedValue([
-      { id: 'l4', label_fr: 'Confirmé', label_en: null, rank: 4, active: true },
+  })
+
+  it('montre le CV, son âge et ce qui reste à compléter', async () => {
+    const wrapper = await mountPage()
+
+    expect(wrapper.findComponent(CvSheet).props('html')).toContain('CV')
+    expect(wrapper.get('.page-header__subtitle').text()).toContain('Dernière mise à jour il y a')
+    expect(wrapper.get('.page-header__subtitle').text()).toContain('comme à mettre à jour')
+    const rows = wrapper.findAll('.completion li').map((row) => row.text())
+    expect(rows).toEqual([
+      'ProfilComplet',
+      'ParcoursComplet',
+      'CompétencesVide',
+      'Formations et languesVide',
+      'Expertise IAVide',
     ])
   })
 
-  it('résume les compétences et leur niveau en texte, modifiées sur leur propre écran', async () => {
-    vi.mocked(cvApi.getMasterCv).mockResolvedValue({
-      content: { ...structuredClone(CONTENT), skills: [{ name: 'Vue.js', level: 4, years: 6 }] },
-      updated_at: '2027-01-05T10:00:00Z',
-      confirmed_at: null,
-    })
+  it('déclare le CV à jour sans l’enregistrer, puis ne le propose plus', async () => {
+    vi.mocked(cvApi.confirmMasterCv).mockResolvedValue({ confirmed_at: new Date().toISOString() })
     const wrapper = await mountPage()
+
+    await button(wrapper, 'Mon CV est à jour')!.trigger('click')
     await flushPromises()
 
-    const summary = wrapper.get('section[aria-labelledby="skills-summary-title"]')
-    expect(summary.get('li').text()).toContain('Vue.js')
-    expect(summary.get('.meter__text').text()).toBe('Confirmé')
-    expect(summary.get('a').text()).toBe('Gérer mes compétences')
+    expect(cvApi.confirmMasterCv).toHaveBeenCalledWith('c1', '2020-01-05T10:00:00Z')
+    expect(wrapper.get('.page-header__subtitle').text()).toBe('Confirmé à jour aujourd’hui.')
+    expect(button(wrapper, 'Mon CV est à jour')).toBeUndefined()
+    expect(useToast().current.value?.text).toContain('Merci')
   })
 
-  it('résume diplômes et certifications, modifiés sur leur propre écran', async () => {
-    vi.mocked(cvApi.getMasterCv).mockResolvedValue({
-      content: {
-        ...structuredClone(CONTENT),
-        education: [{ degree: 'Master fictif', school: null, year: 2014 }],
-      },
-      updated_at: '2027-01-05T10:00:00Z',
-      confirmed_at: null,
-    })
+  it('relit et redessine le CV modifié ailleurs au lieu de le déclarer à jour', async () => {
+    vi.mocked(cvApi.confirmMasterCv).mockRejectedValue(
+      new ApiError('CV_CONFLICT', 409, 'Ce CV a été modifié.'),
+    )
     const wrapper = await mountPage()
+
+    serve('2020-02-01T10:00:00Z')
+    await button(wrapper, 'Mon CV est à jour')!.trigger('click')
     await flushPromises()
 
-    const summary = wrapper.get('section[aria-labelledby="training-summary-title"]')
-    expect(summary.text()).toContain('Master fictif')
-    expect(summary.text()).toContain('Gérer les formations et certifications')
+    expect(cvApi.getMasterCv).toHaveBeenCalledTimes(2)
+    expect(cvApi.previewMasterCv).toHaveBeenCalledTimes(2)
+    expect(wrapper.text()).toContain('Ce CV a été modifié.')
   })
 
-  it('garde le CV modifiable si les partages ne se chargent pas', async () => {
-    vi.mocked(cvApi.listVersions).mockRejectedValue(
+  it('propose de réessayer quand le CV ne se dessine pas', async () => {
+    vi.mocked(cvApi.previewMasterCv).mockRejectedValueOnce(
       new ApiError('NETWORK_ERROR', 0, 'Serveur injoignable.'),
     )
     const wrapper = await mountPage()
+    expect(wrapper.get('[role="alert"]').text()).toContain('Réessayer')
+
+    await button(wrapper, 'Réessayer')!.trigger('click')
     await flushPromises()
 
-    expect(wrapper.find('form').exists()).toBe(true)
-    expect(wrapper.find('section[aria-labelledby="shares-title"]').exists()).toBe(false)
+    expect(cvApi.previewMasterCv).toHaveBeenCalledTimes(2)
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(wrapper.findComponent(CvSheet).props('html')).toContain('CV')
   })
 
-  it('charge le CV maître du consultant connecté et affiche sa dernière mise à jour', async () => {
+  it('télécharge le PDF sous le nom donné par le serveur', async () => {
     const wrapper = await mountPage()
+
+    await button(wrapper, 'Télécharger le PDF')!.trigger('click')
     await flushPromises()
 
-    expect(cvApi.getMasterCv).toHaveBeenCalledWith('c1')
-    expect(wrapper.text()).toContain('Dernière mise à jour')
-    expect((wrapper.get('#job-title').element as HTMLInputElement).value).toBe('Développeuse')
+    expect(files.downloadFile).toHaveBeenCalledWith(expect.any(Blob), 'Exemple-Camille-CV.pdf')
   })
 
-  it('enregistre le CV', async () => {
-    vi.mocked(cvApi.saveMasterCv).mockImplementation(async (_id, content) => ({
-      content,
-      updated_at: '2027-01-06T10:00:00Z',
-      confirmed_at: null,
-    }))
+  it('mène de chaque partie du CV à la page qui la remplit', async () => {
     const wrapper = await mountPage()
+
+    wrapper.findComponent(CvSheet).vm.$emit('pick', 'heading')
     await flushPromises()
+    expect(router.currentRoute.value.name).toBe(RouteName.MyProfile)
 
-    await wrapper.get('#job-title').setValue('Architecte')
-    await wrapper.get('form').trigger('submit')
+    await router.push('/mon-cv')
     await flushPromises()
-
-    expect(cvApi.saveMasterCv).toHaveBeenCalledWith(
-      'c1',
-      expect.objectContaining({ job_title: 'Architecte' }),
-    )
-    expect(wrapper.get('output').text()).toBe('CV enregistré.')
+    // The sheet lists the missions first: its second card is the previous experience.
+    wrapper.findComponent(CvSheet).vm.$emit('experience', 1)
+    await flushPromises()
+    expect(router.currentRoute.value.name).toBe(RouteName.MyCareer)
+    expect(router.currentRoute.value.query).toEqual({ experience: '0' })
   })
 
-  describe('confirmation', () => {
-    /** The confirmation button, if the page shows it. */
-    const button = (wrapper: Awaited<ReturnType<typeof mountPage>>) =>
-      wrapper.findAll('button').find((b) => b.text() === 'Mon CV est à jour')
-
-    /** Serves the CV as last changed at `updatedAt` and confirmed at `confirmedAt`. */
-    const serve = (updatedAt: string, confirmedAt: string | null) =>
-      vi.mocked(cvApi.getMasterCv).mockResolvedValue({
-        content: structuredClone(CONTENT),
-        updated_at: updatedAt,
-        confirmed_at: confirmedAt,
-      })
-
-    it('déclare le CV à jour sans l’enregistrer et l’affiche', async () => {
-      serve('2020-01-05T10:00:00Z', null)
-      const now = new Date()
-      vi.mocked(cvApi.confirmMasterCv).mockResolvedValue({ confirmed_at: now.toISOString() })
-      const wrapper = await mountPage()
-      await flushPromises()
-
-      await button(wrapper)!.trigger('click')
-      await flushPromises()
-
-      expect(cvApi.confirmMasterCv).toHaveBeenCalledWith('c1', '2020-01-05T10:00:00Z')
-      expect(cvApi.saveMasterCv).not.toHaveBeenCalled()
-      expect(wrapper.get('output').text()).toBe('C’est noté : votre CV est à jour.')
-      expect(wrapper.get('.page-header .badge').text()).toBe(
-        `À jour, confirmé le ${now.toLocaleDateString('fr-FR')}`,
-      )
-      expect(wrapper.get('.page-header .badge').classes()).toContain('badge--success')
-    })
-
-    it('reste affiché mais désactivé tant que des modifications ne sont pas enregistrées', async () => {
-      const wrapper = await mountPage()
-      await flushPromises()
-      expect(button(wrapper)!.attributes('disabled')).toBeUndefined()
-
-      await wrapper.get('#job-title').setValue('Architecte')
-
-      expect(button(wrapper)!.attributes('disabled')).toBeDefined()
-    })
-
-    it('redonne la date de modification quand elle est postérieure à la confirmation', async () => {
-      vi.mocked(cvApi.getMasterCv).mockResolvedValue({
-        content: structuredClone(CONTENT),
-        updated_at: '2027-01-05T10:00:00Z',
-        confirmed_at: '2026-06-01T10:00:00Z',
-      })
-      const wrapper = await mountPage()
-      await flushPromises()
-
-      expect(wrapper.get('.page-header .badge').text()).toContain('Dernière mise à jour')
-    })
-
-    it('demande de revérifier quand la confirmation est ancienne', async () => {
-      serve('2019-01-05T10:00:00Z', '2020-04-16T10:00:00Z')
-      const wrapper = await mountPage()
-      await flushPromises()
-
-      const badge = wrapper.get('.page-header .badge')
-      expect(badge.text()).toBe('Confirmé le 16/04/2020, à revérifier')
-      expect(badge.classes()).toContain('badge--warning')
-    })
-
-    describe('quand le CV a été modifié depuis son ouverture', () => {
-      const conflict = new ApiError('CV_CONFLICT', 409, 'Ce CV a été modifié.')
-
-      it('ne le déclare pas à jour, l’affiche tel qu’il est maintenant et le dit', async () => {
-        vi.mocked(cvApi.confirmMasterCv).mockRejectedValue(conflict)
-        const wrapper = await mountPage()
-        await flushPromises()
-        vi.mocked(cvApi.getMasterCv).mockResolvedValue({
-          content: { ...structuredClone(CONTENT), job_title: 'Intitulé posé par un autre' },
-          updated_at: '2027-01-07T10:00:00Z',
-          confirmed_at: null,
-        })
-
-        await button(wrapper)!.trigger('click')
-        await flushPromises()
-
-        expect(wrapper.get('output').text()).toBe('Ce CV a été modifié.')
-        expect((wrapper.get('#job-title').element as HTMLInputElement).value).toBe(
-          'Intitulé posé par un autre',
-        )
-        vi.mocked(cvApi.confirmMasterCv).mockResolvedValue({
-          confirmed_at: new Date().toISOString(),
-        })
-        await button(wrapper)!.trigger('click')
-        await flushPromises()
-        expect(cvApi.confirmMasterCv).toHaveBeenLastCalledWith('c1', '2027-01-07T10:00:00Z')
-      })
-
-      it('garde ce qui a été saisi entre le clic et la réponse', async () => {
-        let refuse: () => void = () => undefined
-        vi.mocked(cvApi.confirmMasterCv).mockImplementation(
-          () =>
-            new Promise((_resolve, reject) => {
-              refuse = () => reject(conflict)
-            }),
-        )
-        const wrapper = await mountPage()
-        await flushPromises()
-
-        await button(wrapper)!.trigger('click')
-        await wrapper.get('#job-title').setValue('Saisi pendant l’attente')
-        refuse()
-        await flushPromises()
-
-        expect((wrapper.get('#job-title').element as HTMLInputElement).value).toBe(
-          'Saisi pendant l’attente',
-        )
-        expect(wrapper.get('output').text()).toBe('Ce CV a été modifié.')
-      })
-    })
-
-    it('affiche l’erreur du serveur', async () => {
-      vi.mocked(cvApi.confirmMasterCv).mockRejectedValue(
-        new ApiError('NETWORK_ERROR', 0, 'Serveur injoignable.'),
-      )
-      const wrapper = await mountPage()
-      await flushPromises()
-
-      await button(wrapper)!.trigger('click')
-      await flushPromises()
-
-      expect(wrapper.get('output').classes()).toContain('message--error')
-    })
-  })
-
-  describe('aperçu', () => {
-    /** Clicks the preview button and waits for what it triggers. */
-    async function preview(wrapper: Awaited<ReturnType<typeof mountPage>>) {
-      await wrapper
-        .findAll('button')
-        .find((b) => b.text().includes('Prévisualiser'))!
-        .trigger('click')
-      await flushPromises()
-    }
-
-    it('montre le CV en grand avec les modifications en cours, sans l’enregistrer', async () => {
-      vi.mocked(cvApi.previewMasterCvDraft).mockResolvedValue('<p>rendu</p>')
-      const wrapper = await mountPage()
-      await flushPromises()
-
-      await wrapper.get('#job-title').setValue('Architecte')
-      await preview(wrapper)
-
-      expect(cvApi.previewMasterCvDraft).toHaveBeenCalledWith(
-        'c1',
-        expect.objectContaining({ job_title: 'Architecte' }),
-      )
-      expect(cvApi.saveMasterCv).not.toHaveBeenCalled()
-      expect(wrapper.get('dialog.cv-dialog').attributes('open')).toBeDefined()
-      expect(wrapper.get('dialog.cv-dialog iframe').attributes('srcdoc')).toBe('<p>rendu</p>')
-    })
-
-    it('ne demande pas d’aperçu tant qu’un champ obligatoire est vide', async () => {
-      vi.mocked(cvApi.getMasterCv).mockResolvedValue({
-        content: {
-          ...structuredClone(CONTENT),
-          experiences: [
-            {
-              kind: 'mission',
-              company: '',
-              title: 'Tech lead',
-              start_date: '2024-01-01',
-              end_date: null,
-              description: '',
-              skills: [],
-            },
-          ],
-        },
-        updated_at: '2027-01-05T10:00:00Z',
-        confirmed_at: null,
-      })
-      const wrapper = await mountPage()
-      await flushPromises()
-
-      await preview(wrapper)
-
-      expect(cvApi.previewMasterCvDraft).not.toHaveBeenCalled()
-      expect(wrapper.get('dialog.cv-dialog').attributes('open')).toBeUndefined()
-    })
-
-    it('affiche l’erreur du serveur et n’ouvre rien', async () => {
-      vi.mocked(cvApi.previewMasterCvDraft).mockRejectedValue(
-        new ApiError('CV_SECTOR_UNKNOWN', 400, 'Secteur inconnu.'),
-      )
-      const wrapper = await mountPage()
-      await flushPromises()
-
-      await preview(wrapper)
-
-      expect(wrapper.get('output').text()).toBe('Secteur inconnu.')
-      expect(wrapper.get('dialog.cv-dialog').attributes('open')).toBeUndefined()
-    })
-  })
-
-  it('affiche l’erreur de chargement et ne propose pas d’enregistrer', async () => {
-    vi.mocked(cvApi.getMasterCv).mockRejectedValue(
-      new ApiError('CONSULTANT_NOT_FOUND', 404, 'Consultant introuvable.'),
-    )
+  it('mène à « Expertise IA », dans le Profil, depuis le CV comme depuis la carte', async () => {
     const wrapper = await mountPage()
+    const link = wrapper.findAll('.completion a').find((a) => a.text().startsWith('Expertise IA'))!
+    expect(link.attributes('href')).toBe(`/${RouteName.MyProfile}#ai-expertise`)
+
+    wrapper.findComponent(CvSheet).vm.$emit('pick', 'aiExpertise')
     await flushPromises()
 
-    expect(wrapper.get('output').text()).toBe('Consultant introuvable.')
-    expect(wrapper.find('form').exists()).toBe(false)
-    expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeDefined()
-  })
-
-  it('affiche l’erreur d’enregistrement', async () => {
-    vi.mocked(cvApi.saveMasterCv).mockRejectedValue(
-      new ApiError('VALIDATION_ERROR', 400, 'CV invalide.'),
-    )
-    const wrapper = await mountPage()
-    await flushPromises()
-
-    await wrapper.get('form').trigger('submit')
-    await flushPromises()
-
-    expect(wrapper.get('output').text()).toBe('CV invalide.')
-  })
-
-  it('demande confirmation avant de quitter avec des modifications non enregistrées', async () => {
-    const wrapper = await mountPage()
-    await flushPromises()
-    await wrapper.get('#job-title').setValue('Architecte')
-
-    const navigation = leave()
-    await flushPromises()
-    const dialog = wrapper.get('dialog[aria-labelledby]')
-    expect(dialog.attributes('open')).toBeDefined()
-    expect(dialog.text()).toContain('Quitter sans enregistrer ?')
-    await dialog
-      .findAll('button')
-      .find((b) => b.text() === 'Rester ici')!
-      .trigger('click')
-    await navigation
-
-    expect(router.currentRoute.value.name).toBe(RouteName.MyCv)
-    expect(wrapper.get('dialog[aria-labelledby]').attributes('open')).toBeUndefined()
-    expect((wrapper.get('#job-title').element as HTMLInputElement).value).toBe('Architecte')
-  })
-
-  it('quitte sans enregistrer quand on le confirme', async () => {
-    const wrapper = await mountPage()
-    await flushPromises()
-    await wrapper.get('#job-title').setValue('Architecte')
-
-    const navigation = leave()
-    await flushPromises()
-    await wrapper
-      .get('dialog[aria-labelledby]')
-      .findAll('button')
-      .find((b) => b.text() === 'Ne pas enregistrer')!
-      .trigger('click')
-    await navigation
-
-    expect(router.currentRoute.value.name).toBe(RouteName.MyTraining)
-    expect(cvApi.saveMasterCv).not.toHaveBeenCalled()
-  })
-
-  it('enregistre puis quitte, ou reste si l’enregistrement est refusé', async () => {
-    const wrapper = await mountPage()
-    await flushPromises()
-    await wrapper.get('#job-title').setValue('Architecte')
-    /** Leaves the page, choosing to save first. */
-    const saveAndLeave = async () => {
-      const navigation = leave()
-      await flushPromises()
-      await wrapper
-        .get('dialog[aria-labelledby]')
-        .findAll('button')
-        .find((b) => b.text() === 'Enregistrer et quitter')!
-        .trigger('click')
-      await navigation
-    }
-
-    vi.mocked(cvApi.saveMasterCv).mockRejectedValueOnce(
-      new ApiError('VALIDATION_ERROR', 400, 'CV invalide.'),
-    )
-    await saveAndLeave()
-    expect(router.currentRoute.value.name).toBe(RouteName.MyCv)
-    expect(wrapper.get('output').text()).toBe('CV invalide.')
-
-    vi.mocked(cvApi.saveMasterCv).mockImplementationOnce(async (_id, content) => ({
-      content: JSON.parse(JSON.stringify(content)) as CvContent,
-      updated_at: '2027-01-06T10:00:00Z',
-      confirmed_at: null,
-    }))
-    await saveAndLeave()
-    expect(router.currentRoute.value.name).toBe(RouteName.MyTraining)
-  })
-
-  it('garde la question ouverte pendant l’enregistrement', async () => {
-    const wrapper = await mountPage()
-    await flushPromises()
-    await wrapper.get('#job-title').setValue('Architecte')
-    let refuse: (error: Error) => void = () => {}
-    vi.mocked(cvApi.saveMasterCv).mockImplementationOnce(
-      () => new Promise((_resolve, reject) => (refuse = reject)),
-    )
-    const navigation = leave()
-    await flushPromises()
-    const dialog = wrapper.get('dialog[aria-labelledby]')
-    const button = dialog.findAll('button').find((b) => b.text() === 'Enregistrer et quitter')!
-    await button.trigger('click')
-    expect(dialog.attributes('open')).toBeDefined()
-    expect(button.attributes('disabled')).toBeDefined()
-
-    refuse(new ApiError('VALIDATION_ERROR', 400, 'CV invalide.'))
-    await navigation
-    await flushPromises()
-    expect(dialog.attributes('open')).toBeUndefined()
-  })
-
-  it('ne demande rien sans modification, ni une fois le CV enregistré', async () => {
-    vi.mocked(cvApi.saveMasterCv).mockImplementation(async (_id, content) => ({
-      // A copy, as the server sends back (structuredClone refuses Vue proxies).
-      content: JSON.parse(JSON.stringify(content)) as CvContent,
-      updated_at: '2027-01-06T10:00:00Z',
-      confirmed_at: null,
-    }))
-    const wrapper = await mountPage()
-    await flushPromises()
-    const unload = new Event('beforeunload', { cancelable: true })
-    window.dispatchEvent(unload)
-    expect(unload.defaultPrevented).toBe(false)
-
-    await wrapper.get('#job-title').setValue('Architecte')
-    const pending = new Event('beforeunload', { cancelable: true })
-    window.dispatchEvent(pending)
-    expect(pending.defaultPrevented).toBe(true)
-    await wrapper.get('form').trigger('submit')
-    await flushPromises()
-    await leave()
-
-    expect(router.currentRoute.value.name).toBe(RouteName.MyTraining)
-  })
-
-  it('ne retient pas l’utilisateur que la session renvoie à la connexion', async () => {
-    const wrapper = await mountPage()
-    await flushPromises()
-    await wrapper.get('#job-title').setValue('Architecte')
-
-    useSessionStore().user = null
-    await router.push({ name: RouteName.Login })
-
-    expect(router.currentRoute.value.name).toBe(RouteName.Login)
+    expect(router.currentRoute.value.name).toBe(RouteName.MyProfile)
+    expect(router.currentRoute.value.hash).toBe('#ai-expertise')
   })
 })

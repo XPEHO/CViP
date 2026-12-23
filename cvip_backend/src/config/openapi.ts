@@ -1,6 +1,7 @@
 /** OpenAPI specification of the API, generated from the description of the routes and the access table. */
 import {
   CV_SECTION_IDS,
+  EXPERIENCE_CONTRACTS,
   EXPERIENCE_KINDS,
   MAX_FEATURED_CATEGORIES,
   MAX_SKILL_LEVEL,
@@ -737,6 +738,7 @@ const schemas: Json = {
       years_of_experience: nullable({ type: 'integer' }),
       cv_updated_at: date,
       cv_confirmed_at: { ...date, nullable: true },
+      city: nullable({ type: 'string' }),
       active: {
         type: 'boolean',
         description: 'Faux une fois le consultant désactivé : ses versions ne se modifient plus',
@@ -783,6 +785,12 @@ const schemas: Json = {
             enum: [...EXPERIENCE_KINDS],
             description: 'Mission XPEHO ou expérience antérieure ; mission par défaut',
           },
+          contract: {
+            type: 'string',
+            enum: [...EXPERIENCE_CONTRACTS],
+            description:
+              'Alternance ou stage, sur une expérience antérieure seulement ; absent sinon',
+          },
         },
       }),
       sectors: {
@@ -802,6 +810,7 @@ const schemas: Json = {
         type: 'boolean',
         description: 'Faux une fois le consultant désactivé : ses versions ne s’écrivent plus',
       },
+      city: { ...nullable({ type: 'string' }), description: 'Ville du consultant, hors du CV' },
     },
   },
   MasterCvInput: {
@@ -1250,6 +1259,39 @@ const domainPaths: Json = {
       },
     }),
   },
+  '/consultants/cities': {
+    get: withAccess('session', {
+      tags: ['CV'],
+      summary: 'Villes déjà saisies, proposées à la saisie',
+      responses: {
+        200: { description: 'Villes, sans doublon', ...json(array({ type: 'string' })) },
+      },
+    }),
+  },
+  '/consultants/{id}/city': {
+    put: withAccess('own-cv', {
+      tags: ['CV'],
+      summary: 'Ville du consultant',
+      description: `Réservé au consultant lui-même et aux ${rolesOf('editAnyMasterCv')}. La ville n’est pas sur le CV, dont la date ne change pas ; une valeur vide l’efface.`,
+      parameters: [idParam],
+      requestBody: {
+        required: true,
+        ...json({
+          type: 'object',
+          required: ['city'],
+          properties: { city: nullable({ type: 'string', maxLength: 100 }) },
+        }),
+      },
+      responses: {
+        200: {
+          description: 'Ville enregistrée',
+          ...json({ type: 'object', properties: { city: nullable({ type: 'string' }) } }),
+        },
+        400: validation,
+        404: missing('CONSULTANT_NOT_FOUND'),
+      },
+    }),
+  },
   '/consultants/{id}/cv': {
     get: withAccess('own-cv', {
       tags: ['CV'],
@@ -1264,15 +1306,32 @@ const domainPaths: Json = {
     put: withAccess('own-cv', {
       tags: ['CV'],
       summary: 'Remplace le CV maître',
-      description: `Réservé au consultant lui-même et aux ${rolesOf('editAnyMasterCv')}.`,
+      description: `Réservé au consultant lui-même et aux ${rolesOf('editAnyMasterCv')}. \`updated_at\` est celui du CV lu : si le CV a été modifié depuis, rien n’est enregistré (\`CV_CONFLICT\`).`,
       parameters: [idParam],
-      requestBody: { required: true, ...json(ref('MasterCvInput')) },
+      requestBody: {
+        required: true,
+        ...json({
+          allOf: [
+            ref('MasterCvInput'),
+            { type: 'object', required: ['updated_at'], properties: { updated_at: date } },
+          ],
+        }),
+      },
       responses: {
         200: { description: 'CV enregistré', ...json(ref('MasterCv')) },
         400: errorResponse('`VALIDATION_ERROR`, `CV_SECTOR_UNKNOWN`'),
         404: missing('CONSULTANT_NOT_FOUND'),
-        409: conflict(['SKILL_DISABLED']),
+        409: conflict(['CV_CONFLICT', 'SKILL_DISABLED']),
       },
+    }),
+  },
+  '/consultants/{id}/cv/pdf': {
+    get: withAccess('own-cv', {
+      tags: ['CV'],
+      summary: 'PDF du CV maître',
+      description: 'Sans coordonnées d’ingénieur d’affaires ni mention de confidentialité.',
+      parameters: [idParam],
+      responses: { 200: pdf, 404: missing('CONSULTANT_NOT_FOUND') },
     }),
   },
   '/consultants/{id}/cv/preview': {
@@ -1281,18 +1340,6 @@ const domainPaths: Json = {
       summary: 'Rendu HTML du CV maître',
       parameters: [idParam],
       responses: { 200: html('Page du CV'), 404: missing('CONSULTANT_NOT_FOUND') },
-    }),
-    post: withAccess('own-cv', {
-      tags: ['CV'],
-      summary: 'Rendu HTML d’un contenu de CV maître non enregistré',
-      description: `Réservé au consultant lui-même et aux ${rolesOf('editAnyMasterCv')}. N’écrit rien : ni CV, ni compétence du référentiel. Nom et prénom sont ceux de la fiche du consultant.`,
-      parameters: [idParam],
-      requestBody: { required: true, ...json(ref('MasterCvInput')) },
-      responses: {
-        200: html('Page du CV tel qu’il serait une fois enregistré'),
-        400: errorResponse('`VALIDATION_ERROR`, `CV_SECTOR_UNKNOWN`'),
-        404: missing('CONSULTANT_NOT_FOUND'),
-      },
     }),
   },
   '/consultants/{id}/cv/confirm': {

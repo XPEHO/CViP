@@ -2,7 +2,7 @@
 /** Quick view of a consultant beside the list (a sheet at the bottom of a phone): profile, latest versions and what to do next. */
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
-import { ArrowUpRight, Award, ChevronDown, ChevronUp, Eye, FilePlus, X } from '@lucide/vue'
+import { ArrowUpRight, Award, ChevronDown, ChevronUp, Eye, FilePlus, MapPin, X } from '@lucide/vue'
 import type { ConsultantSummary, VersionSummary } from '@/api/cv/cv.api'
 import CvPreviewButton from '@/components/CvPreviewButton.vue'
 import PersonAvatar from '@/components/PersonAvatar.vue'
@@ -69,6 +69,10 @@ const freshAt = computed(() =>
         <p v-if="consultant.job_title">{{ consultant.job_title }}</p>
       </div>
     </div>
+    <p v-if="consultant.city" class="peek__line">
+      <MapPin aria-hidden="true" :size="16" />
+      {{ consultant.city }}
+    </p>
     <p v-if="consultant.years_of_experience !== null" class="peek__line">
       <Award aria-hidden="true" :size="16" />
       {{ countOf(consultant.years_of_experience, 'an', 'ans') }} d’expérience

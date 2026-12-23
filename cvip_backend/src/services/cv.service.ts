@@ -14,6 +14,7 @@ import type { AuthUser } from './auth.service.ts'
 import { createContactReader } from './contact.ts'
 import {
   CvConflictError,
+  OpenPreviousExperienceError,
   ConsultantNotFoundError,
   UnknownSectorError,
   VersionLockedError,
@@ -143,13 +144,21 @@ export interface ReadVersion {
 export interface CvService {
   /** Consultants matching `q`; the deactivated ones only on request, for the HR and the administrators. */
   listConsultants: (user: AuthUser, filter: ConsultantFilter) => Promise<ConsultantSummary[]>
+  /** Cities already typed, suggested to whoever types one. */
+  listCities: () => Promise<string[]>
+  /** Writes the city of a consultant, by whoever may change their CV. */
+  setCity: (user: AuthUser, consultantId: string, city: string | null) => Promise<void>
   getMasterCv: (user: AuthUser, consultantId: string) => Promise<StoredCv>
-  saveMasterCv: (user: AuthUser, consultantId: string, content: CvContent) => Promise<StoredCv>
+  /** Replaces the master CV last changed at `readAt`, or `CvConflictError` if it was changed since. */
+  saveMasterCv: (
+    user: AuthUser,
+    consultantId: string,
+    content: CvContent,
+    readAt: Date,
+  ) => Promise<StoredCv>
   /** Declares still accurate the master CV last changed at `updatedAt`; returns the date of the confirmation. */
   confirmMasterCv: (user: AuthUser, consultantId: string, updatedAt: Date) => Promise<Date>
   renderMasterCv: (user: AuthUser, consultantId: string) => Promise<string>
-  /** Rendering of the master CV as it would be once `content` is saved; writes nothing. */
-  renderMasterCvDraft: (user: AuthUser, consultantId: string, content: CvContent) => Promise<string>
   /** Versions of a consultant, each with whether it is outdated. */
   listVersions: (
     user: AuthUser,
@@ -184,7 +193,13 @@ export interface CvService {
   /** Rendering of a version as it would be once `draft` is saved; writes nothing, and a locked version shows what it holds. */
   renderVersionDraft: (user: AuthUser, id: string, draft: VersionDraft) => Promise<string>
   versionPdf: (user: AuthUser, id: string) => Promise<{ pdf: Uint8Array; version: CvVersion }>
+  /** PDF of the master CV, without the contact of a business engineer. */
+  masterCvPdf: (user: AuthUser, consultantId: string) => Promise<{ pdf: Uint8Array; cv: StoredCv }>
 }
+
+/** Number of previous experiences of a CV without an end date. */
+const openPreviousExperiences = (cv: CvContent): number =>
+  cv.experiences.filter(({ kind, endDate }) => kind === 'previous' && endDate === null).length
 
 /** Creates the service of the CVs and versions. */
 export const createCvService = (
@@ -278,21 +293,35 @@ export const createCvService = (
       return cvs.listConsultants(filter)
     },
 
+    listCities: () => cvs.listCities(),
+
+    setCity: async (user, consultantId, city) => {
+      assertCanEditMasterCv(user, consultantId)
+      if (!(await cvs.setCity(consultantId, city))) throw new ConsultantNotFoundError()
+    },
+
     getMasterCv: async (user, consultantId) => {
       assertCanRead(user, consultantId)
       return loadCv(consultantId)
     },
 
-    saveMasterCv: async (user, consultantId, content) => {
+    saveMasterCv: async (user, consultantId, content, readAt) => {
       assertCanEditMasterCv(user, consultantId)
+      // Refused before the names are resolved, which creates the unknown skills in the referential.
+      const { content: stored, updatedAt } = await loadCv(consultantId)
+      if (updatedAt.getTime() !== readAt.getTime()) throw new CvConflictError()
+      // Those stored before the end date was required stay: only one more is refused.
+      if (openPreviousExperiences(content) > openPreviousExperiences(stored))
+        throw new OpenPreviousExperienceError()
       const [skillIds, sectors] = await Promise.all([
         resolveSkills(content),
         findKnownSectors(consultantId, content),
       ])
       const sectorIds = sectors.map((sector) => sector.id)
       const kept = { ...content, languages: uniqueLanguages(content) }
-      const saved = await cvs.save(consultantId, kept, { skillIds, sectorIds })
+      const saved = await cvs.save(consultantId, kept, { skillIds, sectorIds }, readAt)
       if (!saved) throw new ConsultantNotFoundError()
+      if (saved === 'changed') throw new CvConflictError()
       // Read back: the response gives the canonical names of the referentials, as the next read will.
       return loadCv(consultantId)
     },
@@ -309,27 +338,6 @@ export const createCvService = (
       assertCanRead(user, consultantId)
       const { content } = await loadCv(consultantId)
       return rendering.page({ content, layout: rendering.defaultLayout }, {})
-    },
-
-    renderMasterCvDraft: async (user, consultantId, content) => {
-      assertCanEditMasterCv(user, consultantId)
-      // No skill resolution here: it creates the unknown names in the referential.
-      const [saved, sectors] = await Promise.all([
-        loadCv(consultantId),
-        findKnownSectors(consultantId, content),
-      ])
-      const draft: CvContent = {
-        ...content,
-        sectors: sectors.map((sector) => sector.name),
-        languages: uniqueLanguages(content),
-        // The name belongs to the consultant record, a save does not change it.
-        firstName: saved.content.firstName,
-        lastName: saved.content.lastName,
-        // Hiding belongs to the versions, a save drops it.
-        skills: content.skills.map(({ hidden: _hidden, ...skill }) => skill),
-        experiences: content.experiences.map(({ hidden: _hidden, ...experience }) => experience),
-      }
-      return rendering.page({ content: draft, layout: rendering.defaultLayout }, {})
     },
 
     listVersions: async (user, consultantId) => {
@@ -468,6 +476,13 @@ export const createCvService = (
       const layout = (editable && draft.layout) || stored.layout
       // Asked again at every pause of the typing, by a page that already holds the fonts.
       return rendering.page({ content, layout }, { ...contact, fonts: false })
+    },
+
+    masterCvPdf: async (user, consultantId) => {
+      assertCanRead(user, consultantId)
+      const cv = await loadCv(consultantId)
+      const document = { content: cv.content, layout: rendering.defaultLayout }
+      return { cv, pdf: await rendering.pdf(document, {}) }
     },
 
     versionPdf: async (user, id) => {

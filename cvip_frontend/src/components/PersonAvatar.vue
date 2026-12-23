@@ -21,6 +21,8 @@ const hue = computed(() => hueOf(props.name))
 </template>
 
 <style scoped lang="scss">
+@use 'sass:list';
+
 $hues: (
   0: #dbe8ff #0b4296,
   1: #d9f1e1 #17613a,
@@ -58,8 +60,8 @@ $hues: (
 
   @each $hue, $colors in $hues {
     &--hue-#{$hue} {
-      background: nth($colors, 1);
-      color: nth($colors, 2);
+      background: list.nth($colors, 1);
+      color: list.nth($colors, 2);
     }
   }
 }

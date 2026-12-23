@@ -129,6 +129,26 @@ describe('ConsultantsView', () => {
     expect(wrapper.get('.badge--primary').text()).toBe('Écoconception')
   })
 
+  it('montre la ville de chacun et filtre par ville', async () => {
+    vi.mocked(cvApi.listConsultants).mockResolvedValue([
+      consultant({ city: 'Lille' }),
+      consultant({ id: 'c2', last_name: 'Fictif', city: 'Nantes' }),
+    ])
+    const { wrapper } = await mountPage()
+
+    expect(wrapper.findAll('.row .entry-detail')[0]!.text()).toBe('Développeuse · Lille')
+    const select = wrapper.get('select')
+    expect(select.findAll('option').map((option) => option.text())).toEqual([
+      'Toutes les villes',
+      'Lille',
+      'Nantes',
+    ])
+    await select.setValue('Nantes')
+
+    expect(wrapper.findAll('.row')).toHaveLength(1)
+    expect(wrapper.get('.row').text()).toContain('Fictif')
+  })
+
   it('ne garde que les CV à mettre à jour, puis dit quand personne ne correspond', async () => {
     const { wrapper } = await mountPage()
 

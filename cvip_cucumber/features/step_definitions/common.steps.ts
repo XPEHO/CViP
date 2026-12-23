@@ -44,6 +44,21 @@ When(
   },
 )
 
+// The date of the CV just read goes with the save, as the application sends it: an older one is refused.
+When(
+  'j’enregistre le CV maître sur {string} avec le corps :',
+  async function (this: CvipWorld, path: string, docString: string) {
+    const route = this.fill(path)
+    const read = await this.call('GET', route)
+    this.response = await this.call('PUT', route, {
+      body: {
+        ...(JSON.parse(this.fill(docString)) as object),
+        updated_at: fieldOf(read.body, 'updated_at'),
+      },
+    })
+  },
+)
+
 When(
   'j’envoie une requête {word} sur {string} avec le corps brut {string}',
   async function (this: CvipWorld, method: string, path: string, raw: string) {

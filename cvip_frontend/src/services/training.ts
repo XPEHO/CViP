@@ -1,7 +1,5 @@
-/** Degrees and certifications of a CV seen as one list of entries: rows, counters, and edits that return a new content. */
+/** Degrees and certifications of a CV seen as one list of entries: rows and edits that return a new content. */
 import type { CvContent } from '@/api/cv/cv.api'
-import { formatMonth } from '@/utils/date'
-import { isExpired, isExpiringSoon } from './certification'
 import { putAt, removeAt } from './list'
 
 /** Section of an entry: initial education (degree) or continuing training and certification. */
@@ -26,26 +24,11 @@ export interface TrainingDraft {
   expires_on: string | null
 }
 
-/** Entry as listed: what it is, where it comes from and when it was obtained. */
+/** Entry as listed: where it is in the CV, and when it was obtained. */
 export interface TrainingRow {
   ref: TrainingRef
-  title: string
-  /** Kind of entry, then its school or organization: `Diplôme · Université fictive`. */
-  subtitle: string
-  /** Year of a degree, `MM/YYYY` of a certification. */
-  obtained: string | null
-  /** Expiry date of a certification, `null` for a degree or a certification that never expires. */
-  expiresOn: string | null
   /** Sorting key: the date or year of obtention, empty when unknown. */
   sortKey: string
-}
-
-/** Number of entries of each kind and of certifications to watch. */
-export interface TrainingCounts {
-  degrees: number
-  certifications: number
-  expired: number
-  expiringSoon: number
 }
 
 /** Blank entry of a kind (certification by default). */
@@ -57,39 +40,15 @@ export function emptyDraft(kind: TrainingKind = 'certification'): TrainingDraft 
 export function trainingRows(
   content: Pick<CvContent, 'education' | 'certifications'>,
 ): TrainingRow[] {
-  /** Kind of entry followed by where it comes from, when known. */
-  const subtitle = (kind: string, from: string | null) => (from ? `${kind} · ${from}` : kind)
-  const degrees = content.education.map((degree, index): TrainingRow => {
-    const year = degree.year === null ? null : String(degree.year)
-    return {
-      ref: { kind: 'degree', index },
-      title: degree.degree,
-      subtitle: subtitle('Diplôme', degree.school),
-      obtained: year,
-      expiresOn: null,
-      sortKey: year ?? '',
-    }
-  })
+  const degrees = content.education.map((degree, index): TrainingRow => ({
+    ref: { kind: 'degree', index },
+    sortKey: degree.year === null ? '' : String(degree.year),
+  }))
   const certifications = content.certifications.map((certification, index): TrainingRow => ({
     ref: { kind: 'certification', index },
-    title: certification.title,
-    subtitle: subtitle('Certification', certification.organization),
-    obtained: certification.obtained_on ? formatMonth(certification.obtained_on) : null,
-    expiresOn: certification.expires_on,
     sortKey: certification.obtained_on ?? '',
   }))
   return [...certifications, ...degrees].sort((a, b) => b.sortKey.localeCompare(a.sortKey))
-}
-
-/** Counters of the screen, the expiry being judged on `today` (`YYYY-MM-DD`). */
-export function trainingCounts(content: CvContent, today: string): TrainingCounts {
-  const expiries = content.certifications.map((certification) => certification.expires_on)
-  return {
-    degrees: content.education.length,
-    certifications: content.certifications.length,
-    expired: expiries.filter((date) => isExpired(date, today)).length,
-    expiringSoon: expiries.filter((date) => isExpiringSoon(date, today)).length,
-  }
 }
 
 /** Editable copy of an entry of the CV. */

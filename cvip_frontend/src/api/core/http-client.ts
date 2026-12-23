@@ -81,3 +81,17 @@ export async function requestText(path: string, init: RequestInit = {}): Promise
 export async function requestBlob(path: string): Promise<Blob> {
   return (await send(path, {})).blob()
 }
+
+/** Name a `Content-Disposition` header gives its file, the encoded one first: it alone holds every letter. */
+function fileNameOf(disposition: string): string | null {
+  const encoded = /filename\*=UTF-8''([^;]+)/i.exec(disposition)?.[1]
+  if (encoded) return decodeURIComponent(encoded)
+  return /filename="([^"]*)"/i.exec(disposition)?.[1] ?? null
+}
+
+/** Fetches a file of the API with the name the server gives it. */
+export async function requestFile(path: string): Promise<{ blob: Blob; name: string | null }> {
+  const response = await send(path, {})
+  const name = fileNameOf(response.headers.get('Content-Disposition') ?? '')
+  return { blob: await response.blob(), name }
+}

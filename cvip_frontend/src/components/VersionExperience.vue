@@ -6,6 +6,7 @@ import type { CvExperience } from '@/api/cv/cv.api'
 import RichTextField from '@/components/RichTextField.vue'
 import SortGrip from '@/components/SortGrip.vue'
 import { monthPeriodText } from '@/services/period'
+import { contractWords } from '@/services/career'
 
 defineProps<{
   experience: CvExperience
@@ -31,7 +32,8 @@ const rewriting = ref(false)
     <div class="experience__text">
       <strong>{{ experience.title }}, {{ experience.company }}</strong>
       <span class="entry-detail">
-        {{ monthPeriodText(experience.start_date, experience.end_date) }}
+        {{ monthPeriodText(experience.start_date, experience.end_date)
+        }}{{ contractWords(experience.contract) }}
       </span>
     </div>
     <button

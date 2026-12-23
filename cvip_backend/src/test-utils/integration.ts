@@ -158,6 +158,12 @@ export const insertConsultant = async (
   return consultant.id as string
 }
 
+/** Saves a master CV as this client, on the CV as it is now: `path` is its route, `body` what is sent with the date. */
+export const putCv = async (client: ApiClient, path: string, body: object) => {
+  const read = await client.get(path)
+  return client.put(path, { ...body, updated_at: read.body?.updated_at })
+}
+
 /** Inserts an active account with a final password (`TEST_PASSWORD`); returns its id. */
 export const createAccount = async (
   database: TestDatabase,

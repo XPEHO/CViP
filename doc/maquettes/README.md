@@ -45,7 +45,7 @@ Ce code est un modèle à regarder, pas à reprendre : l'application est en Vue 
 
 | Sujet | Écran livré | Raison |
 | --- | --- | --- |
-| Consultants et fiche | Sans ville ni disponibilité, taux de CV complété, cases de comparaison et appels d'offres | Ville : étape du « Profil » ; le reste : CVIP-54, CVIP-20 ou hors MVP |
+| Consultants et fiche | Sans disponibilité, taux de CV complété, cases de comparaison et appels d'offres | CVIP-54, CVIP-20 ou hors MVP |
 | Fiche | Badge « CV maître modifié depuis » ; « Modifiée le » aussi pour une version envoyée ; boutons d'un partage au-dessus de ses destinataires | L'écart reste visible sans ouvrir la version ; même carte que « Partages » |
 | Statut et consultations | « Envoyée » et « consultations » | Mêmes termes que l'éditeur de version |
 | Prolonger, partager | « Autre durée » en plus des durées proposées ; durées trop longues barrées | 90 jours au plus à partir du jour même |
@@ -54,6 +54,24 @@ Ce code est un modèle à regarder, pas à reprendre : l'application est en Vue 
 | Donner l'accès | « Jusqu'au 05/01/2027, comme les autres » au lieu de « Jusqu'à la même date que les autres, le 05/01 » | La date reste lisible sur téléphone |
 | Liens à transmettre | « Copié » s'affiche sur le bouton lui-même pendant 2,5 s | La confirmation est là où l'on vient de cliquer |
 | Qui a reçu mon CV | Nom du consultant absent des titres ; « Qui a reçu » dans la barre du téléphone, là où le prototype dit « Partages » | C'est toujours le sien ; le texte visible doit faire partie du nom accessible (WCAG 2.5.3) |
+
+### Écarts de l'espace du consultant livré, 2026-12-23 (CVIP-120, CVIP-145, CVIP-146)
+
+| Sujet | Écran livré | Raison |
+| --- | --- | --- |
+| Cadre | Ni « Rechercher », ni « Créer », ni « Accueil » ; « Mes missions » reste au menu ; « Formations » dans la barre du téléphone | L'accueil et la recherche viennent plus tard ; les missions n'arrivent pas encore sur le CV |
+| Mon CV | La feuille est celle du PDF : tuile « Expérience globale », « Expertise IA » à sa place dans le gabarit ; « 6 mois » au lieu de « 180 jours » | Un seul rendu du CV ; le délai est en mois dans l'application |
+| Photo | Absente de la feuille et du « Profil » | CVIP-108, reportée |
+| Boutons désactivés de l'en-tête | Fond blanc et bordure visible au lieu du gris du prototype | Sur le fond de page, on ne les voyait pas |
+| Expertise IA | Saisie dans « Profil », sous la synthèse ; « Mon CV » ne se saisit plus et montre le CV enregistré | Demandé à la recette : « Mon CV » sert à lire, chaque saisie a sa page |
+| Profil | « Ville (facultative) » ajoutée sous « Prénom et nom », son aide derrière une icône « i », proposée parmi les villes déjà saisies ; « Prénom et nom » en lecture seule | La liste des consultants filtre par ville ; le nom vient du compte |
+| Profil, secteurs et textes | Pastilles à cocher, avec une aide « i », au lieu d’un texte séparé par des virgules ; boutons Gras, Italique et Liste à puces | Les secteurs sont un référentiel ; mise en forme déjà présente dans les CV |
+| Parcours, missions | « Ajouter une mission », saisie à la main ; ni contexte d'équipe, ni projet, ni nom du commercial | Les missions n'arrivent pas encore sur le CV (CVIP-60, CVIP-61, CVIP-142) |
+| Parcours, saisie | Mois et année dans deux champs ; « J'y travaille toujours » sur une mission seulement ; compétences choisies dans le référentiel | Le champ « mois » du navigateur manque à Firefox et à Safari sur ordinateur |
+| Compétences | « Dans n expériences » et l'explication du calcul repliés sous « Ce que dit mon parcours » | Usage réel de la compétence, livré avec CVIP-122, sans alourdir les lignes |
+| Compétences, création et niveaux | Ni catégorie à choisir, ni mention de vérification par les RH ; libellés des niveaux du référentiel | CVIP-143, CVIP-144 ; les niveaux sont configurables |
+| Formations et langues | Date complète des certifications ; langue choisie dans une liste ; « Vide » pour une rubrique sans rien | La date d'expiration se compare au jour près ; une langue est un code, pas un texte libre |
+| Champs facultatifs | « (facultatif) » entre parenthèses, là où le prototype met une virgule | Comme dans le reste de l’application |
 
 ## Révision du 2026-12-22 (CVIP-122)
 

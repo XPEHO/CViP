@@ -8,6 +8,8 @@ export interface MockResponse {
   json?: unknown
   /** Raw text body (for the HTML previews), sent as `text/html`. */
   html?: string
+  /** Headers of an `html` response. */
+  headers?: Record<string, string>
 }
 
 /** What a handler knows about the request it answers. */
@@ -104,6 +106,7 @@ export async function mockApi(page: Page, routes: MockRoutes): Promise<RecordedC
           await route.fulfill({
             status: response.status ?? 200,
             contentType: 'text/html',
+            headers: response.headers ?? {},
             body: response.html,
           })
         } else {

@@ -9,10 +9,12 @@ export const createCvRouter = (service: CvService): Router => {
 
   return Router()
     .get('/consultants', controller.handleListConsultants)
+    .get('/consultants/cities', controller.handleListCities)
+    .put('/consultants/:id/city', controller.handleSetCity)
     .get('/consultants/:id/cv', controller.handleGetMasterCv)
     .put('/consultants/:id/cv', controller.handleSaveMasterCv)
     .get('/consultants/:id/cv/preview', controller.handlePreviewMasterCv)
-    .post('/consultants/:id/cv/preview', controller.handlePreviewMasterCvDraft)
+    .get('/consultants/:id/cv/pdf', controller.handleMasterCvPdf)
     .post('/consultants/:id/cv/confirm', controller.handleConfirmMasterCv)
     .get('/consultants/:id/versions', controller.handleListVersions)
     .post('/consultants/:id/versions', controller.handleCreateVersion)

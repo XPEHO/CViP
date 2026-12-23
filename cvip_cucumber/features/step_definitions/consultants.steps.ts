@@ -31,3 +31,12 @@ Then(
     assert.deepEqual(listedSkills(this, name), [])
   },
 )
+
+Then('les villes proposées contiennent {string}', function (this: CvipWorld, city: string) {
+  const { status, body } = this.response
+  assert.equal(status, 200, JSON.stringify(body))
+  assert.ok(
+    Array.isArray(body) && body.includes(this.fill(city)),
+    `« ${city} » devrait être proposée`,
+  )
+})

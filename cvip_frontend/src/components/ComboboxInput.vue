@@ -12,12 +12,13 @@ const props = withDefaults(
     /** Suggestions for a trimmed, non-empty query. */
     suggest: (query: string) => Promise<(string | ComboboxOption)[]>
     required?: boolean
+    placeholder?: string
     /** Custom validity message of the field; empty when valid. */
     validity?: string
     /** Id of the text describing the field (hint or error). */
     describedBy?: string
   }>(),
-  { required: false, validity: '', describedBy: undefined },
+  { required: false, placeholder: undefined, validity: '', describedBy: undefined },
 )
 const value = defineModel<string>({ required: true })
 
@@ -127,6 +128,7 @@ function onKeydown(event: KeyboardEvent): void {
       :aria-controls="listId"
       :aria-activedescendant="open && active >= 0 ? optionId(active) : undefined"
       :required="required"
+      :placeholder="placeholder"
       :aria-invalid="validity ? true : undefined"
       :aria-describedby="describedBy"
       @input="onInput"

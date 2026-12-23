@@ -4,6 +4,7 @@ import pg from 'pg'
 import {
   createAccount,
   insertConsultant,
+  putCv,
   signIn,
   startTestDatabase,
   startTestServer,
@@ -352,7 +353,7 @@ describe('CV maître, version et partage', () => {
       consultantAccount.body.temporary_password,
       'Consultant-2026',
     )
-    const saved = await consultant.put(`/consultants/${consultantId}/cv`, {
+    const saved = await putCv(consultant, `/consultants/${consultantId}/cv`, {
       content: {
         job_title: 'Développeuse full-stack',
         years_of_experience: 7,
@@ -491,7 +492,7 @@ describe('CV maître, version et partage', () => {
     }
 
     // A change of the master CV leaves the version frozen but flags it as outdated.
-    await consultant.put(`/consultants/${consultantId}/cv`, {
+    await putCv(consultant, `/consultants/${consultantId}/cv`, {
       content: { ...saved.body.content, job_title: 'Architecte' },
     })
     const outdated = await sales.get(`/versions/${version.body.id}`)
@@ -608,7 +609,7 @@ describe('CV maître, version et partage', () => {
       skills: [],
     })
     const saveMaster = async (skills: string[], experiences: unknown[]) => {
-      const res = await admin.put(`/consultants/${consultantId}/cv`, {
+      const res = await putCv(admin, `/consultants/${consultantId}/cv`, {
         content: {
           job_title: 'Développeuse',
           years_of_experience: 5,
@@ -627,7 +628,10 @@ describe('CV maître, version et partage', () => {
     }
     await saveMaster(
       ['Resync-Vue', 'Resync-Node'],
-      [mission('Alpha', '2023-01-01'), { ...mission('Beta', '2020-01-01'), kind: 'previous' }],
+      [
+        mission('Alpha', '2023-01-01'),
+        { ...mission('Beta', '2020-01-01'), kind: 'previous', end_date: '2022-12-31' },
+      ],
     )
     await database.pool.query(`UPDATE skill SET category = 'Front-end' WHERE name = 'Resync-Vue'`)
 
@@ -657,7 +661,7 @@ describe('CV maître, version et partage', () => {
       [
         mission('Gamma', '2025-01-01'),
         mission('Alpha', '2023-01-01', 'Refonte du portail.'),
-        { ...mission('Beta', '2020-01-01'), kind: 'previous' },
+        { ...mission('Beta', '2020-01-01'), kind: 'previous', end_date: '2022-12-31' },
       ],
     )
     assert.equal((await sales.get(versionPath)).body.outdated, true)
@@ -710,14 +714,14 @@ describe('CV maître, version et partage', () => {
     // The master summary changes: refused, it stays as rewritten and no longer counts…
     const { content: current } = master.body
     const path = `/consultants/${consultantId}/cv`
-    await admin.put(path, { content: { ...current, summary: 'Autre synthèse.' } })
+    await putCv(admin, path, { content: { ...current, summary: 'Autre synthèse.' } })
     const [gap] = await gapIds(created.body.id)
     assert.ok(gap)
     const kept = await sales.patch(versionPath, { settled_gaps: [gap] })
     assert.equal(kept.body.outdated, false)
     assert.equal(kept.body.content.summary, 'Synthèse réécrite.')
     // … until the master CV changes there again; the identifier of the former difference is then refused.
-    await admin.put(path, { content: { ...current, summary: 'Encore une autre.' } })
+    await putCv(admin, path, { content: { ...current, summary: 'Encore une autre.' } })
     assert.equal((await sales.get(versionPath)).body.outdated, true)
     const stale = await sales.post(`${versionPath}/resync`, { take: [gap] })
     assert.equal(stale.status, 409)
@@ -845,7 +849,7 @@ describe('CV maître, version et partage', () => {
       sectors: ['Banque'],
       interests: 'Randonnée',
     }
-    assert.equal((await admin.put(path, { content: initial })).status, 200)
+    assert.equal((await putCv(admin, path, { content: initial })).status, 200)
     const created = await sales.post(`/consultants/${consultantId}/versions`, { name: 'AO' })
     const versionPath = `/versions/${created.body.id}`
     const before = (await admin.get(path)).body
@@ -853,7 +857,7 @@ describe('CV maître, version et partage', () => {
 
     // As read, then as first typed: both give the stored CV back.
     for (const content of [before.content, initial]) {
-      const saved = await admin.put(path, { content })
+      const saved = await putCv(admin, path, { content })
       assert.equal(saved.status, 200, JSON.stringify(saved.body))
       assert.deepEqual(saved.body, before)
       assert.equal((await sales.get(versionPath)).body.outdated, false)
@@ -861,7 +865,7 @@ describe('CV maître, version et partage', () => {
 
     // The order of a version is its own: reordering the master CV changes nothing there.
     const reversed = { ...before.content, skills: [...before.content.skills].reverse() }
-    assert.equal((await admin.put(path, { content: reversed })).status, 200)
+    assert.equal((await putCv(admin, path, { content: reversed })).status, 200)
     assert.equal((await sales.get(versionPath)).body.outdated, false)
 
     // Any other change counts.
@@ -877,9 +881,9 @@ describe('CV maître, version et partage', () => {
     ]
     for (const change of changes) {
       // Back to the initial CV: each change is judged on its own.
-      assert.equal((await admin.put(path, { content: initial })).status, 200)
+      assert.equal((await putCv(admin, path, { content: initial })).status, 200)
       assert.equal((await sales.get(versionPath)).body.outdated, false)
-      const saved = await admin.put(path, { content: { ...content, ...change } })
+      const saved = await putCv(admin, path, { content: { ...content, ...change } })
       assert.equal(saved.status, 200, JSON.stringify(saved.body))
       assert.equal((await sales.get(versionPath)).body.outdated, true, JSON.stringify(change))
     }
@@ -907,66 +911,16 @@ describe('CV maître, version et partage', () => {
   test('un CV maître refuse un secteur inconnu et une compétence désactivée', async () => {
     const consultantId = await insertConsultant(database, 'refus-cv@example.com')
     const empty = { summary: '', interests: '', skills: [], experiences: [], sectors: [] }
-    const sector = await admin.put(`/consultants/${consultantId}/cv`, {
+    const sector = await putCv(admin, `/consultants/${consultantId}/cv`, {
       content: { ...empty, sectors: ['Spatial'] },
     })
     assert.equal(sector.body.code, 'CV_SECTOR_UNKNOWN')
     await database.pool.query(`INSERT INTO skill (name, active) VALUES ('Cobol désactivé', false)`)
-    const skill = await admin.put(`/consultants/${consultantId}/cv`, {
+    const skill = await putCv(admin, `/consultants/${consultantId}/cv`, {
       content: { ...empty, skills: [{ name: 'Cobol désactivé' }] },
     })
     assert.equal(skill.status, 409)
     assert.equal(skill.body.code, 'SKILL_DISABLED')
-  })
-})
-
-describe('aperçu du CV maître en cours de saisie', () => {
-  const draft = {
-    first_name: 'Nom',
-    last_name: 'Usurpé',
-    job_title: 'Architecte en cours de saisie',
-    summary: '',
-    interests: '',
-    skills: [{ name: 'Compétence jamais enregistrée' }],
-    experiences: [],
-    sectors: [],
-  }
-
-  test('rend le contenu envoyé sans rien écrire : ni CV, ni référentiel, ni écart des versions', async () => {
-    const consultantId = await insertConsultant(database, 'brouillon@example.com')
-    await createAccount(database, 'brouillon@example.com', ['consultant'], consultantId)
-    const owner = await signIn(api, 'brouillon@example.com')
-    const before = await owner.get(`/consultants/${consultantId}/cv`)
-    const version = await sales.post(`/consultants/${consultantId}/versions`, { name: 'AO' })
-
-    const preview = await owner.post(`/consultants/${consultantId}/cv/preview`, { content: draft })
-
-    assert.equal(preview.status, 200, JSON.stringify(preview.body))
-    assert.match(preview.body, /Architecte en cours de saisie/)
-    assert.match(preview.body, new RegExp(before.body.content.last_name))
-    assert.doesNotMatch(preview.body, /Usurpé/)
-    assert.deepEqual((await owner.get(`/consultants/${consultantId}/cv`)).body, before.body)
-    const skills = await database.pool.query(
-      `SELECT 1 FROM skill WHERE name = 'Compétence jamais enregistrée'`,
-    )
-    assert.equal(skills.rowCount, 0)
-    assert.equal((await sales.get(`/versions/${version.body.id}`)).body.outdated, false)
-  })
-
-  test('refuse sans droit d’écriture, sans session, et un contenu invalide', async () => {
-    const consultantId = await insertConsultant(database, 'brouillon-refus@example.com')
-    const path = `/consultants/${consultantId}/cv/preview`
-    assert.equal((await api.post(path, { content: draft })).status, 401)
-    assert.equal((await sales.post(path, { content: draft })).body.code, 'FORBIDDEN')
-    assert.equal((await admin.post(path, {})).body.code, 'VALIDATION_ERROR')
-    assert.equal(
-      (await admin.post(path, { content: { ...draft, experiences: [{ company: '' }] } })).body.code,
-      'VALIDATION_ERROR',
-    )
-    assert.equal(
-      (await admin.post(path, { content: { ...draft, sectors: ['Spatial'] } })).body.code,
-      'CV_SECTOR_UNKNOWN',
-    )
   })
 })
 
@@ -1056,7 +1010,7 @@ describe('CV maître confirmé à jour', () => {
     const read = { updated_at: before.updated_at }
     assert.equal((await admin.post(`${path}/confirm`, read)).status, 200)
 
-    const saved = await admin.put(path, { content: { ...before.content, summary: 'Nouvelle.' } })
+    const saved = await putCv(admin, path, { content: { ...before.content, summary: 'Nouvelle.' } })
 
     assert.equal(saved.status, 200, JSON.stringify(saved.body))
     assert.ok(Date.parse(saved.body.updated_at) > Date.parse(before.updated_at))
@@ -1066,7 +1020,9 @@ describe('CV maître confirmé à jour', () => {
     const consultantId = await insertConsultant(database, 'confirme-conflit@example.com')
     const path = `/consultants/${consultantId}/cv`
     const read = (await admin.get(path)).body
-    const saved = await admin.put(path, { content: { ...read.content, summary: 'Par un autre.' } })
+    const saved = await putCv(admin, path, {
+      content: { ...read.content, summary: 'Par un autre.' },
+    })
     assert.equal(saved.status, 200, JSON.stringify(saved.body))
 
     const refused = await admin.post(`${path}/confirm`, { updated_at: read.updated_at })
@@ -1111,22 +1067,16 @@ describe('secteur désactivé après coup', () => {
     const path = `/consultants/${holderId}/cv`
     const stored = (await admin.get(path)).body.content
     const content = { ...stored, sectors: ['Secteur retiré'] }
-    assert.equal((await admin.put(path, { content })).status, 200)
+    assert.equal((await putCv(admin, path, { content })).status, 200)
     await database.pool.query(`UPDATE sector SET active = false WHERE name_fr = 'Secteur retiré'`)
 
-    const preview = await admin.post(`${path}/preview`, { content })
-    assert.equal(preview.status, 200, JSON.stringify(preview.body))
-    const saved = await admin.put(path, { content: { ...content, summary: 'Toujours là.' } })
+    const saved = await putCv(admin, path, { content: { ...content, summary: 'Toujours là.' } })
     assert.equal(saved.status, 200, JSON.stringify(saved.body))
     assert.deepEqual(saved.body.content.sectors, ['Secteur retiré'])
 
     const elsewhere = { content: { ...content, sectors: ['Secteur retiré'] } }
     assert.equal(
-      (await admin.put(`/consultants/${otherId}/cv`, elsewhere)).body.code,
-      'CV_SECTOR_UNKNOWN',
-    )
-    assert.equal(
-      (await admin.post(`/consultants/${otherId}/cv/preview`, elsewhere)).body.code,
+      (await putCv(admin, `/consultants/${otherId}/cv`, elsewhere)).body.code,
       'CV_SECTOR_UNKNOWN',
     )
   })
@@ -1147,7 +1097,7 @@ describe('connexions à la base', () => {
       return original.apply(this, args)
     }
     try {
-      const saved = await admin.put(path, { content: { ...stored, summary: 'En série.' } })
+      const saved = await putCv(admin, path, { content: { ...stored, summary: 'En série.' } })
       assert.equal(saved.status, 200, JSON.stringify(saved.body))
     } finally {
       prototype.query = original
@@ -1267,7 +1217,7 @@ describe('lien personnel du client', () => {
       description: '- Conception et développement\n- **Accompagnement** de l’équipe\n'.repeat(10),
       skills: [],
     }))
-    const saved = await admin.put(`/consultants/${consultantId}/cv`, {
+    const saved = await putCv(admin, `/consultants/${consultantId}/cv`, {
       content: { summary: 'Synthèse', interests: '', skills: [], experiences, sectors: [] },
     })
     assert.equal(saved.status, 200, JSON.stringify(saved.body))

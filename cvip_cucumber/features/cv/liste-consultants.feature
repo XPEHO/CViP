@@ -9,7 +9,7 @@ Fonctionnalité: Liste des consultants
       """
 
   Scénario: Un commercial voit toutes les compétences d'un consultant, dans l'ordre du CV
-    Quand j’envoie une requête PUT sur "/consultants/{item:cible.consultant_id}/cv" avec le corps :
+    Quand j’enregistre le CV maître sur "/consultants/{item:cible.consultant_id}/cv" avec le corps :
       """
       { "content": { "summary": "", "skills": [{ "name": "{tag} Vue", "level": 4, "years": 3 }, { "name": "{tag} Angular", "level": null, "years": null }], "experiences": [], "sectors": [], "interests": "" } }
       """
