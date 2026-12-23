@@ -17,7 +17,7 @@ const origin = computed(() => {
 </script>
 
 <template>
-  <li class="request">
+  <div class="request">
     <span class="request__icon" aria-hidden="true"><UserPlus :size="20" /></span>
     <div class="request__text">
       <strong>{{ request.name }} demande un accès</strong>
@@ -45,7 +45,7 @@ const origin = computed(() => {
         Refuser
       </button>
     </div>
-  </li>
+  </div>
 </template>
 
 <style scoped lang="scss">
@@ -54,13 +54,6 @@ const origin = computed(() => {
   flex-wrap: wrap;
   align-items: center;
   gap: 0.75rem 0.875rem;
-  padding: 0.875rem 0;
-  border-bottom: 1px solid var(--color-border-soft);
-
-  &:last-child {
-    padding-bottom: 0;
-    border: 0;
-  }
 
   &__icon {
     display: grid;

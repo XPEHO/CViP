@@ -138,13 +138,13 @@ onMounted(async () => {
     <section v-if="requests.items.length" class="card" aria-labelledby="requests-title">
       <h2 id="requests-title">À traiter</h2>
       <ul class="requests">
-        <AccessRequestCard
-          v-for="request in requests.items"
-          :key="request.id"
-          :request="request"
-          @accept="answer({ answer: 'accept', request })"
-          @refuse="answer({ answer: 'refuse', request })"
-        />
+        <li v-for="request in requests.items" :key="request.id">
+          <AccessRequestCard
+            :request="request"
+            @accept="answer({ answer: 'accept', request })"
+            @refuse="answer({ answer: 'refuse', request })"
+          />
+        </li>
       </ul>
     </section>
 
@@ -225,6 +225,16 @@ onMounted(async () => {
   margin: 0;
   padding: 0;
   list-style: none;
+
+  li {
+    padding: 0.875rem 0;
+    border-bottom: 1px solid var(--color-border-soft);
+
+    &:last-child {
+      padding-bottom: 0;
+      border: 0;
+    }
+  }
 }
 
 .filters {

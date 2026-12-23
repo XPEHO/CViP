@@ -46,7 +46,7 @@ watch(
     if (!open) return
     typed.value = ''
     // The longest of the usual durations the share still has room for.
-    const fitting = SHARE_DURATIONS.filter((days) => days <= longest.value).at(-1)
+    const fitting = SHARE_DURATIONS.findLast((days) => days <= longest.value)
     choice.value = fitting ? String(fitting) : CUSTOM
   },
   { immediate: true },

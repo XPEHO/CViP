@@ -27,8 +27,8 @@ watch(
 )
 
 /** Creates the version with what was typed. */
-function submit(): void {
-  void props.creation.create({
+async function submit(): Promise<void> {
+  await props.creation.create({
     name: name.value.trim(),
     client_id: clientId.value || null,
     from: origin.value === 'version' ? versionId.value : null,

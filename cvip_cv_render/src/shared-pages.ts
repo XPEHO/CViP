@@ -119,9 +119,9 @@ export const renderRequestPage = ({ values, errors }: RequestPageOptions): strin
 }
 
 /** Page with a message and, if given, a button. */
-export const renderMessagePage = ({ title, text, link }: MessagePageOptions): string =>
-  page(
-    title,
-    `<p>${escapeHtml(text)}</p>${link ? `<a class="button" href="${escapeHtml(link.url)}">${escapeHtml(link.label)}</a>` : ''}`,
-    title,
-  )
+export const renderMessagePage = ({ title, text, link }: MessagePageOptions): string => {
+  const button = link
+    ? `<a class="button" href="${escapeHtml(link.url)}">${escapeHtml(link.label)}</a>`
+    : ''
+  return page(title, `<p>${escapeHtml(text)}</p>${button}`, title)
+}

@@ -121,8 +121,8 @@ const notice = computed(() => status.value ?? (creation.consultant ? null : crea
     <header class="page-header">
       <div>
         <h1>Consultants</h1>
-        <p v-if="loaded" class="page-header__subtitle" role="status">
-          {{ shown.length }} sur {{ consultants.length }}
+        <p v-if="loaded" class="page-header__subtitle">
+          <output>{{ shown.length }} sur {{ consultants.length }}</output>
         </p>
       </div>
     </header>

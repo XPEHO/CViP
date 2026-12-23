@@ -21,7 +21,7 @@ export function viewsText({ views, downloads, last_viewed_at }: ShareRecipient):
   const last = last_viewed_at ? `, ${latest} ${formatDay(last_viewed_at)}` : ''
   const pdf = downloads > 0 ? `, ${countOf(downloads, 'téléchargement', 'téléchargements')}` : ''
   // A number stays on the line of its noun.
-  return `${countOf(views, 'consultation', 'consultations')}${last}${pdf}`.replace(
+  return `${countOf(views, 'consultation', 'consultations')}${last}${pdf}`.replaceAll(
     /(\d) (?=\p{L})/gu,
     '$1\u00A0',
   )
@@ -37,17 +37,17 @@ export const openRecipients = (shares: readonly Share[], now: Date): ShareRecipi
 export function openedText(shares: readonly Share[]): string {
   const recipients = shares.flatMap((share) => share.recipients)
   const opened = recipients.filter(({ views }) => views > 0).length
-  const seen = opened ? `${opened} ${opened > 1 ? 'l’ont' : 'l’a'} ouvert` : 'jamais ouvert'
+  const verb = opened > 1 ? 'l’ont' : 'l’a'
+  const seen = opened ? `${opened} ${verb} ouvert` : 'jamais ouvert'
   return `${countOf(recipients.length, 'destinataire', 'destinataires')}, ${seen}`
 }
 
 /** Until when a version can still be opened by someone, or that nobody can any more. */
 export function accessText(shares: readonly Share[], now: Date): string {
-  const ends = shares
+  const last = shares
     .filter((share) => openRecipients([share], now).length > 0)
-    .map(({ expires_at }) => expires_at)
-  // ISO instants in UTC sort as text.
-  const last = ends.sort().at(-1)
+    // ISO instants in UTC compare as text.
+    .reduce((latest, { expires_at }) => (expires_at > latest ? expires_at : latest), '')
   return last ? `Ouvert jusqu’au ${formatDay(last)}` : 'Accès terminé'
 }
 
