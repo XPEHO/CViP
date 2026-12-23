@@ -15,6 +15,9 @@ defineProps<{
   /** Use of a skill in the experiences written out, `null` when not cited. */
   cited: (skill: CvSkill) => string | null
 }>()
+/** Key of a skill in the list. */
+const skillKey = (placed: PlacedSkill): string => placed.skill.name
+
 const emit = defineEmits<{
   /** A skill goes from a place of the category to another. */
   move: [from: number, to: number]
@@ -34,7 +37,7 @@ const emit = defineEmits<{
     </div>
     <SortableList
       :items="group.skills"
-      :item-key="(placed: PlacedSkill) => placed.skill.name"
+      :item-key="skillKey"
       @move="(from, to) => emit('move', from, to)"
     >
       <template #default="{ item, index: place }">

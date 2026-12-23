@@ -99,10 +99,13 @@ async function see(name: string): Promise<void> {
   scrollToElement(row, 'center')
   row.classList.remove('flash')
   // Read to restart the animation on a skill shown twice.
-  void row.offsetWidth
+  row.getBoundingClientRect()
   row.classList.add('flash')
   row.querySelector<HTMLElement>('fieldset button')?.focus({ preventScroll: true })
 }
+
+/** Key of a category in the list. */
+const categoryKey = (group: SkillGroup): string => group.category
 
 /** Moves a category among the others. */
 const moveCategory = (from: number, to: number) =>
@@ -143,12 +146,7 @@ const moveSkill = (category: string, from: number, to: number) =>
       </p>
     </div>
     <p v-if="skills.length === 0" class="card empty">Aucune compétence pour l’instant.</p>
-    <SortableList
-      class="skills"
-      :items="groups"
-      :item-key="(group: SkillGroup) => group.category"
-      @move="moveCategory"
-    >
+    <SortableList class="skills" :items="groups" :item-key="categoryKey" @move="moveCategory">
       <template #default="{ item: group, index }">
         <SkillCategory
           class="skills__category"

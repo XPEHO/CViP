@@ -141,6 +141,7 @@ watch(
           <input
             id="profile-city"
             v-model="city"
+            type="text"
             list="profile-cities"
             maxlength="100"
             autocomplete="address-level2"

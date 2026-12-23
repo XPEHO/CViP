@@ -83,7 +83,7 @@ const isMissing = (experience: CvExperience): boolean =>
 // The address may ask for one experience, by its place in the CV.
 const asked = watch(entries, async (list) => {
   asked()
-  const key = list[Number(route.query.experience ?? NaN)]?.key
+  const key = list[Number(route.query.experience ?? Number.NaN)]?.key
   if (!key) return
   openKey.value = key
   await nextTick()

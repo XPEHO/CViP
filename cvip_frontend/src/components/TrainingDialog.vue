@@ -36,6 +36,8 @@ watch(
 )
 
 const degree = computed(() => draft.value.kind === 'degree')
+/** Id of the « Intitulé » field, whichever of its two forms is shown. */
+const TITLE_ID = 'training-title'
 const datesInvalid = computed(() => expiresBeforeObtained(draft.value))
 const title = computed(
   () =>
@@ -53,11 +55,11 @@ const suggestTitles = async (query: string): Promise<string[]> => [
     <p v-if="error" class="message message--error" role="alert">{{ error }}</p>
     <form id="training-form" @submit.prevent="emit('save', draft)">
       <div class="field">
-        <label for="training-title">Intitulé</label>
-        <input v-if="degree" id="training-title" v-model="draft.title" required maxlength="200" />
+        <label :for="TITLE_ID">Intitulé</label>
+        <input v-if="degree" :id="TITLE_ID" v-model="draft.title" required maxlength="200" />
         <ComboboxInput
           v-else
-          id="training-title"
+          :id="TITLE_ID"
           v-model="draft.title"
           :suggest="suggestTitles"
           placeholder="Commencez à taper"

@@ -91,7 +91,7 @@ const PAGES: Record<EditorSection, RouteName> = {
 /** Goes to the page of a section of the sheet. */
 function pick(section: EditorSection): void {
   const hash = section === 'aiExpertise' ? '#ai-expertise' : ''
-  void router.push({ name: PAGES[section], hash })
+  router.push({ name: PAGES[section], hash })
 }
 
 /** Goes to the experience shown this many cards down the sheet, which lists the missions first. */
@@ -100,8 +100,7 @@ function pickExperience(rank: number): void {
   const found = (['mission', 'previous'] as const).flatMap((kind) =>
     experiencesOf(experiences, kind),
   )[rank]
-  if (found)
-    void router.push({ name: RouteName.MyCareer, query: { experience: String(found.index) } })
+  if (found) router.push({ name: RouteName.MyCareer, query: { experience: String(found.index) } })
 }
 
 /** Declares the saved CV still accurate, or reads it again if it was changed elsewhere. */

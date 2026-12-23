@@ -58,8 +58,10 @@ export const masterPdfName = (names: { lastName: string; firstName: string }): s
   `${fileName(names.lastName)}-${fileName(names.firstName)}-CV.pdf`
 
 /** File name of the PDF of a version, without the characters a file name cannot hold. */
-export const pdfName = (version: CvVersion): string =>
-  `${fileName(`${version.content.lastName}-${version.name}`)}.pdf`
+export const pdfName = (version: CvVersion): string => {
+  const base = `${version.content.lastName}-${version.name}`
+  return `${fileName(base)}.pdf`
+}
 
 /** Creates the HTTP handlers of the CVs and versions. */
 export const createCvController = (service: CvService): CvController => ({

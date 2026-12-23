@@ -15,7 +15,7 @@ export function useDraftShortcuts(actions: {
     const key = event.key.toLowerCase()
     if (key === 's') {
       event.preventDefault()
-      void actions.save()
+      actions.save()
       return
     }
     const back = key === 'z' && !event.shiftKey
@@ -25,7 +25,8 @@ export function useDraftShortcuts(actions: {
       target.matches('input:not([type=checkbox]), textarea') || target.isContentEditable
     if (typing || !(back || forth)) return
     event.preventDefault()
-    void (back ? actions.undo() : actions.redo())
+    if (back) actions.undo()
+    else actions.redo()
   }
   onMounted(() => document.addEventListener('keydown', onKeydown))
   onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))

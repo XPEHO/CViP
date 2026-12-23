@@ -37,7 +37,9 @@ watch(
   (value) => {
     // What the fields already say stays as typed, half a year included.
     if (value.slice(0, 7) === typed()) return
-    ;[year.value = '', month.value = ''] = value.split('-')
+    const [typedYear = '', typedMonth = ''] = value.split('-')
+    year.value = typedYear
+    month.value = typedMonth
   },
   { immediate: true },
 )

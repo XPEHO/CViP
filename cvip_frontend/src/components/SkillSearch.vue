@@ -104,9 +104,9 @@ function submit(): void {
         autocomplete="off"
         placeholder="Commencez à taper : Kafka, Scrum…"
       />
-      <p class="visually-hidden" role="status">
+      <output class="visually-hidden">
         {{ found ? countOf(found.length, 'résultat', 'résultats') : '' }}
-      </p>
+      </output>
       <p v-if="failed" class="message message--error" role="alert">
         Le référentiel des compétences ne répond pas.
       </p>
