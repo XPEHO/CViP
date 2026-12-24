@@ -72,42 +72,48 @@ function onClick(event: Event): void {
   clicked = (event.target as Element).closest?.<HTMLElement>('button, a') ?? null
 }
 
-/** Shows the window as modal (the page behind becomes inert), on the element marked `data-autofocus` or its first field, or closes it. */
+/** Shows the window as modal (the page behind becomes inert), on the element marked `data-autofocus` or its first field. */
+async function show(element: HTMLDialogElement): Promise<void> {
+  touched = false
+  asking.value = false
+  // Its hidden button would otherwise be the one found below, which cannot take the focus.
+  asked.value = false
+  const active = document.activeElement as HTMLElement | null
+  // WebKit gives the focus to what surrounds the clicked button, or to nothing.
+  opener = active === document.body || active?.contains(clicked) ? clicked : active
+  element.showModal()
+  await nextTick()
+  // Of a group of radio buttons, the keyboard reaches the chosen one only.
+  const target =
+    element.querySelector<HTMLElement>('[data-autofocus]') ??
+    element.querySelector<HTMLElement>(
+      '.dialog__body :is(input:not([type=radio]), input:checked, select, textarea):not(:disabled)',
+    )
+  target?.focus()
+}
+
+/** Closes the window and gives the focus back. */
+async function hide(element: HTMLDialogElement): Promise<void> {
+  if (asking.value) {
+    // Left open inside a closed window, the question would block the page without being seen.
+    asking.value = false
+    await nextTick()
+    if (props.open) return
+  }
+  // The page may already have moved the focus where it matters: then it stays there.
+  const held = element.contains(document.activeElement) || document.activeElement === document.body
+  element.close()
+  // What opened the window may be gone, with the access it cut: the focus then goes to the page.
+  if (held) (opener?.isConnected ? opener : document.getElementById('contenu'))?.focus()
+  opener = null
+}
+
+/** Brings the window in line with `open`. */
 async function sync(open: boolean): Promise<void> {
   const element = dialog.value
-  if (!element) return
-  if (open && !element.open) {
-    touched = false
-    asking.value = false
-    // Its hidden button would otherwise be the one found below, which cannot take the focus.
-    asked.value = false
-    const active = document.activeElement as HTMLElement | null
-    // WebKit gives the focus to what surrounds the clicked button, or to nothing.
-    opener = active === document.body || active?.contains(clicked) ? clicked : active
-    element.showModal()
-    await nextTick()
-    // Of a group of radio buttons, the keyboard reaches the chosen one only.
-    const target =
-      element.querySelector<HTMLElement>('[data-autofocus]') ??
-      element.querySelector<HTMLElement>(
-        '.dialog__body :is(input:not([type=radio]), input:checked, select, textarea):not(:disabled)',
-      )
-    target?.focus()
-  } else if (!open && element.open) {
-    if (asking.value) {
-      // Left open inside a closed window, the question would block the page without being seen.
-      asking.value = false
-      await nextTick()
-      if (props.open) return
-    }
-    // The page may already have moved the focus where it matters: then it stays there.
-    const held =
-      element.contains(document.activeElement) || document.activeElement === document.body
-    element.close()
-    // What opened the window may be gone, with the access it cut: the focus then goes to the page.
-    if (held) (opener?.isConnected ? opener : document.getElementById('contenu'))?.focus()
-    opener = null
-  }
+  // Nothing to do when it already is.
+  if (!element || element.open === open) return
+  await (open ? show(element) : hide(element))
 }
 
 /** Tells the page about a window the browser closed by itself: a repeated Escape may skip `cancel`. */

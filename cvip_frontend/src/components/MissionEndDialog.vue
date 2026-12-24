@@ -21,8 +21,8 @@ watch(
   (mission) => {
     if (!mission) return
     // Today, unless the mission has not started yet: it cannot end before.
-    const today = localDate(new Date())
-    endOn.value = today < mission.start_on ? mission.start_on : today
+    endOn.value = localDate(new Date())
+    if (endOn.value < mission.start_on) endOn.value = mission.start_on
   },
   { immediate: true },
 )
