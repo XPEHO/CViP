@@ -23,6 +23,9 @@ FROM nginxinc/nginx-unprivileged:1.31-alpine@sha256:b5047b9b76845eac124358373c68
 
 # Backend URL that /api/* is proxied to (substituted at startup)
 ENV BACKEND_URL=http://backend:3000
+# Address or range of a proxy in front of nginx whose X-Forwarded-For is believed. The default
+# changes nothing when nginx is reached directly.
+ENV TRUSTED_PROXY=127.0.0.1
 
 COPY cvip_frontend/nginx/default.conf.template /etc/nginx/templates/
 COPY --from=build /app/cvip_frontend/dist /usr/share/nginx/html

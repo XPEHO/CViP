@@ -50,6 +50,10 @@ Toute route exige une session : le premier administrateur se crée avec le scrip
 SEED_ADMIN_PASSWORD='<mot de passe>' npm run seed:admin -w cvip_backend -- admin@exemple.fr
 ```
 
+## Déploiement
+
+CViP tourne sur le VPS XPEHO à partir des images que `cd.yml` publie sur GHCR. Publier une version et mettre à jour le serveur : [doc/deploiement.md](doc/deploiement.md).
+
 ## Scripts
 
 | Commande                     | Description                                                             |
