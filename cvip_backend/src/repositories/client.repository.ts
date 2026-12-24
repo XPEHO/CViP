@@ -3,6 +3,7 @@ import { IsNull, Not } from 'typeorm'
 import type { DataSource, EntityManager, SelectQueryBuilder } from 'typeorm'
 import { Client, ClientContact as ClientContactRow } from '../entities/Client.ts'
 import type { CitationRule } from '../entities/Client.ts'
+import { Project } from '../entities/Project.ts'
 import { Sector } from '../entities/Sector.ts'
 import { User } from '../entities/User.ts'
 import type { UserRole } from '../entities/roles.ts'
@@ -67,6 +68,8 @@ export interface ClientSummary {
   ownerId: string
   ownerName: string
   contactCount: number
+  /** Number of projects of the client. */
+  projectCount: number
   archivedAt: Date | null
 }
 
@@ -77,7 +80,7 @@ export interface ClientPage {
 }
 
 /** Client with its sector, its owner and its contacts. */
-export interface ClientDetail extends Omit<ClientSummary, 'contactCount'> {
+export interface ClientDetail extends Omit<ClientSummary, 'contactCount' | 'projectCount'> {
   siret: string | null
   address: string | null
   postalCode: string | null
@@ -195,7 +198,17 @@ const applyFilter = (
   { q, sectorId, ownerId, includeArchived }: ClientFilter,
 ): SelectQueryBuilder<Client> => {
   if (!includeArchived) query.andWhere('c.archivedAt IS NULL')
-  if (q) query.andWhere('c.name ILIKE :q', { q: `%${escapeLike(q)}%` })
+  if (q) {
+    // A SIRET is stored as digits only, and often typed in groups.
+    const digits = q.replaceAll(/\s+/g, '')
+    const bySiret = /^\d+$/.test(digits)
+    query.andWhere(
+      `(c.name ILIKE :q
+        OR EXISTS (SELECT 1 FROM sector qs WHERE qs.id = c.sector_id AND qs.name_fr ILIKE :q)
+        ${bySiret ? 'OR c.siret LIKE :siret' : ''})`,
+      { q: `%${escapeLike(q)}%`, ...(bySiret && { siret: `%${digits}%` }) },
+    )
+  }
   if (sectorId) query.andWhere('c.sectorId = :sectorId', { sectorId })
   if (ownerId) query.andWhere('c.ownerId = :ownerId', { ownerId })
   return query
@@ -221,16 +234,21 @@ export const createClientRepository = (dataSource: DataSource): ClientRepository
       .addSelect(accountLabel('o'), 'ownerName')
       .addSelect('c.archivedAt', 'archivedAt')
 
-  /** Query of the rows of the list: the shared columns and the number of contacts. */
+  /** Query of the rows of the list: the shared columns and the numbers of contacts and of projects. */
   const selectSummaries = () =>
-    selectBase().addSelect(
-      (sub) =>
-        sub
-          .select('cast(count(*) as int)')
-          .from(ClientContactRow, 'cc')
-          .where('cc.clientId = c.id'),
-      'contactCount',
-    )
+    selectBase()
+      .addSelect(
+        (sub) =>
+          sub
+            .select('cast(count(*) as int)')
+            .from(ClientContactRow, 'cc')
+            .where('cc.clientId = c.id'),
+        'contactCount',
+      )
+      .addSelect(
+        (sub) => sub.select('cast(count(*) as int)').from(Project, 'p').where('p.clientId = c.id'),
+        'projectCount',
+      )
 
   /** Query of a sheet: the shared columns and the other ones of the client. */
   const selectDetails = () =>

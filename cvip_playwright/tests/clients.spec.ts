@@ -53,6 +53,7 @@ const row = (values: Record<string, unknown> = {}) => ({
   owner_id: 'u-commercial',
   owner_name: 'Sophie Exemple',
   contact_count: 2,
+  project_count: 1,
   archived_at: null,
   ...values,
 })
@@ -65,149 +66,158 @@ const REFERENCES: MockRoutes = {
   'GET /sectors': { json: SECTORS },
   'GET /clients/owners': { json: OWNERS },
   'GET /projects': { json: { items: [], total: 0 } },
+  'GET /shares': { json: { items: [], total: 0 } },
+  'GET /clients': { json: { items: [row()], total: 1 } },
 }
 
-test.describe('liste des clients', () => {
-  test('liste les clients avec leur secteur, leur ville, leur responsable et leurs contacts', async ({
-    page,
-  }) => {
-    await openAs(
-      page,
-      user('commercial'),
-      {
-        ...REFERENCES,
-        'GET /clients': {
-          json: pageOf([
-            row(),
-            row({
-              id: 'c2',
-              name: 'Transports Fictifs',
-              sector_id: null,
-              sector_name: null,
-              city: null,
-              owner_name: 'Alex Fictif',
-              contact_count: 0,
-              archived_at: '2026-06-01T00:00:00Z',
-            }),
-          ]),
-        },
-      },
-      '/clients',
-    )
+/** Project of the client, as the list of projects sends it. */
+const project = {
+  id: 'j1',
+  name: 'Refonte du portail',
+  client_id: 'c1',
+  client_name: 'Banque Ouest',
+  start_on: '2026-02-01',
+  end_on: null,
+  status: 'ongoing',
+  consultant_count: 1,
+  consultants: [{ id: 'k1', name: 'Camille Exemple' }],
+  skills: [],
+}
 
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Clients')
-    await expect(page.getByText('2 clients')).toBeVisible()
-    const rows = page.getByRole('row')
-    await expect(rows).toHaveCount(3)
-    await expect(rows.nth(1)).toContainText('Banque Ouest')
-    await expect(rows.nth(1)).toContainText('Banque et assurance · Nantes')
-    await expect(rows.nth(1)).toContainText('Sophie Exemple')
-    await expect(rows.nth(2)).toContainText('Archivé')
-    await expect(page.getByRole('link', { name: 'Banque Ouest' })).toHaveAttribute(
-      'href',
-      '/clients/c1',
-    )
-    await expect(page.getByRole('navigation', { name: 'Navigation principale' })).toContainText(
-      'Clients',
-    )
+/** Opens « Clients et projets » as a commercial. */
+const open = (
+  page: Parameters<typeof openAs>[0],
+  routes: MockRoutes = {},
+  path = '/clients',
+  values: Record<string, unknown> = {},
+) =>
+  openAs(
+    page,
+    user('commercial'),
+    { ...REFERENCES, 'GET /clients/:id': { json: sheet(values) }, ...routes },
+    path,
+  )
+
+/** Fails when the page is wider than the screen. */
+async function expectNoOverflow(page: Parameters<typeof openAs>[0]): Promise<void> {
+  const [viewport, content] = await page.evaluate<number[]>(
+    '[innerWidth, document.documentElement.scrollWidth]',
+  )
+  expect(content).toBeLessThanOrEqual(viewport!)
+}
+
+/** A screen wide enough for the sheet beside the list, and one where it unfolds in it. */
+const WIDE = { width: 1280, height: 720 }
+const NARROW = { width: 390, height: 664 }
+
+/** Row of a client in the list, which its sheet unfolds under. */
+const clientRow = (page: Parameters<typeof openAs>[0], id: string) =>
+  page.locator(`.clients li > a:has(b:text-is("Client ${id}"))`)
+
+/** Forty clients, each with a sheet taller than a small screen. */
+const MANY: MockRoutes = {
+  'GET /clients': {
+    json: pageOf(
+      Array.from({ length: 40 }, (_, i) => row({ id: `c${i + 1}`, name: `Client ${i + 1}` })),
+    ),
+  },
+  'GET /clients/:id': ({ params }: MockContext) => ({
+    json: sheet({ id: params.id, name: `Client ${params.id!.slice(1)}` }),
+  }),
+  'GET /projects': {
+    json: pageOf(Array.from({ length: 12 }, (_, i) => ({ ...project, id: `j${i}` }))),
+  },
+}
+
+/** Shows a part of the sheet of the client. */
+const show = (page: Parameters<typeof openAs>[0], name: string) =>
+  page.getByRole('group', { name: 'Rubrique du client' }).getByText(name).click()
+
+test.describe('liste des clients', () => {
+  test('montre les clients et la fiche du premier sur un grand écran', async ({ page }) => {
+    await page.setViewportSize(WIDE)
+    await open(page, {
+      'GET /clients': {
+        json: pageOf([
+          row(),
+          row({
+            id: 'c2',
+            name: 'Transports Fictifs',
+            sector_name: null,
+            project_count: 0,
+            archived_at: '2026-06-01T00:00:00Z',
+          }),
+        ]),
+      },
+    })
+
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Clients et projets')
+    const list = page.getByRole('list', { name: 'Clients' })
+    await expect(list.getByRole('link').first()).toContainText('Banque et assurance, 1 projet')
+    await expect(list.getByRole('link').nth(1)).toContainText('archivé')
+    await expect(list.getByRole('link').first()).toHaveAttribute('aria-current', 'true')
+    await expect(page.getByRole('heading', { level: 2, name: 'Banque Ouest' })).toBeVisible()
+  })
+
+  test('cherche pendant la saisie et garde la liste d’un client à l’autre', async ({ page }) => {
+    const queries: string[] = []
+    await open(page, {
+      'GET /clients': ({ query }: MockContext) => {
+        queries.push(query.toString())
+        return {
+          json: pageOf([row(), row({ id: 'c2', name: 'Transports Fictifs' })]),
+        }
+      },
+    })
+
+    await page.getByLabel('Client, secteur ou SIRET').fill('a')
+    await page.getByLabel('Mes clients uniquement').check()
+    await expect.poll(() => queries.at(-1)).toBe('q=a&mine=true')
+    await page.getByRole('link', { name: 'Transports Fictifs' }).click()
+    await expect(page).toHaveURL('/clients/c2')
+    await expect(page.getByLabel('Client, secteur ou SIRET')).toHaveValue('a')
   })
 
   test('annonce une liste vide', async ({ page }) => {
-    await openAs(
-      page,
-      user('commercial'),
-      { ...REFERENCES, 'GET /clients': { json: pageOf([]) } },
-      '/clients',
-    )
-    await expect(page.getByText('Aucun client trouvé.')).toBeVisible()
-    await expect(page.getByText('0 client')).toBeVisible()
+    await open(page, { 'GET /clients': { json: pageOf([]) } })
+    await expect(page.getByText('Aucun client.')).toBeVisible()
   })
 
-  test('envoie les filtres posés au serveur', async ({ page }) => {
-    const queries: string[] = []
-    await openAs(
-      page,
-      user('commercial'),
-      {
-        ...REFERENCES,
-        'GET /clients': ({ query }: MockContext) => {
-          queries.push(query.toString())
-          return { json: pageOf([row()]) }
-        },
-      },
-      '/clients',
-    )
-
-    await page.getByLabel('Rechercher').fill('banque')
-    await page.getByLabel('Secteur').selectOption('s1')
-    await page.getByLabel('Mes clients uniquement').check()
-    await page.getByLabel('Afficher les clients archivés').check()
-    await page.getByRole('button', { name: 'Rechercher' }).click()
-
-    await expect
-      .poll(() => queries.at(-1))
-      .toBe('q=banque&sector_id=s1&mine=true&include_archived=true')
-    expect(queries[0]).toBe('')
-  })
-
-  test('charge les clients par pages et met le focus sur le premier client ajouté', async ({
-    page,
-  }) => {
-    const queries: string[] = []
-    await openAs(
-      page,
-      user('commercial'),
-      {
-        ...REFERENCES,
-        'GET /clients': ({ query }: MockContext) => {
-          queries.push(query.toString())
-          return query.get('offset') === '1'
-            ? { json: pageOf([row({ id: 'c2', name: 'Transports Fictifs' })], 2) }
-            : { json: pageOf([row()], 2) }
-        },
-      },
-      '/clients',
-    )
-
-    await expect(page.getByText('2 clients')).toBeVisible()
-    await expect(page.getByRole('row')).toHaveCount(2)
+  test('charge les clients par pages et met le focus sur le premier ajouté', async ({ page }) => {
+    await open(page, {
+      'GET /clients': ({ query }: MockContext) =>
+        query.get('offset') === '1'
+          ? { json: pageOf([row({ id: 'c2', name: 'Transports Fictifs' })], 2) }
+          : { json: pageOf([row()], 2) },
+    })
     await page.getByRole('button', { name: 'Afficher plus de clients' }).click()
-
-    await expect(page.getByRole('row')).toHaveCount(3)
     await expect(page.getByRole('link', { name: 'Transports Fictifs' })).toBeFocused()
-    await expect(page.getByRole('button', { name: 'Afficher plus de clients' })).toHaveCount(0)
-    expect(queries).toEqual(['', 'offset=1'])
   })
 
-  test('crée un client puis ouvre sa fiche', async ({ page }) => {
-    const calls = await openAs(
-      page,
-      user('commercial'),
-      {
-        ...REFERENCES,
-        'GET /clients': { json: pageOf([row()]) },
-        'POST /clients': ({ body }) => ({
-          status: 201,
-          json: sheet({ id: 'c9', ...(body as object), contacts: [] }),
-        }),
-        'GET /clients/:id': { json: sheet({ id: 'c9', name: 'Nouveau Client', contacts: [] }) },
-      },
-      '/clients',
-    )
+  test('crée un client dans une fenêtre puis ouvre sa fiche', async ({ page }) => {
+    const calls = await open(page, {
+      'POST /clients': ({ body }) => ({
+        status: 201,
+        json: sheet({ id: 'c9', ...(body as object), contacts: [] }),
+      }),
+      'GET /clients/:id': { json: sheet({ id: 'c9', name: 'Nouveau Client', contacts: [] }) },
+    })
 
     await page.getByRole('button', { name: 'Nouveau client' }).click()
-    await expect(page.getByRole('heading', { name: 'Nouveau client', level: 2 })).toBeFocused()
-    await expect(page.getByLabel('Responsable d’affaires')).toHaveValue('u-commercial')
-    await page.getByLabel('Raison sociale').fill('Nouveau Client')
-    await page.getByLabel('SIRET (facultatif)').fill('123 456 789 00012')
-    await page.getByLabel('Secteur (facultatif)').selectOption('s2')
-    await page.getByLabel('Ville (facultatif)').fill('Lille')
-    await page.getByLabel('Présentation sur les CV').selectOption('Anonymisé')
-    await page.getByLabel('Libellé anonymisé').fill('Banque régionale')
-    await page.getByRole('button', { name: 'Créer le client' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Nouveau client' })
+    await expect(dialog.getByLabel('Raison sociale')).toBeFocused()
+    await expect(dialog.getByLabel('Responsable d’affaires')).toHaveValue('u-commercial')
+    await dialog.getByLabel('Raison sociale').fill('Nouveau Client')
+    await dialog.getByLabel('SIRET (facultatif)').fill('123 456 789 00012')
+    await dialog.getByLabel('Secteur (facultatif)').selectOption('s2')
+    await dialog.getByLabel('Ville (facultatif)').fill('Lille')
+    await dialog.getByText('Anonymisé').click()
+    await dialog.getByLabel('Libellé affiché à la place').fill('Banque régionale')
+    await expectNoA11yViolations(page)
+    await dialog.getByRole('button', { name: 'Créer le client' }).click()
 
     await expect(page).toHaveURL('/clients/c9')
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Nouveau Client')
+    await expect(page.getByRole('heading', { level: 2, name: 'Nouveau Client' })).toBeVisible()
     expect(calls.find((call) => call.method === 'POST')?.body).toEqual({
       name: 'Nouveau Client',
       siret: '123 456 789 00012',
@@ -215,7 +225,7 @@ test.describe('liste des clients', () => {
       address: null,
       postal_code: null,
       city: 'Lille',
-      country: null,
+      country: 'France',
       email_domain: null,
       citation_rule: 'anonymized',
       anonymized_label: 'Banque régionale',
@@ -223,233 +233,386 @@ test.describe('liste des clients', () => {
     })
   })
 
-  test('affiche la raison du refus d’un nom déjà pris et garde le formulaire', async ({ page }) => {
-    await openAs(
+  test('se quitte par un clic à côté, sans perdre la saisie en silence', async ({ page }) => {
+    await open(page)
+    await page.getByRole('button', { name: 'Nouveau client' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Nouveau client' })
+    await expect(dialog).toBeVisible()
+    await page.mouse.click(5, 5)
+    await expect(dialog).toBeHidden()
+
+    await page.getByRole('button', { name: 'Nouveau client' }).click()
+    await dialog.getByLabel('Raison sociale').fill('Nouveau Client')
+    await page.mouse.click(5, 5)
+    const question = page.getByRole('dialog', { name: 'Quitter sans enregistrer ?' })
+    await expect(question).toContainText('ne sont pas enregistrées')
+    await expectNoA11yViolations(page)
+    await question.getByRole('button', { name: 'Continuer la saisie' }).click()
+    await expect(dialog.getByLabel('Raison sociale')).toHaveValue('Nouveau Client')
+
+    await page.keyboard.press('Escape')
+    await question.getByRole('button', { name: 'Ne pas enregistrer' }).click()
+    await expect(dialog).toBeHidden()
+  })
+
+  test('se rouvre sur son premier champ après avoir demandé que faire de la saisie', async ({
+    page,
+  }) => {
+    await open(page)
+    const dialog = page.getByRole('dialog', { name: 'Nouveau client' })
+    await page.getByRole('button', { name: 'Nouveau client' }).click()
+    await dialog.getByLabel('Raison sociale').fill('Nouveau Client')
+    await page.keyboard.press('Escape')
+    await page.getByRole('button', { name: 'Ne pas enregistrer' }).click()
+    await expect(dialog).toBeHidden()
+
+    await page.getByRole('button', { name: 'Nouveau client' }).click()
+    await expect(dialog.getByLabel('Raison sociale')).toBeFocused()
+  })
+
+  test('rend la page quand l’enregistrement finit pendant la question', async ({ page }) => {
+    await open(
       page,
-      user('commercial'),
-      {
-        ...REFERENCES,
-        'GET /clients': { json: pageOf([row()]) },
-        'POST /clients': {
-          status: 409,
-          json: {
-            code: 'CLIENT_DUPLICATE',
-            message: 'Un client porte déjà ce nom (il est peut-être archivé).',
-          },
+      { 'PATCH /clients/:id': ({ body }) => ({ json: sheet(body as Record<string, unknown>) }) },
+      '/clients/c1',
+    )
+    let release: () => void = () => undefined
+    const held = new Promise<void>((resolve) => (release = resolve))
+    await page.route('**/api/clients/c1', async (route) => {
+      if (route.request().method() === 'PATCH') await held
+      await route.fallback()
+    })
+    await page.getByRole('button', { name: 'Modifier', exact: true }).click()
+    await page.getByLabel('Ville (facultatif)').fill('Lille')
+    await page.getByRole('button', { name: 'Enregistrer' }).click()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog', { name: 'Quitter sans enregistrer ?' })).toBeVisible()
+    release()
+
+    await expect(page.getByText('Client enregistré')).toBeVisible()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await show(page, 'Fiche')
+    await expect(page.getByText('123 456 789 00012')).toBeVisible()
+  })
+
+  test('garde la fiche à l’écran quand on choisit un client loin dans la liste', async ({
+    page,
+  }) => {
+    await page.setViewportSize(WIDE)
+    await open(page, MANY)
+    const title = (name: string) => page.getByRole('heading', { level: 2, name, exact: true })
+    await expect(title('Client 1')).toBeInViewport()
+    await clientRow(page, '40').click()
+    await expect(title('Client 40')).toBeInViewport({ ratio: 1 })
+  })
+
+  test('garde la fenêtre sur un nom déjà pris', async ({ page }) => {
+    await open(page, {
+      'POST /clients': {
+        status: 409,
+        json: {
+          code: 'CLIENT_DUPLICATE',
+          message: 'Un client porte déjà ce nom (il est peut-être archivé).',
         },
       },
-      '/clients',
-    )
+    })
 
     await page.getByRole('button', { name: 'Nouveau client' }).click()
     await page.getByLabel('Raison sociale').fill('Banque Ouest')
     await page.getByRole('button', { name: 'Créer le client' }).click()
 
-    await expect(page.getByRole('status')).toContainText('porte déjà ce nom')
+    await expect(page.getByRole('alert')).toContainText('porte déjà ce nom')
     await expect(page.getByLabel('Raison sociale')).toHaveValue('Banque Ouest')
     await expectNoA11yViolations(page)
-  })
-
-  test('tient dans un écran de 320 px de large', async ({ page }) => {
-    await page.setViewportSize({ width: 320, height: 800 })
-    await openAs(
-      page,
-      user('commercial'),
-      { ...REFERENCES, 'GET /clients': { json: pageOf([row()]) } },
-      '/clients',
-    )
-
-    await page.getByRole('button', { name: 'Nouveau client' }).click()
-    await expect(page.getByRole('region', { name: 'Clients' })).toHaveAttribute('tabindex', '0')
-    const [viewport, content] = await page.evaluate<number[]>(
-      '[innerWidth, document.documentElement.scrollWidth]',
-    )
-    expect(content).toBeLessThanOrEqual(viewport!)
   })
 
   test('renvoie à l’accueil un rôle qui ne gère pas les clients', async ({ page }) => {
     await openAs(page, user('hr'), { 'GET /consultants': { json: [] } }, '/clients')
     await expect(page).toHaveURL('/consultants')
+  })
+})
+
+test.describe('fiche dépliée sous la ligne, sur un écran étroit', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.setViewportSize(NARROW)
+  })
+
+  test('se déplie sous la ligne touchée puis se replie', async ({ page }) => {
+    await open(page, MANY)
+    const first = clientRow(page, '1')
+    await expect(first).toHaveAttribute('aria-expanded', 'false')
+    await expect(page.getByRole('button', { name: 'Modifier', exact: true })).toHaveCount(0)
+
+    await clientRow(page, '2').click()
+    await expect(page).toHaveURL('/clients/c2')
+    await expect(clientRow(page, '2')).toHaveAttribute('aria-expanded', 'true')
+    const unfolded = page.locator('.clients li:nth-child(2)')
+    await expect(unfolded.getByRole('button', { name: 'Modifier', exact: true })).toBeVisible()
+    await expect(unfolded.getByRole('link', { name: 'Refonte du portail' }).first()).toBeVisible()
+    await expectNoOverflow(page)
+    await expectNoA11yViolations(page)
+
+    await clientRow(page, '2').click()
+    await expect(page).toHaveURL('/clients')
+    await expect(clientRow(page, '2')).toHaveAttribute('aria-expanded', 'false')
+    await expect(page.getByRole('button', { name: 'Modifier', exact: true })).toHaveCount(0)
+  })
+
+  test('ramène en vue la ligne choisie quand une fiche se replie au-dessus', async ({ page }) => {
+    await open(page, MANY)
+    await clientRow(page, '1').click()
+    await expect(page.getByRole('link', { name: 'Refonte du portail' })).toHaveCount(12)
+    // Far below the row of the first client: folding its sheet moves this row out of the screen.
+    await clientRow(page, '2').click()
+    await expect(page).toHaveURL('/clients/c2')
+    await expect(clientRow(page, '2')).toBeInViewport({ ratio: 1 })
     await expect(
-      page.getByRole('navigation', { name: 'Navigation principale' }).getByText('Clients'),
-    ).toHaveCount(0)
+      page.locator('.clients li:nth-child(2)').getByRole('button', { name: 'Modifier' }),
+    ).toBeInViewport()
+  })
+
+  test('se déplie et se replie au clavier, le focus restant sur la ligne', async ({ page }) => {
+    await open(page, MANY)
+    const second = clientRow(page, '2')
+    await second.focus()
+    await page.keyboard.press('Enter')
+    await expect(second).toHaveAttribute('aria-expanded', 'true')
+    await expect(
+      page.locator('.clients li:nth-child(2)').getByRole('button', { name: 'Modifier' }),
+    ).toBeVisible()
+    await expect(second).toBeFocused()
+
+    await page.keyboard.press('Enter')
+    await expect(second).toHaveAttribute('aria-expanded', 'false')
+    await expect(second).toBeFocused()
+  })
+
+  test('ne montre pas la fiche quittée sous la ligne suivante', async ({ page }) => {
+    await open(page, MANY, '/clients/c1')
+    let release: () => void = () => undefined
+    const held = new Promise<void>((resolve) => (release = resolve))
+    await page.route('**/api/clients/c2', async (route) => {
+      await held
+      await route.fallback()
+    })
+    await clientRow(page, '2').click()
+    const unfolded = page.locator('.clients li:nth-child(2)')
+    await expect(unfolded.getByText('Chargement…')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Modifier', exact: true })).toBeHidden()
+    release()
+    await expect(unfolded.getByRole('button', { name: 'Modifier', exact: true })).toBeVisible()
+  })
+
+  test('change de largeur sans perdre la saisie d’une fenêtre ouverte', async ({ page }) => {
+    await open(page, {}, '/clients/c1')
+    await page.getByRole('button', { name: 'Modifier', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'Modifier le client' })
+    await dialog.getByLabel('Ville (facultatif)').fill('Lille')
+
+    for (const size of [WIDE, NARROW]) {
+      await page.setViewportSize(size)
+      await expect(page.locator('.clients li .sheet')).toHaveCount(size === WIDE ? 0 : 1)
+      await expect(dialog.getByLabel('Ville (facultatif)')).toHaveValue('Lille')
+      // Still a modal window: the page behind it stays out of reach.
+      expect(await dialog.evaluate((element) => element.matches(':modal'))).toBe(true)
+    }
+  })
+
+  test('garde sous la liste la fiche d’un client qui n’y est pas', async ({ page }) => {
+    await open(page, { 'GET /clients': { json: pageOf([]) } }, '/clients/c1')
+    await expect(page.getByRole('heading', { level: 2, name: 'Banque Ouest' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Modifier', exact: true })).toBeVisible()
   })
 })
 
 test.describe('fiche client', () => {
-  /** Opens the sheet of the client `c1` with the routes of the writes given. */
-  const openSheet = (
-    page: Parameters<typeof openAs>[0],
-    routes: MockRoutes = {},
-    values: Record<string, unknown> = {},
-  ) =>
-    openAs(
+  test('montre les projets, les contacts, les partages et le compte', async ({ page }) => {
+    await open(
       page,
-      user('commercial'),
-      { ...REFERENCES, 'GET /clients/:id': { json: sheet(values) }, ...routes },
-      '/clients/c1',
-    )
-
-  test('affiche le compte et les contacts du client', async ({ page }) => {
-    await openSheet(page)
-
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Banque Ouest')
-    await expect(page.getByText('Client depuis 2024')).toBeVisible()
-    const account = page.getByRole('region', { name: 'Compte' })
-    await expect(account).toContainText('Sophie Exemple')
-    await expect(account).toContainText('123 456 789 00012')
-    await expect(account).toContainText('44000 Nantes')
-    await expect(account).toContainText('banque-ouest.example')
-    const contacts = page.getByRole('region', { name: 'Contacts' })
-    await expect(contacts).toContainText('Responsable achats')
-    await expect(contacts.getByRole('link', { name: 'alex@banque-ouest.example' })).toHaveAttribute(
-      'href',
-      'mailto:alex@banque-ouest.example',
-    )
-    await expect(contacts.getByRole('link', { name: '+33 1 23 45 67 89' })).toHaveAttribute(
-      'href',
-      'tel:+33123456789',
-    )
-    await expect(page.getByRole('navigation', { name: 'Fil d’Ariane' })).toContainText('Clients')
-  })
-
-  test('liste les projets du client et ouvre le formulaire d’un nouveau', async ({ page }) => {
-    await openSheet(page, {
-      'GET /projects': {
-        json: {
-          items: [
-            {
-              id: 'j1',
-              name: 'Refonte du portail',
-              client_id: 'c1',
-              client_name: 'Banque Ouest',
-              start_on: '2026-02-01',
-              end_on: null,
-              status: 'ongoing',
-              consultant_count: 2,
-              skills: [],
-            },
-          ],
-          total: 1,
+      {
+        'GET /projects': { json: { items: [project], total: 1 } },
+        'GET /shares': {
+          json: {
+            items: [
+              {
+                id: 's1',
+                expires_at: '2099-01-05T12:00:00Z',
+                allow_download: false,
+                revoked_at: null,
+                created_at: '2026-12-01T12:00:00Z',
+                recipients: [],
+                version: { id: 'v1', name: 'Appel d’offres', status: 'sent' },
+                consultant: { id: 'k1', first_name: 'Camille', last_name: 'Exemple' },
+                client: { id: 'c1', name: 'Banque Ouest' },
+              },
+            ],
+            total: 1,
+          },
         },
       },
-      'GET /projects/skills': { json: [] },
-      'GET /clients': { json: pageOf([row()]) },
-    })
-    const projects = page.getByRole('region', { name: 'Projets chez ce client' })
-    await expect(projects).toContainText('2 consultants')
-    await expect(projects.getByRole('link', { name: 'Refonte du portail' })).toHaveAttribute(
+      '/clients/c1',
+    )
+    await expect(page.getByRole('link', { name: 'Refonte du portail' })).toHaveAttribute(
       'href',
       '/projets/j1',
     )
+    await expect(page.getByText('01/02/2026 – sans date de fin')).toBeVisible()
+    await expect(page.getByText('Sur les CV : le nom du client est affiché.')).toBeVisible()
     await expectNoA11yViolations(page)
-    await projects.getByRole('link', { name: 'Créer un projet' }).click()
-    await expect(page.getByRole('heading', { name: 'Nouveau projet' })).toBeFocused()
-    await expect(page.getByLabel('Client', { exact: true }).first()).toHaveValue('c1')
+
+    await show(page, 'Contacts')
+    await expect(page.getByRole('link', { name: '+33 1 23 45 67 89' })).toHaveAttribute(
+      'href',
+      'tel:+33123456789',
+    )
+    await expectNoA11yViolations(page)
+    await show(page, 'Partages')
+    await expect(page.getByText('Jusqu’au 05/01/2099')).toBeVisible()
+    await expectNoA11yViolations(page)
+    await show(page, 'Fiche')
+    await expect(page.getByText('123 456 789 00012')).toBeVisible()
+    await expect(page.getByText('2024')).toBeVisible()
+  })
+
+  test('crée un projet pour ce client depuis sa fiche', async ({ page }) => {
+    await open(page, {}, '/clients/c1')
+    await page.getByRole('button', { name: 'Créer un projet' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Nouveau projet' })
+    await expect(dialog.getByLabel('Client', { exact: true })).toHaveValue('c1')
   })
 
   test('modifie la fiche', async ({ page }) => {
-    const calls = await openSheet(page, {
-      'PATCH /clients/:id': ({ body }) => ({ json: sheet(body as Record<string, unknown>) }),
-    })
+    const calls = await open(
+      page,
+      { 'PATCH /clients/:id': ({ body }) => ({ json: sheet(body as Record<string, unknown>) }) },
+      '/clients/c1',
+    )
 
     await page.getByRole('button', { name: 'Modifier', exact: true }).click()
-    await expect(page.getByRole('heading', { name: 'Modifier le client' })).toBeFocused()
     await page.getByLabel('Ville (facultatif)').fill('Lille')
     await page.getByLabel('Responsable d’affaires').selectOption('u2')
     await page.getByRole('button', { name: 'Enregistrer' }).click()
 
-    await expect(page.getByRole('region', { name: 'Compte' })).toContainText('Lille')
-    await expect(page.getByRole('heading', { name: 'Compte' })).toBeFocused()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    // Unfolded under its row, which gives the sector, the sheet only adds the city.
+    await expect(page.getByText(/^(Banque et assurance, )?Lille$/)).toBeVisible()
+    await expect(page.getByText('Client enregistré')).toBeVisible()
     expect(calls.find((call) => call.method === 'PATCH')?.body).toMatchObject({
-      name: 'Banque Ouest',
       city: 'Lille',
       owner_id: 'u2',
     })
   })
 
   test('ajoute, modifie puis supprime un contact', async ({ page }) => {
-    const calls = await openSheet(page, {
-      'POST /clients/:id/contacts': ({ body }) => ({
-        status: 201,
-        json: { id: 'p3', ...(body as object) },
-      }),
-      'PATCH /clients/:id/contacts/:contactId': ({ body }) => ({
-        json: {
-          id: 'p1',
-          name: 'Alex Exemple',
-          email: null,
-          phone: null,
-          job_title: null,
-          ...(body as object),
-        },
-      }),
-      'DELETE /clients/:id/contacts/:contactId': { status: 204 },
-    })
-    const contacts = page.getByRole('region', { name: 'Contacts' })
+    const calls = await open(
+      page,
+      {
+        'POST /clients/:id/contacts': ({ body }) => ({
+          status: 201,
+          json: { id: 'p3', ...(body as object) },
+        }),
+        'PATCH /clients/:id/contacts/:contactId': ({ body }) => ({
+          json: { id: 'p1', name: 'Alex Exemple', ...(body as object) },
+        }),
+        'DELETE /clients/:id/contacts/:contactId': { status: 204 },
+      },
+      '/clients/c1',
+    )
+    await show(page, 'Contacts')
 
-    await contacts.getByRole('button', { name: 'Ajouter un contact' }).click()
-    await expect(page.getByRole('heading', { name: 'Nouveau contact' })).toBeFocused()
+    await page.getByRole('button', { name: 'Ajouter un contact' }).click()
     await page.getByLabel('Nom', { exact: true }).fill('Robin Exemple')
-    await page.getByLabel('E-mail (facultatif)').fill('robin@banque-ouest.example')
-    await page.getByRole('button', { name: 'Ajouter le contact' }).click()
-    await expect(contacts).toContainText('Robin Exemple')
-    expect(calls.find((call) => call.method === 'POST')?.body).toEqual({
-      name: 'Robin Exemple',
-      job_title: null,
-      email: 'robin@banque-ouest.example',
-      phone: null,
-    })
+    await page.getByRole('button', { name: 'Enregistrer' }).click()
+    await expect(page.getByText('Robin Exemple')).toBeVisible()
 
-    await contacts.getByRole('button', { name: 'Modifier Alex Exemple' }).click()
+    await page.getByRole('button', { name: 'Modifier Alex Exemple' }).click()
     await page.getByLabel('Fonction (facultatif)').fill('DSI')
     await page.getByRole('button', { name: 'Enregistrer' }).click()
-    await expect(contacts).toContainText('DSI')
+    await expect(page.getByText('DSI')).toBeVisible()
 
-    await contacts.getByRole('button', { name: 'Supprimer Sam Fictif' }).click()
+    await page.getByRole('button', { name: 'Modifier Sam Fictif' }).click()
+    await page.getByRole('button', { name: 'Supprimer ce contact' }).click()
     const dialog = page.getByRole('dialog', { name: 'Supprimer ce contact ?' })
-    await expect(dialog).toBeVisible()
     await expectNoA11yViolations(page)
-    await dialog.getByRole('button', { name: 'Supprimer' }).click()
-    await expect(contacts).not.toContainText('Sam Fictif')
+    await dialog.getByRole('button', { name: 'Supprimer le contact' }).click()
+    await expect(page.getByRole('button', { name: 'Modifier Sam Fictif' })).toHaveCount(0)
     expect(
       calls.some((call) => call.method === 'DELETE' && call.path === '/clients/c1/contacts/p2'),
     ).toBe(true)
   })
 
-  test('annonce l’absence de contact', async ({ page }) => {
-    await openSheet(page, {}, { contacts: [] })
-    await expect(page.getByText('Aucun contact.')).toBeVisible()
-  })
+  test('archive après confirmation, et « Annuler » restaure', async ({ page }) => {
+    const calls = await open(
+      page,
+      {
+        'POST /clients/:id/archive': { json: sheet({ archived_at: '2026-06-01T00:00:00Z' }) },
+        'POST /clients/:id/restore': { json: sheet() },
+      },
+      '/clients/c1',
+    )
 
-  test('archive le client puis le restaure', async ({ page }) => {
-    await openSheet(page, {
-      'POST /clients/:id/archive': { json: sheet({ archived_at: '2026-06-01T00:00:00Z' }) },
-      'POST /clients/:id/restore': { json: sheet() },
-    })
+    await page.getByRole('button', { name: 'Autres actions' }).click()
+    await page.getByRole('menuitem', { name: 'Archiver ce client' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Archiver ce client ?' })
+    await expectNoA11yViolations(page)
+    await dialog.getByRole('button', { name: 'Ne pas archiver' }).click()
+    expect(calls.some((call) => call.method === 'POST')).toBe(false)
 
-    await page.getByRole('button', { name: 'Archiver' }).click()
-    await expect(page.getByText('Ce client est archivé')).toBeVisible()
-    await expect(page.getByRole('status')).toHaveText('Client archivé.')
+    await page.getByRole('button', { name: 'Autres actions' }).click()
+    await page.getByRole('menuitem', { name: 'Archiver ce client' }).click()
+    await dialog.getByRole('button', { name: 'Archiver', exact: true }).click()
+    await expect(page.getByRole('button', { name: 'Restaurer' })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Modifier', exact: true })).toHaveCount(0)
-    await expect(page.getByRole('button', { name: 'Ajouter un contact' })).toHaveCount(0)
-    await expect(page.getByRole('button', { name: 'Supprimer Sam Fictif' })).toHaveCount(0)
     await expectNoA11yViolations(page)
 
-    await page.getByRole('button', { name: 'Restaurer' }).click()
+    await page.getByRole('button', { name: 'Annuler' }).click()
     await expect(page.getByRole('button', { name: 'Modifier', exact: true })).toBeVisible()
-    await expect(page.getByRole('status')).toHaveText('Client restauré.')
   })
 
-  test('relit la fiche quand le client a été archivé par un autre pendant la modification', async ({
+  test('sur un écran étroit, replie la fiche archivée dont la ligne disparaît', async ({
     page,
   }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
     let archived = false
-    await openAs(
+    const other = row({ id: 'c2', name: 'Transports Fictifs' })
+    await open(
       page,
-      user('commercial'),
       {
-        ...REFERENCES,
+        'GET /clients': () => ({ json: pageOf(archived ? [other] : [row(), other]) }),
+        'POST /clients/:id/archive': () => {
+          archived = true
+          return { json: sheet({ archived_at: '2026-06-01T00:00:00Z' }) }
+        },
+        'POST /clients/:id/restore': () => {
+          archived = false
+          return { json: sheet() }
+        },
+      },
+      '/clients/c1',
+    )
+    await page.getByRole('button', { name: 'Autres actions' }).click()
+    await page.getByRole('menuitem', { name: 'Archiver ce client' }).click()
+    await page.getByRole('button', { name: 'Archiver', exact: true }).click()
+
+    await expect(page).toHaveURL(/\/clients$/)
+    await expect(page.getByRole('link', { name: 'Banque Ouest' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Restaurer' })).toHaveCount(0)
+    // The button that had it is gone: the focus goes to the page, not nowhere.
+    await expect(page.getByRole('main')).toBeFocused()
+    await expectNoA11yViolations(page)
+
+    await page.getByRole('button', { name: 'Annuler' }).click()
+    await expect(page.getByRole('link', { name: 'Banque Ouest' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    )
+  })
+
+  test('relit la fiche quand le client a été archivé par un autre', async ({ page }) => {
+    let archived = false
+    await open(
+      page,
+      {
         'GET /clients/:id': () => ({
           json: sheet(archived ? { archived_at: '2026-06-01T00:00:00Z' } : {}),
         }),
@@ -457,11 +620,7 @@ test.describe('fiche client', () => {
           archived = true
           return {
             status: 409,
-            json: {
-              code: 'CLIENT_ARCHIVED',
-              message:
-                'Ce client est archivé : restaurez-le pour modifier sa fiche ou ses contacts.',
-            },
+            json: { code: 'CLIENT_ARCHIVED', message: 'Ce client est archivé.' },
           }
         },
       },
@@ -469,21 +628,17 @@ test.describe('fiche client', () => {
     )
 
     await page.getByRole('button', { name: 'Modifier', exact: true }).click()
-    await page.getByLabel('Ville (facultatif)').fill('Lille')
     await page.getByRole('button', { name: 'Enregistrer' }).click()
 
-    await expect(page.getByRole('status')).toContainText('est archivé')
-    await expect(page.getByText('Ce client est archivé : il n’apparaît plus')).toBeVisible()
+    await expect(page.getByRole('status').filter({ hasText: 'est archivé' })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Restaurer' })).toBeVisible()
-    await expect(page.getByLabel('Ville (facultatif)')).toHaveCount(0)
+    await expect(page.getByRole('dialog')).toHaveCount(0)
   })
 
   test('affiche l’erreur d’un client introuvable', async ({ page }) => {
-    await openAs(
+    await open(
       page,
-      user('commercial'),
       {
-        ...REFERENCES,
         'GET /clients/:id': {
           status: 404,
           json: { code: 'CLIENT_NOT_FOUND', message: 'Client introuvable.' },
@@ -491,17 +646,21 @@ test.describe('fiche client', () => {
       },
       '/clients/inconnu',
     )
-    await expect(page.getByRole('status')).toHaveText('Client introuvable.')
+    await expect(page.getByRole('status').filter({ hasText: 'introuvable' })).toBeVisible()
   })
 
-  test('tient dans un écran de 320 px de large', async ({ page }) => {
+  test('tient dans un écran de 320 px de large, fenêtre ouverte', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 800 })
-    await openSheet(page)
-
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Banque Ouest')
-    const [viewport, content] = await page.evaluate<number[]>(
-      '[innerWidth, document.documentElement.scrollWidth]',
-    )
-    expect(content).toBeLessThanOrEqual(viewport!)
+    await open(page, { 'GET /projects': { json: { items: [project], total: 1 } } }, '/clients/c1')
+    await expect(page.getByRole('button', { name: 'Modifier', exact: true })).toBeVisible()
+    await expectNoOverflow(page)
+    // The card of the list hides what sticks out of it: the page alone would not show it.
+    const clipped = await page
+      .getByRole('list', { name: 'Clients' })
+      .evaluate((list) => list.scrollWidth - list.clientWidth)
+    expect(clipped).toBeLessThanOrEqual(0)
+    await page.getByRole('button', { name: 'Modifier', exact: true }).click()
+    await expect(page.getByLabel('Raison sociale')).toBeVisible()
+    await expectNoOverflow(page)
   })
 })

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 /** Frame of a page that changes the master CV: its title, « Enregistrer » when it has one, the notice of a CV changed elsewhere and the shortcuts. */
+import { RefreshCw } from '@lucide/vue'
 import { computed, nextTick, onMounted, ref } from 'vue'
 import type { CvContent } from '@/api/cv/cv.api'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
@@ -115,7 +116,9 @@ useDraftShortcuts({
       </header>
       <div v-if="cv.conflict.value" class="alert" role="alert">
         Le CV a été modifié ailleurs. Rechargez pour voir la dernière version.
-        <button type="button" class="btn btn--warning btn--small" @click="reload">Recharger</button>
+        <button type="button" class="btn btn--warning btn--small" @click="reload">
+          <RefreshCw aria-hidden="true" :size="16" />Recharger
+        </button>
       </div>
       <template v-else>
         <output v-if="clashes.length" class="alert">

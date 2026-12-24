@@ -3,7 +3,9 @@
 import { computed, ref, useId, watch } from 'vue'
 import { Save, Send, Undo2 } from '@lucide/vue'
 import type { NewShare } from '@/api/shares/shares.api'
+import type { ClientContact } from '@/api/clients/clients.api'
 import ModalDialog from '@/components/ModalDialog.vue'
+import ShareContactsFieldset from '@/components/ShareContactsFieldset.vue'
 import ShareRecipientsFieldset from '@/components/ShareRecipientsFieldset.vue'
 import { MAX_SHARE_DAYS, SHARE_DURATIONS } from '@/services/share-duration'
 import { trimmedRecipients } from '@/services/share-text'
@@ -14,6 +16,10 @@ const props = defineProps<{
   open: boolean
   /** Client of the version, `null` for none. */
   client: string | null
+  /** Clients one can be attached from, for a version without one that still changes. */
+  clients?: { id: string; name: string }[]
+  /** Contacts of the client of the version, or of the one chosen. */
+  contacts?: ClientContact[]
   /** Name on the CV, `null` when it is anonymized. */
   person: string | null
   /** Sections the client will read. */
@@ -25,7 +31,11 @@ const props = defineProps<{
   pending?: boolean
   error?: string | null
 }>()
-const emit = defineEmits<{ submit: [values: NewShare]; close: [] }>()
+const emit = defineEmits<{
+  submit: [values: NewShare, clientId: string | null]
+  chooseClient: [id: string | null]
+  close: []
+}>()
 
 /** Days during which the links may stay open. */
 const DURATIONS = [...SHARE_DURATIONS, MAX_SHARE_DAYS]
@@ -36,6 +46,10 @@ const recipients = ref([{ name: '', email: '' }])
 const days = ref<number | null>(30)
 const typedDays = ref<number | ''>('')
 const allowDownload = ref(false)
+const clientId = ref<string | null>(null)
+/** Ticked contacts, each with the address typed for one that has none. */
+const picked = ref<Record<string, string>>({})
+const nobody = ref(false)
 
 watch(
   () => props.open,
@@ -45,22 +59,51 @@ watch(
     days.value = 30
     typedDays.value = ''
     allowDownload.value = false
+    clientId.value = null
+    picked.value = {}
+    nobody.value = false
   },
 )
 
-const reader = computed(() => (props.client ? `${props.client} verra` : 'Le client verra'))
+// With contacts to tick, the empty line to type someone else only comes when asked.
+watch(
+  () => [props.open, props.contacts] as const,
+  ([, contacts]) => {
+    picked.value = {}
+    const typed = recipients.value.filter(({ name, email }) => name || email)
+    recipients.value = typed.length || contacts?.length ? typed : [{ name: '', email: '' }]
+  },
+  { immediate: true },
+)
+
+/** Name of the client of the version, or of the one chosen. */
+const clientName = computed(
+  () => props.client ?? props.clients?.find(({ id }) => id === clientId.value)?.name,
+)
+const reader = computed(() => `${clientName.value ?? 'Le client'} verra`)
 const seen = computed(() => {
   const named = props.person ? `au nom de ${props.person}` : 'anonymisé'
   return ` un CV ${named} : ${props.sections.map(sectionInText).join(', ')}.`
 })
 
+/** Ticked contacts, as recipients. */
+const fromContacts = computed(() =>
+  (props.contacts ?? [])
+    .filter(({ id }) => id in picked.value)
+    .map(({ id, name, email }) => ({ name, email: email ?? picked.value[id]! })),
+)
+
 /** Asks for the links. */
 function submit(): void {
-  emit('submit', {
-    recipients: trimmedRecipients(recipients.value),
+  const everyone = [...fromContacts.value, ...recipients.value]
+  nobody.value = everyone.length === 0
+  if (nobody.value) return
+  const values = {
+    recipients: trimmedRecipients(everyone),
     expires_in_days: days.value ?? Number(typedDays.value),
     allow_download: allowDownload.value,
-  })
+  }
+  emit('submit', values, clientId.value)
 }
 </script>
 
@@ -71,7 +114,31 @@ function submit(): void {
       <p class="share__note">
         <strong>{{ reader }}</strong>{{ seen }}
       </p>
-      <ShareRecipientsFieldset v-model="recipients" />
+      <div v-if="clients" class="field share__client">
+        <label :for="`${formId}-client`">Client (facultatif)</label>
+        <select
+          :id="`${formId}-client`"
+          v-model="clientId"
+          @change="emit('chooseClient', clientId)"
+        >
+          <option :value="null">Aucun client</option>
+          <option v-for="item in clients" :key="item.id" :value="item.id">{{ item.name }}</option>
+        </select>
+      </div>
+      <ShareContactsFieldset
+        v-if="clientName && contacts?.length"
+        v-model="picked"
+        :client="clientName"
+        :contacts="contacts"
+      />
+      <ShareRecipientsFieldset
+        v-model="recipients"
+        :legend="contacts?.length ? 'Autres destinataires' : undefined"
+        :emptiable="!!contacts?.length"
+      />
+      <p v-if="nobody" class="message message--error" role="alert">
+        Cochez un contact ou ajoutez un destinataire.
+      </p>
       <div class="share__options">
         <div class="field">
           <label :for="`${formId}-days`">Accès ouvert pendant</label>
@@ -136,6 +203,10 @@ function submit(): void {
     strong {
       color: inherit;
     }
+  }
+
+  &__client {
+    margin: 0;
   }
 
   &__options {

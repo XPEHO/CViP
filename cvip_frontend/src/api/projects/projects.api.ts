@@ -19,6 +19,8 @@ export interface ProjectSummary {
   status: PeriodStatus
   /** Number of different consultants with a mission on the project. */
   consultant_count: number
+  /** Those consultants, by name. */
+  consultants: { id: string; name: string }[]
   /** Names of the skills of its technical context. */
   skills: string[]
 }

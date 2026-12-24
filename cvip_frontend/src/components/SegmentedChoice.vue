@@ -6,6 +6,8 @@ defineProps<{
   /** Heading of the choice. */
   legend: string
   options: { value: string; label: string; disabled?: boolean }[]
+  /** The heading is only read out: what surrounds the choice already says it. */
+  hideLegend?: boolean
 }>()
 const value = defineModel<string>({ required: true })
 const name = useId()
@@ -13,7 +15,7 @@ const name = useId()
 
 <template>
   <fieldset>
-    <legend>{{ legend }}</legend>
+    <legend :class="{ 'visually-hidden': hideLegend }">{{ legend }}</legend>
     <div class="segments">
       <label
         v-for="option in options"
@@ -51,6 +53,8 @@ legend {
 
 .segments {
   display: inline-flex;
+  // Stays as wide as its options, whatever holds it.
+  width: fit-content;
   flex-wrap: wrap;
   gap: 0.125rem;
   max-width: 100%;

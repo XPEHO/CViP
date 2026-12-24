@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /** Window of the differences with the master CV: each one shown, then taken or refused. */
 import { computed } from 'vue'
-import { FileInput } from '@lucide/vue'
+import { FileInput, X } from '@lucide/vue'
 import type { DiffSection } from '@/api/cv/cv.api'
 import ModalDialog from '@/components/ModalDialog.vue'
 import VersionGap from '@/components/VersionGap.vue'
@@ -47,7 +47,9 @@ const gaps = computed(() =>
       </li>
     </ul>
     <template #actions>
-      <button type="button" class="btn" data-autofocus @click="emit('close')">Fermer</button>
+      <button type="button" class="btn" data-autofocus @click="emit('close')">
+        <X aria-hidden="true" :size="16" />Fermer
+      </button>
       <button
         v-if="!readonly && gaps.length > 1"
         type="button"

@@ -2,7 +2,7 @@
 /** « Mon CV » of the consultant: the CV as the client reads it, each part leading to its page, what is left to fill, its confirmation and its PDF. */
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { Check, Download } from '@lucide/vue'
+import { Check, Download, RefreshCw } from '@lucide/vue'
 import { ApiError } from '@/api/core/api-error'
 import { confirmMasterCv, masterCvPdf, previewMasterCv } from '@/api/cv/cv.api'
 import CvCompletion from '@/components/CvCompletion.vue'
@@ -159,7 +159,9 @@ async function download(): Promise<void> {
       <output v-if="status" :class="`message message--${status.kind}`">{{ status.text }}</output>
       <div v-if="failure" class="alert my-cv__failure" role="alert">
         {{ failure }}
-        <button type="button" class="btn btn--small" @click="draw">Réessayer</button>
+        <button type="button" class="btn btn--small" @click="draw">
+          <RefreshCw aria-hidden="true" :size="16" />Réessayer
+        </button>
       </div>
       <div class="my-cv">
         <CvCompletion :parts="parts" />

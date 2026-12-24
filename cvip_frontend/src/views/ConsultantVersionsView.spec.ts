@@ -294,6 +294,21 @@ describe('ConsultantVersionsView', () => {
     expect(cvApi.listVersions).toHaveBeenCalledTimes(2)
   })
 
+  it('renomme une version non envoyée, client compris', async () => {
+    const { wrapper } = await mountPage()
+    await cards(wrapper)[0]!.get('[aria-label^="Actions sur"]').trigger('click')
+    await wrapper
+      .findAll('[role=menuitem]')
+      .find((item) => item.text() === 'Renommer ou changer de client')!
+      .trigger('click')
+    await flushPromises()
+    await wrapper.get('dialog[open] input').setValue('Nouveau nom')
+    await wrapper.get('dialog[open] form').trigger('submit')
+    await flushPromises()
+
+    expect(cvApi.updateVersion).toHaveBeenCalledWith('v1', { name: 'Nouveau nom', client_id: null })
+  })
+
   it('passe au consultant suivant et au précédent de la liste', async () => {
     const { wrapper, router } = await mountPage()
 

@@ -7,13 +7,6 @@ import { request } from '../core/http-client'
 /** Whether the CVs may name a client: by its name, by an anonymized label, or not at all. */
 export type CitationRule = 'citable' | 'anonymized' | 'not_citable'
 
-/** Labels of the citation rules, in the order of the choice list. */
-export const CITATION_RULE_LABELS: Record<CitationRule, string> = {
-  citable: 'Nom citable',
-  anonymized: 'Anonymisé',
-  not_citable: 'Non citable',
-}
-
 /** Person to contact at a client. */
 export interface ClientContact {
   id: string
@@ -33,6 +26,7 @@ export interface ClientSummary {
   owner_id: string
   owner_name: string
   contact_count: number
+  project_count: number
   /** Date of the archiving; `null` while the client is active. */
   archived_at: string | null
 }

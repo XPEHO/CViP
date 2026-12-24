@@ -2,7 +2,7 @@
 /** Shares of every version, for the commercial team: the access requests to answer, then who received what, and until when. */
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-import { Undo2 } from '@lucide/vue'
+import { Undo2, ChevronDown } from '@lucide/vue'
 import { acceptAccessRequest, refuseAccessRequest, searchShares } from '@/api/shares/shares.api'
 import type { AccessRequest, ShareFilters } from '@/api/shares/shares.api'
 import AccessAcceptDialog from '@/components/AccessAcceptDialog.vue'
@@ -185,7 +185,7 @@ onMounted(async () => {
       </ShareCard>
       <p v-if="loaded && shares.length === 0" class="card empty">Aucun partage.</p>
       <button v-if="hasMore" class="btn more" type="button" :disabled="pending" @click="loadMore">
-        Afficher plus de partages
+        <ChevronDown aria-hidden="true" :size="16" />Afficher plus de partages
       </button>
     </div>
 

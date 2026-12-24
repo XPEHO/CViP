@@ -2,7 +2,7 @@
 /** « Parcours » of the consultant: the missions for XPEHO and the previous experiences of the master CV, typed and put in order. */
 import { computed, nextTick, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { Trash2 } from '@lucide/vue'
+import { Trash2, ArrowUpDown, Plus } from '@lucide/vue'
 import type { CvExperience, ExperienceKind } from '@/api/cv/cv.api'
 import CareerExperience from '@/components/CareerExperience.vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
@@ -191,7 +191,7 @@ function reveal(): void {
     <div class="hint-bar">
       <p class="hint">Glissez une expérience pour changer l’ordre : votre CV le suit.</p>
       <button v-if="!sorted" type="button" class="btn btn--small" @click="sort">
-        Remettre par date
+        <ArrowUpDown aria-hidden="true" :size="16" />Remettre par date
       </button>
     </div>
     <section v-for="block in blocks" :key="block.kind" class="block">
@@ -203,7 +203,7 @@ function reveal(): void {
           <p>{{ block.text }}</p>
         </div>
         <button type="button" class="btn" @click="add(block.kind)">
-          {{ block.add }}
+          <Plus aria-hidden="true" :size="16" />{{ block.add }}
         </button>
       </div>
       <p v-if="block.entries.length === 0" class="card empty">Rien pour l’instant.</p>

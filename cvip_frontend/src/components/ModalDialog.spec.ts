@@ -102,4 +102,79 @@ describe('ModalDialog', () => {
     expect(document.activeElement).toBe(page)
     page.remove()
   })
+
+  /** Presses and releases the pointer on the backdrop, beside a window that fills 100 × 100. */
+  async function clickOutside(wrapper: ReturnType<typeof mountDialog>) {
+    const dialog = wrapper.get('dialog')
+    dialog.element.getBoundingClientRect = () => new DOMRect(0, 0, 100, 100)
+    await dialog.trigger('mousedown', { clientX: 200, clientY: 200 })
+    await dialog.trigger('click', { clientX: 200, clientY: 200 })
+    await flushPromises()
+  }
+
+  it('demande sa fermeture par un clic à côté, pas par un clic dedans', async () => {
+    const wrapper = mountDialog({ open: true })
+    await wrapper.get('#nom').trigger('mousedown')
+    await wrapper.get('#nom').trigger('click')
+    expect(wrapper.emitted('close')).toBeUndefined()
+    await clickOutside(wrapper)
+    expect(wrapper.emitted('close')).toHaveLength(1)
+  })
+
+  it('demande que faire de la saisie, dans une seconde fenêtre', async () => {
+    const wrapper = mountDialog({ open: true })
+    await wrapper.get('#nom').setValue('Alex')
+    await clickOutside(wrapper)
+    expect(wrapper.emitted('close')).toBeUndefined()
+    const question = () => wrapper.get('dialog.dialog__leave')
+    expect(question().attributes('open')).toBeDefined()
+    expect(question().text()).toContain('ne sont pas enregistrées')
+
+    await question().get('.dialog__own button:first-of-type').trigger('click')
+    await flushPromises()
+    expect(question().attributes('open')).toBeUndefined()
+
+    await wrapper.get('dialog').trigger('cancel')
+    await flushPromises()
+    await question().get('.btn--danger').trigger('click')
+    await flushPromises()
+    expect(wrapper.emitted('close')).toHaveLength(1)
+  })
+
+  it('ferme la question avec elle quand la page la ferme', async () => {
+    const wrapper = mountDialog()
+    await wrapper.setProps({ open: true })
+    await wrapper.get('#nom').setValue('Alex')
+    await wrapper.get('dialog').trigger('cancel')
+    await flushPromises()
+    const closed: string[] = []
+    const [own, question] = wrapper.findAll<HTMLDialogElement>('dialog').map((d) => d.element)
+    own!.close = () => {
+      closed.push('fenêtre')
+      own!.removeAttribute('open')
+    }
+    question!.close = () => {
+      closed.push('question')
+      question!.removeAttribute('open')
+    }
+
+    await wrapper.setProps({ open: false })
+    await flushPromises()
+    expect(closed).toEqual(['question', 'fenêtre'])
+  })
+
+  it('se rouvre sur son premier champ après avoir posé la question', async () => {
+    const wrapper = mountDialog()
+    await wrapper.setProps({ open: true })
+    await wrapper.get('#nom').setValue('Alex')
+    await wrapper.get('dialog').trigger('cancel')
+    await flushPromises()
+    await wrapper.get('dialog.dialog__leave .btn--danger').trigger('click')
+    await flushPromises()
+    await wrapper.setProps({ open: false })
+
+    await wrapper.setProps({ open: true })
+    await flushPromises()
+    expect(document.activeElement?.id).toBe('nom')
+  })
 })

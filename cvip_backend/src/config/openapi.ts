@@ -590,6 +590,7 @@ const schemas: Json = {
       owner_id: uuid,
       owner_name: { type: 'string' },
       contact_count: { type: 'integer', minimum: 0 },
+      project_count: { type: 'integer', minimum: 0 },
       archived_at: nullable(date),
     },
   },
@@ -648,6 +649,7 @@ const schemas: Json = {
         minimum: 0,
         description: 'Consultants différents qui ont une mission sur le projet',
       },
+      consultants: array({ type: 'object', properties: { id: uuid, name: { type: 'string' } } }),
       skills: array({ type: 'string' }),
     },
   },
@@ -673,6 +675,7 @@ const schemas: Json = {
       owner_name: { type: 'string', description: 'Responsable d’affaires du client' },
       status: periodStatus,
       consultant_count: { type: 'integer', minimum: 0 },
+      consultants: array({ type: 'object', properties: { id: uuid, name: { type: 'string' } } }),
       created_at: date,
       missions: array(ref('Mission')),
     },
@@ -690,6 +693,10 @@ const schemas: Json = {
       project_id: uuid,
       consultant_id: uuid,
       consultant_name: { type: 'string' },
+      consultant_job_title: {
+        ...nullable({ type: 'string' }),
+        description: 'Poste écrit sur le CV maître du consultant',
+      },
       ...missionFields,
       ...contributionFields,
       status: {
@@ -1539,6 +1546,11 @@ const domainPaths: Json = {
       parameters: [
         query('q', { type: 'string' }, 'Consultant, version, client ou destinataire'),
         query('consultant_id', { type: 'string', format: 'uuid' }, 'Partages de ce consultant'),
+        query(
+          'client_id',
+          { type: 'string', format: 'uuid' },
+          'Partages des versions de ce client',
+        ),
         query('include_ended', { type: 'boolean' }, 'Inclut les partages expirés ou révoqués'),
         query(
           'limit',
@@ -1722,7 +1734,7 @@ const domainPaths: Json = {
       description:
         'Les clients archivés n’y figurent pas, sauf avec `include_archived`. `mine` ne garde que les clients dont le compte connecté est le responsable d’affaires.',
       parameters: [
-        query('q', { type: 'string' }, 'Recherche dans la raison sociale'),
+        query('q', { type: 'string' }, 'Recherche dans la raison sociale, le secteur et le SIRET'),
         query('sector_id', uuid, 'Secteur du client'),
         query('mine', { type: 'boolean' }, 'Mes clients uniquement'),
         query('include_archived', { type: 'boolean' }, 'Inclut les clients archivés'),

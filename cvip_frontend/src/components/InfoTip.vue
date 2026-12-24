@@ -77,6 +77,8 @@ function focus(event: MouseEvent): void {
     align-items: center;
     width: 1.5rem;
     height: 1.5rem;
+    // As tall as the line of its label: fields side by side stay level.
+    margin-block: -0.1875rem;
     padding: 0;
     border: 0;
     border-radius: 50%;

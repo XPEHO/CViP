@@ -1,5 +1,6 @@
 <script setup lang="ts">
 /** Sectors tab of the referentials: business sectors with their English name, deactivation and merge of duplicates. */
+import { Save, Undo2 } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
 import { sectorsAdmin } from '@/api/referentials/sectors.api'
 import type { Sector, SectorValues } from '@/api/referentials/sectors.api'
@@ -114,9 +115,11 @@ async function submit(): Promise<void> {
         </div>
         <div class="actions">
           <button class="btn btn--primary" type="submit">
-            {{ editing ? 'Enregistrer' : 'Ajouter' }}
+            <Save aria-hidden="true" :size="16" />{{ editing ? 'Enregistrer' : 'Ajouter' }}
           </button>
-          <button v-if="editing" class="btn" type="button" @click="closeEditor">Annuler</button>
+          <button v-if="editing" class="btn" type="button" @click="closeEditor">
+            <Undo2 aria-hidden="true" :size="16" />Annuler
+          </button>
         </div>
       </form>
     </div>

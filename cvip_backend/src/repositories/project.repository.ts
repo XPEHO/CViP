@@ -1,7 +1,8 @@
 /** Project repository: the projects of the clients, their technical context and the list filters. */
-import type { DataSource, SelectQueryBuilder } from 'typeorm'
+import type { DataSource, EntityManager, SelectQueryBuilder } from 'typeorm'
 import { Client } from '../entities/Client.ts'
 import type { CitationRule } from '../entities/Client.ts'
+import { Consultant } from '../entities/Consultant.ts'
 import { Mission } from '../entities/Mission.ts'
 import { Project, ProjectSkill } from '../entities/Project.ts'
 import type { PeriodStatus } from '../entities/Project.ts'
@@ -57,7 +58,15 @@ export interface ProjectSummary {
   status: PeriodStatus
   /** Number of different consultants with a mission on the project. */
   consultantCount: number
+  /** Those consultants, by name. */
+  consultants: ProjectConsultant[]
   skills: string[]
+}
+
+/** Consultant with a mission on a project. */
+export interface ProjectConsultant {
+  id: string
+  name: string
 }
 
 /** One page of the project list, with the number of projects matching the criteria. */
@@ -99,6 +108,34 @@ export interface ProjectRepository {
 
 /** State of the project `p`. */
 const STATUS = periodStatus('p.startOn', 'p.endOn')
+
+/** Adds to each project the consultants with a mission on it, by name. */
+const withConsultants = async <T extends { id: string }>(
+  manager: EntityManager,
+  rows: T[],
+): Promise<(T & { consultants: ProjectConsultant[] })[]> => {
+  const found = rows.length
+    ? await manager
+        .createQueryBuilder(Mission, 'm')
+        .innerJoin(Consultant, 'co', 'co.id = m.consultantId')
+        .select('m.projectId', 'projectId')
+        .addSelect('co.id', 'id')
+        .addSelect(`co.firstName || ' ' || co.lastName`, 'name')
+        .where('m.projectId IN (:...ids)', { ids: rows.map((row) => row.id) })
+        .groupBy('m.projectId')
+        .addGroupBy('co.id')
+        .orderBy('lower(co.lastName)')
+        .addOrderBy('lower(co.firstName)')
+        .addOrderBy('co.id')
+        .getRawMany<ProjectConsultant & { projectId: string }>()
+    : []
+  return rows.map((row) => ({
+    ...row,
+    consultants: found
+      .filter((consultant) => consultant.projectId === row.id)
+      .map(({ id, name }) => ({ id, name })),
+  }))
+}
 
 /** Translates a uniqueness violation into the duplicate error, rethrows any other error. */
 const translateDuplicate = (err: unknown): never => {
@@ -165,10 +202,11 @@ export const createProjectRepository = (dataSource: DataSource): ProjectReposito
           .addOrderBy('p.id')
           .offset(filter.offset)
           .limit(filter.limit)
-          .getRawMany<Omit<ProjectSummary, 'skills'>>(),
+          .getRawMany<Omit<ProjectSummary, 'skills' | 'consultants'>>(),
         applyFilter(withClient(), filter).getCount(),
       ])
-      return { items: await withSkills(manager, PROJECT_SKILLS, rows), total }
+      const skilled = await withSkills(manager, PROJECT_SKILLS, rows)
+      return { items: await withConsultants(manager, skilled), total }
     },
 
     listSkills: () =>
@@ -195,8 +233,13 @@ export const createProjectRepository = (dataSource: DataSource): ProjectReposito
         .addSelect(accountLabel('o'), 'ownerName')
         .addSelect('p.createdAt', 'createdAt')
         .where('p.id = :id', { id })
-        .getRawOne<Omit<ProjectDetail, 'skills'>>()
-      return row ? ((await withSkills(manager, PROJECT_SKILLS, [row]))[0] ?? null) : null
+        .getRawOne<Omit<ProjectDetail, 'skills' | 'consultants'>>()
+      if (!row) return null
+      const [project] = await withConsultants(
+        manager,
+        await withSkills(manager, PROJECT_SKILLS, [row]),
+      )
+      return project ?? null
     },
 
     create: async (values, skillIds) => {

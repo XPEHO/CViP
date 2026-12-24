@@ -106,21 +106,21 @@ const router = createRouter({
     {
       path: '/clients/:id',
       name: RouteName.Client,
-      component: () => import('../views/ClientView.vue'),
-      meta: { access: 'manageClients', section: RouteName.Clients },
+      component: () => import('../views/ClientsView.vue'),
+      meta: { access: 'manageClients', section: RouteName.Clients, keepInstance: true },
       props: true,
     },
     {
       path: '/projets',
       name: RouteName.Projects,
-      component: () => import('../views/ProjectsView.vue'),
-      meta: { access: 'manageProjects' },
+      component: () => import('../views/ClientsView.vue'),
+      meta: { access: 'manageProjects', section: RouteName.Clients },
     },
     {
       path: '/projets/:id',
       name: RouteName.Project,
       component: () => import('../views/ProjectView.vue'),
-      meta: { access: 'manageProjects', section: RouteName.Projects },
+      meta: { access: 'manageProjects', section: RouteName.Clients },
       props: true,
     },
     {

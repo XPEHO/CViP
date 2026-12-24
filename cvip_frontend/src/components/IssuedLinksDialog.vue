@@ -1,5 +1,6 @@
 <script setup lang="ts">
 /** Window of the personal links just created, whose passwords are shown only once: each is copied, then passed on. */
+import { Check } from '@lucide/vue'
 import { reactive, watch } from 'vue'
 import { publicLinkUrl } from '@/api/shares/shares.api'
 import type { IssuedLink } from '@/api/shares/shares.api'
@@ -62,7 +63,7 @@ function toggleReveal(id: string): void {
     </section>
     <template #actions>
       <button type="button" class="btn btn--primary" data-autofocus @click="emit('done')">
-        J’ai tout transmis
+        <Check aria-hidden="true" :size="16" />J’ai tout transmis
       </button>
     </template>
   </ModalDialog>

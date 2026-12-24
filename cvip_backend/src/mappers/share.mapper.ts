@@ -80,6 +80,7 @@ export const getShareExpiry = (req: Request): Date => {
 export const getShareFilter = (req: Request): ShareFilter => ({
   q: parseQueryString(req.query.q, 'q')?.trim() || undefined,
   consultantId: parseQueryUuid(req.query.consultant_id, 'consultant_id'),
+  clientId: parseQueryUuid(req.query.client_id, 'client_id'),
   includeEnded: parseQueryBoolean(req.query.include_ended, 'include_ended'),
   ...getPageQuery(req),
 })

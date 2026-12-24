@@ -257,7 +257,9 @@ describe('App', () => {
     expect(bar).toHaveLength(5)
     expect(bar[4]!.classes()).not.toContain('bottombar__entry--current')
     await bar[4]!.trigger('click')
-    expect(both.findAll('[role=menuitem]').map((item) => item.text())).toContain('Clients')
+    expect(both.findAll('[role=menuitem]').map((item) => item.text())).toContain(
+      'Clients et projets',
+    )
   })
 
   it('ouvre une autre fiche de la même page sans rien garder de la première', async () => {
@@ -285,18 +287,10 @@ describe('App', () => {
     expect(link?.attributes('href')).toBe('/referentiels')
   })
 
-  it('montre l’entrée Clients à qui peut gérer les clients', async () => {
-    const wrapper = await mountApp(true, ['manageClients'])
+  it('montre une seule entrée pour les clients et les projets', async () => {
+    const wrapper = await mountApp(true, ['manageClients', 'manageProjects'])
 
-    const link = wrapper
-      .get('nav')
-      .findAll('a')
-      .find((a) => a.text() === 'Clients')
-    expect(link?.attributes('href')).toBe('/clients')
-  })
-
-  it('montre l’entrée Projets à qui peut gérer les projets', async () => {
-    const wrapper = await mountApp(true, ['manageProjects'])
-    expect(wrapper.get('nav a[href="/projets"]').text()).toBe('Projets')
+    expect(wrapper.get('nav a[href="/clients"]').text()).toBe('Clients et projets')
+    expect(wrapper.find('nav a[href="/projets"]').exists()).toBe(false)
   })
 })

@@ -9,6 +9,7 @@ const mission = (values: Record<string, unknown> = {}) => ({
   project_id: 'j1',
   consultant_id: 'k1',
   consultant_name: 'Camille Exemple',
+  consultant_job_title: 'Développeuse',
   role: 'Tech lead',
   occupancy: 80,
   start_on: '2026-02-01',
@@ -32,6 +33,7 @@ const row = (values: Record<string, unknown> = {}) => ({
   end_on: null,
   status: 'ongoing',
   consultant_count: 1,
+  consultants: [{ id: 'k1', name: 'Camille Exemple' }],
   skills: ['Vue.js', 'Node.js', 'PostgreSQL', 'Kafka'],
   ...values,
 })
@@ -58,6 +60,20 @@ const LIST: MockRoutes = {
   },
 }
 
+/** Fails when the page is wider than the screen. */
+async function expectNoOverflow(page: Parameters<typeof openAs>[0]): Promise<void> {
+  const [viewport, content] = await page.evaluate<number[]>(
+    '[innerWidth, document.documentElement.scrollWidth]',
+  )
+  expect(content).toBeLessThanOrEqual(viewport!)
+}
+
+/** Chooses an action in the menu of the mission. */
+async function choose(page: Parameters<typeof openAs>[0], action: string): Promise<void> {
+  await page.getByRole('button', { name: 'Actions sur Camille Exemple' }).click()
+  await page.getByRole('menuitem', { name: action }).click()
+}
+
 test.describe('liste des projets', () => {
   test('liste les projets et envoie les filtres au serveur', async ({ page }) => {
     const queries: string[] = []
@@ -73,18 +89,19 @@ test.describe('liste des projets', () => {
       },
       '/projets',
     )
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Clients et projets')
     const line = page.getByRole('row').nth(1)
     await expect(line).toContainText('Banque Ouest')
-    await expect(line).toContainText('À partir du 01/02/2026')
+    await expect(line).toContainText('01/02/2026 – sans date de fin')
     await expect(line).toContainText('En cours')
 
-    await page.getByLabel('Statut').selectOption('En cours')
+    await page.getByLabel('État').selectOption('En cours')
     await page.getByLabel('Technologie').selectOption('Vue.js')
     await page.getByLabel('Mes projets uniquement').check()
     await expect.poll(() => queries.at(-1)).toBe('skill_id=s1&status=ongoing&mine=true')
   })
 
-  test('crée un projet puis ouvre sa fiche', async ({ page }) => {
+  test('crée un projet dans une fenêtre puis ouvre sa fiche', async ({ page }) => {
     const calls = await openAs(
       page,
       user('commercial'),
@@ -96,20 +113,19 @@ test.describe('liste des projets', () => {
       '/projets',
     )
     await page.getByRole('button', { name: 'Nouveau projet' }).click()
-    const form = page.getByRole('form', { name: 'Nouveau projet' })
-    await expect(form.getByRole('heading')).toBeFocused()
-    await form.getByLabel('Client').selectOption('Banque Ouest')
-    await form.getByLabel('Nom du projet').fill('Refonte du portail')
-    await form.getByLabel('Début').fill('2026-02-01')
-    await form.getByLabel('Produits et technologies (facultatif)').fill('vu')
-    await form.getByRole('option', { name: 'Vue.js' }).click()
-    await form.getByRole('button', { name: 'Ajouter la compétence' }).click()
-    await expect(form.getByRole('button', { name: 'Retirer Vue.js' })).toBeVisible()
+    const dialog = page.getByRole('dialog', { name: 'Nouveau projet' })
+    await dialog.getByLabel('Nom du projet').fill('Refonte du portail')
+    await dialog.getByLabel('Client', { exact: true }).selectOption('Banque Ouest')
+    await dialog.getByLabel('Début').fill('2026-02-01')
+    await dialog.getByLabel('Technologies (facultatif)', { exact: true }).fill('vu')
+    await dialog.getByRole('option', { name: 'Vue.js' }).click()
+    await dialog.getByRole('button', { name: 'Ajouter la compétence' }).click()
+    await expect(dialog.getByRole('button', { name: 'Retirer Vue.js' })).toBeVisible()
     await expectNoA11yViolations(page)
-    await form.getByRole('button', { name: 'Créer le projet' }).click()
+    await dialog.getByRole('button', { name: 'Créer le projet' }).click()
 
     await expect(page).toHaveURL('/projets/j1')
-    await expect(page.getByText('Aucun consultant sur ce projet.')).toBeVisible()
+    await expect(page.getByText('Personne sur ce projet.')).toBeVisible()
     expect(calls.find((call) => call.method === 'POST')?.body).toEqual({
       client_id: 'c1',
       name: 'Refonte du portail',
@@ -148,19 +164,20 @@ test.describe('fiche projet', () => {
       },
       '/projets/j1',
     )
-    await expect(page.getByText('Banque régionale — Refonte du portail')).toBeVisible()
+    await expect(page.getByText('Sur les CV : Banque régionale — Refonte du portail')).toBeVisible()
     await expect(page.getByRole('listitem').filter({ hasText: 'crédit en ligne' })).toBeVisible()
     await page.getByRole('button', { name: 'Affecter un consultant' }).click()
     await page.getByLabel('Consultant', { exact: true }).selectOption('Camille Exemple')
     await page.getByLabel('Rôle').fill('Tech lead')
-    await page.getByLabel('Taux d’occupation (%)').fill('80')
+    await page.getByLabel('Occupation en %').fill('80')
     await page.getByLabel('Fin prévue (facultatif)').fill('2026-06-30')
     await expectNoA11yViolations(page)
-    await page.getByRole('button', { name: 'Affecter', exact: true }).click()
+    await page.getByRole('button', { name: 'Enregistrer' }).click()
 
-    await expect(page.getByRole('status')).toHaveText('Consultant affecté au projet.')
+    await expect(page.getByText('Mission enregistrée')).toBeVisible()
     const line = page.getByRole('row').nth(1)
     await expect(line).toContainText('80 %')
+    await expect(line).toContainText('02/2026 à 06/2026')
     await expect(line).toContainText('À compléter')
     expect(calls.find((call) => call.method === 'POST')?.body).toEqual({
       consultant_id: 'k1',
@@ -171,14 +188,17 @@ test.describe('fiche projet', () => {
       actual_end_on: null,
     })
 
-    await page.getByRole('button', { name: 'Modifier la mission de Camille Exemple' }).click()
-    await page.getByLabel('Fin réelle (facultatif)').fill('2026-05-31')
-    await page.getByRole('button', { name: 'Enregistrer' }).click()
-    await expect(line).toContainText('Du 01/02/2026 au 31/05/2026')
-    await expect(line).toContainText('Terminé')
+    await choose(page, 'Terminer la mission')
+    await page.getByLabel('Fin réelle').fill('2026-05-31')
+    await expectNoA11yViolations(page)
+    await page.getByRole('button', { name: 'Terminer', exact: true }).click()
+    await expect(line).toContainText('02/2026 à 05/2026')
+    expect(calls.find((call) => call.method === 'PATCH')?.body).toEqual({
+      actual_end_on: '2026-05-31',
+    })
   })
 
-  test('supprime une mission après confirmation', async ({ page }) => {
+  test('retire un consultant après confirmation', async ({ page }) => {
     await openAs(
       page,
       user('commercial'),
@@ -188,14 +208,32 @@ test.describe('fiche projet', () => {
       },
       '/projets/j1',
     )
-    await page.getByRole('button', { name: 'Supprimer la mission de Camille Exemple' }).click()
-    const dialog = page.getByRole('dialog', { name: 'Supprimer cette mission ?' })
+    await choose(page, 'Retirer du projet')
+    const dialog = page.getByRole('dialog', { name: 'Retirer du projet ?' })
     await expectNoA11yViolations(page)
-    await dialog.getByRole('button', { name: 'Supprimer' }).click()
-    await expect(page.getByText('Aucun consultant sur ce projet.')).toBeVisible()
+    await dialog.getByRole('button', { name: 'Retirer du projet' }).click()
+    await expect(page.getByText('Personne sur ce projet.')).toBeVisible()
   })
 
-  test('tient dans un écran de 320 px de large, formulaires ouverts', async ({ page }) => {
+  test('supprime un projet sans mission après confirmation', async ({ page }) => {
+    await openAs(
+      page,
+      user('commercial'),
+      {
+        ...LIST,
+        'GET /projects/:id': { json: sheet({ missions: [] }) },
+        'DELETE /projects/:id': { status: 204 },
+      },
+      '/projets/j1',
+    )
+    await page.getByRole('button', { name: 'Supprimer' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Supprimer ce projet ?' })
+    await expectNoA11yViolations(page)
+    await dialog.getByRole('button', { name: 'Supprimer le projet' }).click()
+    await expect(page).toHaveURL('/projets')
+  })
+
+  test('tient dans un écran de 320 px de large, fenêtre ouverte', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 800 })
     await openAs(
       page,
@@ -203,13 +241,11 @@ test.describe('fiche projet', () => {
       { 'GET /projects/:id': { json: sheet() } },
       '/projets/j1',
     )
-    await page.getByRole('button', { name: 'Modifier la mission de Camille Exemple' }).click()
-    await page.getByRole('button', { name: 'Modifier', exact: true }).first().click()
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Refonte du portail')
+    await expectNoOverflow(page)
+    await page.getByRole('button', { name: 'Modifier', exact: true }).click()
     await expect(page.getByLabel('Nom du projet')).toBeVisible()
-    const [viewport, content] = await page.evaluate<number[]>(
-      '[innerWidth, document.documentElement.scrollWidth]',
-    )
-    expect(content).toBeLessThanOrEqual(viewport!)
+    await expectNoOverflow(page)
   })
 })
 

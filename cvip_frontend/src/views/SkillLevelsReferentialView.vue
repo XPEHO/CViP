@@ -1,5 +1,6 @@
 <script setup lang="ts">
 /** Levels tab of the referentials: names of the skill scale levels and their deactivation; the ranks stay fixed. */
+import { Save, Undo2 } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
 import { skillLevelsAdmin } from '@/api/referentials/skill-levels.api'
 import type { SkillLevel, SkillLevelValues } from '@/api/referentials/skill-levels.api'
@@ -93,8 +94,12 @@ async function submit(): Promise<void> {
           />
         </div>
         <div class="actions">
-          <button class="btn btn--primary" type="submit">Enregistrer</button>
-          <button class="btn" type="button" @click="closeEditor">Annuler</button>
+          <button class="btn btn--primary" type="submit">
+            <Save aria-hidden="true" :size="16" />Enregistrer
+          </button>
+          <button class="btn" type="button" @click="closeEditor">
+            <Undo2 aria-hidden="true" :size="16" />Annuler
+          </button>
         </div>
       </form>
 

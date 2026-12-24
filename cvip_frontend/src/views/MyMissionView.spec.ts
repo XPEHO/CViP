@@ -20,6 +20,7 @@ const MISSION: OwnMission = {
   id: 'm1',
   project_id: 'j1',
   consultant_id: 'k1',
+  consultant_job_title: null,
   consultant_name: 'Camille Exemple',
   role: 'Tech lead',
   occupancy: 80,

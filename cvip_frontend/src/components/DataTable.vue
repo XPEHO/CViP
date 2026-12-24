@@ -9,7 +9,7 @@ defineProps<{
 <template>
   <!-- Focusable: a frame that scrolls must be reachable by keyboard. -->
   <section class="table-scroll" tabindex="0" :aria-label="caption">
-    <table class="table card">
+    <table class="table">
       <caption class="visually-hidden">
         {{
           caption

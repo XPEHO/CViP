@@ -1,5 +1,5 @@
 /** Status message of the actions of a screen (error or success), and the wrapper that fills it. */
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { ApiError } from '@/api/core/api-error'
 import type { ApiErrorCode } from '@/api/core/api-error'
 import { errorMessage } from '@/utils/errors/error-message'
@@ -15,6 +15,8 @@ export interface ActionStatus {
 export function useActionStatus() {
   const status = ref<ActionStatus | null>(null)
   const pending = ref(false)
+  /** Text of the error, for the window that stays open on a refusal. */
+  const refusal = computed(() => (status.value?.kind === 'error' ? status.value.text : null))
 
   /** Runs an action; returns whether it succeeded. */
   async function attempt(action: () => Promise<void>, success?: string): Promise<boolean> {
@@ -41,5 +43,5 @@ export function useActionStatus() {
     status.value = { kind: 'error', text }
   }
 
-  return { status, pending, attempt, fail }
+  return { status, pending, refusal, attempt, fail }
 }

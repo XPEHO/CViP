@@ -2,6 +2,7 @@
 import type { DataSource, SelectQueryBuilder } from 'typeorm'
 import { Client } from '../entities/Client.ts'
 import { Consultant } from '../entities/Consultant.ts'
+import { MasterCv } from '../entities/MasterCv.ts'
 import { Mission } from '../entities/Mission.ts'
 import { Project } from '../entities/Project.ts'
 import type { PeriodStatus } from '../entities/Project.ts'
@@ -49,6 +50,8 @@ export interface MissionDetail extends MissionValues {
   id: string
   projectId: string
   consultantName: string
+  /** Job title written on the consultant's master CV. */
+  consultantJobTitle: string | null
   status: PeriodStatus
   teamContext: string | null
   achievements: string
@@ -112,10 +115,12 @@ export const createMissionRepository = (dataSource: DataSource): MissionReposito
     missions
       .createQueryBuilder('m')
       .innerJoin(Consultant, 'co', 'co.id = m.consultantId')
+      .leftJoin(MasterCv, 'cv', 'cv.consultantId = co.id')
       .select('m.id', 'id')
       .addSelect('m.projectId', 'projectId')
       .addSelect('m.consultantId', 'consultantId')
       .addSelect(`co.firstName || ' ' || co.lastName`, 'consultantName')
+      .addSelect('cv.jobTitleFr', 'consultantJobTitle')
       .addSelect('m.role', 'role')
       .addSelect('m.occupancy', 'occupancy')
       // As text: the driver would turn a date into a local midnight.

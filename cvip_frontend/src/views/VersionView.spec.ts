@@ -3,7 +3,7 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import type { VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
-import { listAllClients } from '@/api/clients/clients.api'
+import { getClient, listAllClients } from '@/api/clients/clients.api'
 import type { ClientSummary } from '@/api/clients/clients.api'
 import * as cvApi from '@/api/cv/cv.api'
 import type { CvContent, CvVersion, DiffSection } from '@/api/cv/cv.api'
@@ -219,6 +219,7 @@ describe('VersionView', () => {
       const { content, layout, name, status } = { ...version(), ...values }
       return version({ id, content, layout, name, status })
     })
+    vi.mocked(getClient).mockResolvedValue({ contacts: [] } as never)
     vi.mocked(listAllClients).mockResolvedValue([
       { id: 'cl2', name: 'Enseigne Alpha' } as ClientSummary,
     ])
@@ -551,6 +552,7 @@ describe('VersionView', () => {
       vi.mocked(sharesApi.listShares).mockResolvedValue([SHARE])
 
       await button(wrapper, 'Partager').trigger('click')
+      await flushPromises()
       const dialog = openDialog(wrapper, 'Partager cette version')
       expect(dialog.text()).toContain(
         'Banque Gamma verra un CV au nom de Camille Exemple : expériences, compétences.',
@@ -577,6 +579,28 @@ describe('VersionView', () => {
       )
       expect(wrapper.text()).not.toContain('Revoir les liens')
       expect(wrapper.text()).toContain('Alex Exemple')
+    })
+
+    it('rattache le client choisi avant de partager une version qui n’en a pas', async () => {
+      vi.mocked(listAllClients).mockResolvedValue([{ id: 'cl2', name: 'Enseigne Alpha' }] as never)
+      const { wrapper } = await mountPage({ client: null })
+      await button(wrapper, 'Partager').trigger('click')
+      await flushPromises()
+      await flushPromises()
+      const dialog = openDialog(wrapper, 'Partager cette version')
+      await dialog.get('select').setValue('cl2')
+      await dialog.get('select').trigger('change')
+      await flushPromises()
+      expect(getClient).toHaveBeenCalledWith('cl2')
+      await dialog.get('input[type=text]').setValue('Alex Exemple')
+      await dialog.get('input[type=email]').setValue('alex@example.org')
+      await dialog.get('form').trigger('submit')
+      await flushPromises()
+
+      expect(cvApi.updateVersion).toHaveBeenCalledWith('v1', { client_id: 'cl2' })
+      expect(vi.mocked(cvApi.updateVersion).mock.invocationCallOrder[0]).toBeLessThan(
+        vi.mocked(sharesApi.createShare).mock.invocationCallOrder[0]!,
+      )
     })
 
     it('garde les liens pas encore transmis quand on partage à d’autres', async () => {
@@ -617,6 +641,7 @@ describe('VersionView', () => {
       )
       const { wrapper } = await mountPage()
       await button(wrapper, 'Partager').trigger('click')
+      await flushPromises()
       await sendShare(wrapper)
 
       const dialog = openDialog(wrapper, 'Partager cette version')

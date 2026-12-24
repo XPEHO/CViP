@@ -54,6 +54,8 @@ export interface ShareFilter {
   /** Text looked for in the consultant, the version, the client and the recipients. */
   q?: string
   consultantId?: string
+  /** Shares of the versions prepared for this client. */
+  clientId?: string
   /** Also the expired and revoked shares. */
   includeEnded?: boolean
   limit: number
@@ -231,10 +233,11 @@ const withRecipients = async <T extends ShareLink>(
 /** Adds the criteria of the list to a query on the shares `l`, their version `v`, its consultant `c` and client `cl`. */
 const applyFilter = (
   query: SelectQueryBuilder<ShareLink>,
-  { q, consultantId, includeEnded }: ShareFilter,
+  { q, consultantId, clientId, includeEnded }: ShareFilter,
 ): SelectQueryBuilder<ShareLink> => {
   if (!includeEnded) query.andWhere('l.revoked_at IS NULL AND l.expires_at > now()')
   if (consultantId) query.andWhere('v.consultant_id = :consultantId', { consultantId })
+  if (clientId) query.andWhere('v.client_id = :clientId', { clientId })
   if (q) {
     query.andWhere(
       `(c.first_name || ' ' || c.last_name ILIKE :like OR c.last_name || ' ' || c.first_name ILIKE :like
