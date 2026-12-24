@@ -31,6 +31,58 @@ describe('ShareDialog', () => {
     expect(wrapper.text()).toContain('Le client verra un CV anonymisé : compétences, expertise IA.')
   })
 
+  it('propose de rattacher un client à une version qui n’en a pas', async () => {
+    const wrapper = await mountDialog({ clients: [{ id: 'cl1', name: 'Banque Gamma' }] })
+    expect(document.activeElement?.tagName).toBe('SELECT')
+    await wrapper.get('input[type=text]').setValue('Alex')
+    await wrapper.get('input[type=email]').setValue('alex@example.org')
+
+    const client = wrapper.findAll('select')[0]!
+    await client.setValue('cl1')
+    expect(wrapper.text()).toContain('Banque Gamma verra')
+    await wrapper.get('form').trigger('submit')
+    expect(wrapper.emitted('submit')![0]![1]).toBe('cl1')
+  })
+
+  it('coche des contacts du client et demande l’adresse de qui n’en a pas', async () => {
+    const contact = { job_title: null, phone: null }
+    const wrapper = await mountDialog({
+      client: 'Banque Gamma',
+      contacts: [
+        { ...contact, id: 'k1', name: 'Alex', email: 'alex@example.org' },
+        { ...contact, id: 'k2', name: 'Sam', email: null },
+      ],
+    })
+    expect(wrapper.text()).toContain('Contacts de Banque Gamma')
+    expect(wrapper.find('input[type=text]').exists()).toBe(false)
+
+    await wrapper.get('form').trigger('submit')
+    expect(wrapper.emitted('submit')).toBeUndefined()
+    expect(wrapper.get('[role=alert]').text()).toContain('Cochez un contact')
+
+    const [alex, sam] = wrapper.findAll('input[type=checkbox]')
+    await alex!.setValue(true)
+    await sam!.setValue(true)
+    await wrapper.get('input[type=email]').setValue('sam@example.org')
+    await button(wrapper, 'Ajouter un destinataire').trigger('click')
+    await wrapper.get('input[type=text]').setValue('Lou')
+    await wrapper.findAll('input[type=email]')[1]!.setValue('lou@example.org')
+    await wrapper.get('form').trigger('submit')
+
+    expect(wrapper.emitted('submit')![0]![0]).toMatchObject({
+      recipients: [
+        { name: 'Alex', email: 'alex@example.org' },
+        { name: 'Sam', email: 'sam@example.org' },
+        { name: 'Lou', email: 'lou@example.org' },
+      ],
+    })
+  })
+
+  it('ne propose aucun client sans liste à choisir', async () => {
+    const wrapper = await mountDialog({ client: 'Banque Gamma' })
+    expect(wrapper.text()).not.toContain('Client (facultatif)')
+  })
+
   it('ajoute et retire des destinataires, le focus sur le bon champ', async () => {
     const wrapper = await mountDialog()
     expect(wrapper.find('[aria-label^="Retirer le destinataire"]').exists()).toBe(false)
@@ -67,7 +119,7 @@ describe('ShareDialog', () => {
     await days.setValue(45)
     await wrapper.get('form').trigger('submit')
 
-    expect(wrapper.emitted('submit')![0]).toMatchObject([{ expires_in_days: 45 }])
+    expect(wrapper.emitted('submit')![0]).toMatchObject([{ expires_in_days: 45 }, null])
   })
 
   it('envoie les destinataires, la durée et l’autorisation du PDF, puis repart de zéro', async () => {
@@ -85,6 +137,7 @@ describe('ShareDialog', () => {
           expires_in_days: 90,
           allow_download: true,
         },
+        null,
       ],
     ])
     await wrapper.setProps({ open: false })

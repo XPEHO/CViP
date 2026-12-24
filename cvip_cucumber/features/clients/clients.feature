@@ -155,6 +155,23 @@ Fonctionnalité: Clients et contacts
     Quand je lis "/clients?limit=0"
     Alors je reçois l’erreur "VALIDATION_ERROR" avec le statut 400
 
+  Scénario: La liste se cherche aussi par SIRET et compte les projets
+    Soit je suis connecté en tant que "commercial"
+    Et l'élément "client" est créé sur "/clients" avec le corps :
+      """
+      { "name": "{tag} Compteurs", "siret": "{siret}" }
+      """
+    Et l'élément "projet" est créé sur "/projects" avec le corps :
+      """
+      { "client_id": "{id:client}", "name": "{tag} Relevés", "start_on": "2026-01-05" }
+      """
+    Quand je lis "/clients?q={siret}"
+    Alors la liste contient "client"
+    Et le champ "items.0.project_count" vaut "1"
+    Quand je lis "/shares?client_id={id:client}"
+    Alors je reçois le statut 200
+    Et le champ "total" vaut "0"
+
   Scénario: Les contacts d’un client s’ajoutent, se modifient et se suppriment
     Soit je suis connecté en tant que "commercial"
     Et l'élément "client" est créé sur "/clients" avec le corps :

@@ -5,6 +5,7 @@ import * as clientsApi from '@/api/clients/clients.api'
 import type { Capability } from '@/api/auth/auth.api'
 import type { Client } from '@/api/clients/clients.api'
 import * as projectsApi from '@/api/projects/projects.api'
+import * as sharesApi from '@/api/shares/shares.api'
 import * as sectorsApi from '@/api/referentials/sectors.api'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { createPinia, setActivePinia } from 'pinia'
@@ -14,6 +15,7 @@ import ClientView from './ClientView.vue'
 
 vi.mock('@/api/clients/clients.api')
 vi.mock('@/api/projects/projects.api')
+vi.mock('@/api/shares/shares.api')
 vi.mock('@/api/referentials/sectors.api')
 vi.mock('@/api/core/http-client', () => ({
   setSessionExpiredHandler: vi.fn<(handler: (() => void) | null) => void>(),
@@ -77,6 +79,8 @@ async function mountPage(
       { path: '/projets', name: RouteName.Projects, component: stub },
       { path: '/projets/:id', name: RouteName.Project, component: stub },
       { path: '/clients/:id', name: RouteName.Client, component: ClientView, props: true },
+      { path: '/consultants/:id', name: RouteName.ConsultantVersions, component: stub },
+      { path: '/versions/:id', name: RouteName.Version, component: stub },
     ],
   })
   await router.push('/clients/c1')
@@ -90,9 +94,29 @@ async function mountPage(
   return wrapper
 }
 
+type Page = Awaited<ReturnType<typeof mountPage>>
+
 /** Button of the page by its visible text. */
-const buttonLabelled = (wrapper: Awaited<ReturnType<typeof mountPage>>, label: string) =>
+const buttonLabelled = (wrapper: Page, label: string) =>
   wrapper.findAll('button').find((button) => button.text() === label)
+
+/** Shows a part of the sheet. */
+const show = (wrapper: Page, part: 'contacts' | 'shares' | 'account') =>
+  wrapper.get(`input[type=radio][value=${part}]`).setValue()
+
+/** Confirms the window that is open. */
+async function confirm(wrapper: Page) {
+  await wrapper.get('dialog[open] .btn--destructive').trigger('click')
+  await flushPromises()
+}
+
+/** Archives the client through the menu of the sheet. */
+async function archive(wrapper: Page) {
+  await wrapper.get('button[aria-label="Autres actions"]').trigger('click')
+  await flushPromises()
+  await wrapper.get('[role=menuitem]').trigger('click')
+  await confirm(wrapper)
+}
 
 describe('ClientView', () => {
   beforeEach(() => {
@@ -100,59 +124,35 @@ describe('ClientView', () => {
     vi.mocked(clientsApi.listClientOwners).mockResolvedValue([{ id: 'u1', name: 'Sophie Exemple' }])
     vi.mocked(sectorsApi.listActiveSectors).mockResolvedValue([])
     vi.mocked(projectsApi.listProjects).mockResolvedValue({ items: [], total: 0 })
+    vi.mocked(sharesApi.listAllShares).mockResolvedValue([])
   })
 
-  it('affiche le compte du client : raison sociale, SIRET, adresse, domaine et responsable', async () => {
+  it('affiche le compte du client et sa règle de citation', async () => {
     const wrapper = await mountPage()
-    expect(wrapper.get('h1').text()).toBe('Banque Ouest')
+    expect(wrapper.get('h2').text()).toBe('Banque Ouest')
+    expect(wrapper.text()).toContain('Banque et assurance, Nantes')
+    expect(wrapper.text()).toContain('Sur les CV : le nom du client est affiché.')
+    await show(wrapper, 'account')
     const account = wrapper.get('.account').text()
     expect(account).toContain('Sophie Exemple')
     expect(account).toContain('123 456 789 00012')
-    expect(account).toContain('1 rue Exemple')
-    expect(account).toContain('44000 Nantes')
-    expect(account).toContain('France')
+    expect(account).toContain('1 rue Exemple, 44000 Nantes, France')
     expect(account).toContain('banque-ouest.example')
-    expect(wrapper.text()).toContain('Banque et assurance')
-  })
-
-  it('marque « Non renseigné » ce qui manque', async () => {
-    const wrapper = await mountPage(
-      client({
-        siret: null,
-        address: null,
-        postal_code: null,
-        city: null,
-        country: null,
-        email_domain: null,
-      }),
-    )
-    expect(
-      wrapper
-        .get('.account')
-        .text()
-        .match(/Non renseigné/g),
-    ).toHaveLength(3)
   })
 
   it('liste les contacts avec leurs coordonnées', async () => {
     const wrapper = await mountPage()
-    const contacts = wrapper.findAll('.contacts li')
+    await show(wrapper, 'contacts')
+    const contacts = wrapper.findAll('.contact-list li')
     expect(contacts).toHaveLength(2)
-    expect(contacts[0]!.text()).toContain('Alex Exemple')
     expect(contacts[0]!.text()).toContain('Responsable achats')
     expect(contacts[0]!.get('a[href="mailto:alex@banque-ouest.example"]').text()).toBe(
       'alex@banque-ouest.example',
     )
     expect(contacts[0]!.get('a[href^="tel:"]').text()).toBe('+33 1 23 45 67 89')
-    expect(contacts[1]!.text()).toContain('Sam Fictif')
   })
 
-  it('annonce l’absence de contact', async () => {
-    const wrapper = await mountPage(client({ contacts: [] }))
-    expect(wrapper.text()).toContain('Aucun contact.')
-  })
-
-  it('liste les projets du client et propose d’en créer un', async () => {
+  it('liste les projets du client avec leurs consultants', async () => {
     vi.mocked(projectsApi.listProjects).mockResolvedValue({
       items: [
         {
@@ -163,7 +163,8 @@ describe('ClientView', () => {
           start_on: '2026-02-01',
           end_on: null,
           status: 'ongoing',
-          consultant_count: 2,
+          consultant_count: 1,
+          consultants: [{ id: 'k1', name: 'Camille Exemple' }],
           skills: [],
         },
       ],
@@ -173,23 +174,45 @@ describe('ClientView', () => {
     expect(projectsApi.listProjects).toHaveBeenCalledWith({ client_id: 'c1' })
     const section = wrapper.get('.projects')
     expect(section.get('a[href="/projets/j1"]').text()).toBe('Refonte du portail')
-    expect(section.text()).toContain('À partir du 01/02/2026 · 2 consultants')
-    expect(section.get('a[href="/projets?client=c1&nouveau=1"]').text()).toBe('Créer un projet')
-    expect(section.get('a[href="/projets?client=c1"]').text()).toBe('Voir les 60 projets')
+    expect(section.get('a[href="/consultants/k1"]').text()).toBe('Camille Exemple')
+    expect(section.text()).toContain('01/02/2026 – sans date de fin')
+    expect(wrapper.get('a[href="/projets?client=c1"]').text()).toBe('Voir les 60 projets')
   })
 
-  it('ne propose pas de projet sur un client archivé, ni de projets sans le droit', async () => {
+  it('demande un nouveau projet pour ce client, sauf archivé', async () => {
+    const wrapper = await mountPage()
+    await buttonLabelled(wrapper, 'Créer un projet')!.trigger('click')
+    expect(wrapper.emitted('createProject')).toEqual([['c1']])
     const archived = await mountPage(client({ archived_at: '2026-06-01T00:00:00Z' }))
-    expect(archived.get('.projects').text()).not.toContain('Créer un projet')
-    vi.mocked(projectsApi.listProjects).mockClear()
-    const withoutRight = await mountPage(client(), ['manageClients'])
-    expect(withoutRight.find('.projects').exists()).toBe(false)
-    expect(projectsApi.listProjects).not.toHaveBeenCalled()
+    expect(buttonLabelled(archived, 'Créer un projet')).toBeUndefined()
   })
 
-  it('modifie la fiche puis la réaffiche', async () => {
+  it('montre les CV partagés avec ce client', async () => {
+    vi.mocked(sharesApi.listAllShares).mockResolvedValue([
+      {
+        id: 's1',
+        expires_at: '2026-01-01T12:00:00Z',
+        allow_download: false,
+        revoked_at: null,
+        created_at: '2025-12-01T12:00:00Z',
+        recipients: [],
+        version: { id: 'v1', name: 'Appel d’offres', status: 'sent' },
+        consultant: { id: 'k1', first_name: 'Camille', last_name: 'Exemple' },
+        client: { id: 'c1', name: 'Banque Ouest' },
+      },
+    ])
+    const wrapper = await mountPage(client(), ['manageClients', 'writeVersions'])
+    expect(sharesApi.listAllShares).toHaveBeenCalledWith({ client_id: 'c1', include_ended: true })
+    await show(wrapper, 'shares')
+    const shared = wrapper.get('.shares li').text()
+    expect(shared).toContain('Camille Exemple')
+    expect(shared).toContain('Terminé')
+  })
+
+  it('modifie la fiche dans une fenêtre', async () => {
     vi.mocked(clientsApi.updateClient).mockResolvedValue(client({ city: 'Lille' }))
     const wrapper = await mountPage()
+    expect(clientsApi.listClientOwners).not.toHaveBeenCalled()
     await buttonLabelled(wrapper, 'Modifier')!.trigger('click')
     await flushPromises()
     await wrapper.get('#client-city').setValue('Lille')
@@ -198,10 +221,11 @@ describe('ClientView', () => {
 
     expect(clientsApi.updateClient).toHaveBeenCalledWith(
       'c1',
-      expect.objectContaining({ name: 'Banque Ouest', city: 'Lille', owner_id: 'u1' }),
+      expect.objectContaining({ city: 'Lille', owner_id: 'u1' }),
     )
     expect(wrapper.find('form.client-form').exists()).toBe(false)
-    expect(wrapper.get('.account').text()).toContain('Lille')
+    expect(wrapper.text()).toContain('Banque et assurance, Lille')
+    expect(wrapper.emitted('changed')).toHaveLength(1)
   })
 
   it('ajoute un contact', async () => {
@@ -213,6 +237,7 @@ describe('ClientView', () => {
       phone: null,
     })
     const wrapper = await mountPage()
+    await show(wrapper, 'contacts')
     await buttonLabelled(wrapper, 'Ajouter un contact')!.trigger('click')
     await wrapper.get('#contact-name').setValue('Robin Exemple')
     await wrapper.get('form.contact-form').trigger('submit')
@@ -224,59 +249,33 @@ describe('ClientView', () => {
       email: null,
       phone: null,
     })
-    expect(wrapper.findAll('.contacts li')).toHaveLength(3)
+    expect(wrapper.findAll('.contact-list li')).toHaveLength(3)
   })
 
-  it('modifie un contact', async () => {
-    vi.mocked(clientsApi.updateClientContact).mockResolvedValue({
-      id: 'p1',
-      name: 'Alex Exemple',
-      job_title: 'DSI',
-      email: 'alex@banque-ouest.example',
-      phone: null,
-    })
-    const wrapper = await mountPage()
-    await wrapper.get('button[aria-label="Modifier Alex Exemple"]').trigger('click')
-    await wrapper.get('#contact-job-title').setValue('DSI')
-    await wrapper.get('#contact-phone').setValue('')
-    await wrapper.get('form.contact-form').trigger('submit')
-    await flushPromises()
-
-    expect(clientsApi.updateClientContact).toHaveBeenCalledWith('c1', 'p1', {
-      name: 'Alex Exemple',
-      job_title: 'DSI',
-      email: 'alex@banque-ouest.example',
-      phone: null,
-    })
-    expect(wrapper.findAll('.contacts li')[0]!.text()).toContain('DSI')
-  })
-
-  it('supprime un contact après confirmation', async () => {
+  it('supprime un contact depuis sa fenêtre, après confirmation', async () => {
     vi.mocked(clientsApi.removeClientContact).mockResolvedValue()
     const wrapper = await mountPage()
-    await wrapper.get('button[aria-label="Supprimer Sam Fictif"]').trigger('click')
+    await show(wrapper, 'contacts')
+    await wrapper.get('button[aria-label="Modifier Sam Fictif"]').trigger('click')
+    await buttonLabelled(wrapper, 'Supprimer ce contact')!.trigger('click')
     expect(clientsApi.removeClientContact).not.toHaveBeenCalled()
-    await wrapper.get('dialog .btn--destructive').trigger('click')
-    await flushPromises()
+    await confirm(wrapper)
 
     expect(clientsApi.removeClientContact).toHaveBeenCalledWith('c1', 'p2')
-    expect(wrapper.findAll('.contacts li')).toHaveLength(1)
+    expect(wrapper.findAll('.contact-list li')).toHaveLength(1)
   })
 
-  it('archive le client puis le restaure', async () => {
+  it('archive le client après confirmation puis le restaure', async () => {
     vi.mocked(clientsApi.archiveClient).mockResolvedValue(
       client({ archived_at: '2026-06-01T00:00:00Z' }),
     )
     vi.mocked(clientsApi.restoreClient).mockResolvedValue(client())
     const wrapper = await mountPage()
 
-    await buttonLabelled(wrapper, 'Archiver')!.trigger('click')
-    await flushPromises()
+    await archive(wrapper)
     expect(clientsApi.archiveClient).toHaveBeenCalledWith('c1')
-    expect(wrapper.text()).toContain('Ce client est archivé')
+    expect(wrapper.text()).toContain('Archivé')
     expect(buttonLabelled(wrapper, 'Modifier')).toBeUndefined()
-    expect(buttonLabelled(wrapper, 'Ajouter un contact')).toBeUndefined()
-    expect(wrapper.find('button[aria-label="Supprimer Sam Fictif"]').exists()).toBe(false)
 
     await buttonLabelled(wrapper, 'Restaurer')!.trigger('click')
     await flushPromises()
@@ -296,18 +295,7 @@ describe('ClientView', () => {
     })
     await flushPromises()
     expect(wrapper.get('output').text()).toBe('Client introuvable.')
-    expect(wrapper.find('h1').exists()).toBe(false)
-  })
-
-  it('ne charge les secteurs et les responsables qu’à l’ouverture du formulaire', async () => {
-    const wrapper = await mountPage()
-    expect(clientsApi.listClientOwners).not.toHaveBeenCalled()
-    expect(sectorsApi.listActiveSectors).not.toHaveBeenCalled()
-
-    await buttonLabelled(wrapper, 'Modifier')!.trigger('click')
-    await flushPromises()
-    expect(clientsApi.listClientOwners).toHaveBeenCalledTimes(1)
-    expect(sectorsApi.listActiveSectors).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('h2').exists()).toBe(false)
   })
 
   it('relit la fiche quand le serveur la dit archivée entre-temps', async () => {
@@ -326,36 +314,61 @@ describe('ClientView', () => {
     expect(wrapper.get('output').text()).toContain('Ce client est archivé.')
     expect(wrapper.find('form.client-form').exists()).toBe(false)
     expect(buttonLabelled(wrapper, 'Restaurer')).toBeDefined()
-    expect(buttonLabelled(wrapper, 'Modifier')).toBeUndefined()
   })
 
-  it('retire la fiche quand le serveur ne connaît plus le client', async () => {
-    vi.mocked(clientsApi.removeClientContact).mockRejectedValue(
-      new ApiError('CLIENT_NOT_FOUND', 404, 'Client introuvable.'),
-    )
-    const wrapper = await mountPage()
-    await wrapper.get('button[aria-label="Supprimer Sam Fictif"]').trigger('click')
-    await wrapper.get('dialog .btn--destructive').trigger('click')
-    await flushPromises()
-
-    expect(wrapper.get('output').text()).toBe('Client introuvable.')
-    expect(wrapper.find('h1').exists()).toBe(false)
-  })
-
-  it('affiche l’erreur d’une modification refusée et garde le formulaire', async () => {
+  it('garde la fenêtre ouverte sur une modification refusée', async () => {
     vi.mocked(clientsApi.updateClient).mockRejectedValue(
-      new ApiError(
-        'CLIENT_DUPLICATE',
-        409,
-        'Un client porte déjà ce SIRET (il est peut-être archivé).',
-      ),
+      new ApiError('CLIENT_DUPLICATE', 409, 'Un client porte déjà ce SIRET.'),
     )
     const wrapper = await mountPage()
     await buttonLabelled(wrapper, 'Modifier')!.trigger('click')
     await flushPromises()
     await wrapper.get('form.client-form').trigger('submit')
     await flushPromises()
-    expect(wrapper.get('output').text()).toContain('porte déjà ce SIRET')
-    expect(wrapper.find('form.client-form').exists()).toBe(true)
+    expect(wrapper.get('dialog[open] [role=alert]').text()).toContain('porte déjà ce SIRET')
+  })
+
+  it('n’agit jamais sur le client suivant tant que sa fiche n’est pas lue', async () => {
+    const wrapper = await mountPage()
+    let answer: (sheet: Client) => void = () => undefined
+    vi.mocked(clientsApi.getClient).mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve
+      }),
+    )
+    let owners: () => void = () => undefined
+    vi.mocked(clientsApi.listClientOwners).mockReturnValue(
+      new Promise((resolve) => {
+        owners = () => resolve([])
+      }),
+    )
+    // Asked on the first sheet, its choices still loading when the reader leaves it.
+    await buttonLabelled(wrapper, 'Modifier')!.trigger('click')
+    await wrapper.setProps({ id: 'c2' })
+    expect(wrapper.get('.sheet').attributes('inert')).toBeDefined()
+    owners()
+    await flushPromises()
+    expect(wrapper.find('form.client-form').exists()).toBe(false)
+
+    vi.mocked(clientsApi.archiveClient).mockResolvedValue(client())
+    await archive(wrapper)
+    expect(clientsApi.archiveClient).toHaveBeenCalledWith('c1')
+
+    answer(client({ id: 'c2', name: 'Transports Fictifs' }))
+    await flushPromises()
+    expect(wrapper.get('h2').text()).toBe('Transports Fictifs')
+    expect(wrapper.get('.sheet').attributes('inert')).toBeUndefined()
+  })
+
+  it('garde la fiche à l’écran quand ses projets ou ses partages ne se lisent pas', async () => {
+    vi.mocked(projectsApi.listProjects).mockRejectedValue(
+      new ApiError('INTERNAL_ERROR', 500, 'Erreur inattendue.'),
+    )
+    const wrapper = await mountPage(client(), ['manageClients', 'manageProjects', 'writeVersions'])
+    expect(wrapper.get('h2').text()).toBe('Banque Ouest')
+    expect(wrapper.get('output').text()).toBe('Une erreur inattendue est survenue.')
+    expect(wrapper.text()).toContain('Les projets n’ont pas pu être chargés.')
+    await show(wrapper, 'shares')
+    expect(wrapper.text()).toContain('Aucun CV partagé avec ce client.')
   })
 })

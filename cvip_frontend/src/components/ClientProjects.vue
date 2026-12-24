@@ -1,11 +1,11 @@
 <script setup lang="ts">
-/** Projects of a client on its sheet: name, period, state and consultants, with the link to create one. */
+/** Projects of a client on its sheet: name, state, consultants and dates, with the button that creates one. */
+import { FilePlus } from '@lucide/vue'
 import { RouterLink } from 'vue-router'
 import type { ProjectPage } from '@/api/projects/projects.api'
 import PeriodBadge from '@/components/PeriodBadge.vue'
 import { RouteName } from '@/router/route-name'
-import { periodText } from '@/services/period'
-import { countOf } from '@/services/text'
+import { rangeText } from '@/services/period'
 
 defineProps<{
   clientId: string
@@ -13,83 +13,92 @@ defineProps<{
   /** No project can be created (archived client). */
   readonly: boolean
 }>()
+defineEmits<{ create: [] }>()
 </script>
 
 <template>
-  <section class="card projects" aria-labelledby="client-projects-title">
-    <div class="projects__head">
-      <h2 id="client-projects-title">Projets chez ce client</h2>
-      <RouterLink
-        v-if="!readonly"
-        class="btn btn--small"
-        :to="{ name: RouteName.Projects, query: { client: clientId, nouveau: '1' } }"
-      >
-        Créer un projet
-      </RouterLink>
-    </div>
-    <ul v-if="page.items.length">
-      <li v-for="project in page.items" :key="project.id">
-        <div>
-          <RouterLink :to="{ name: RouteName.Project, params: { id: project.id } }">
-            {{ project.name }}
-          </RouterLink>
-          <span class="entry-detail">
-            {{ periodText(project.start_on, project.end_on) }} ·
-            {{ countOf(project.consultant_count, 'consultant', 'consultants') }}
-          </span>
-        </div>
+  <ul v-if="page.items.length" class="projects">
+    <li v-for="project in page.items" :key="project.id" class="item-box">
+      <div class="head">
+        <RouterLink class="name" :to="{ name: RouteName.Project, params: { id: project.id } }">{{
+          project.name
+        }}</RouterLink>
         <PeriodBadge :status="project.status" />
-      </li>
-    </ul>
-    <p v-else>Aucun projet.</p>
-    <RouterLink
-      v-if="page.total > page.items.length"
-      :to="{ name: RouteName.Projects, query: { client: clientId } }"
-    >
-      Voir les {{ page.total }} projets
-    </RouterLink>
-  </section>
+      </div>
+      <p v-if="project.consultants.length" class="team">
+        <span v-for="consultant in project.consultants" :key="consultant.id" class="member">
+          <RouterLink
+            class="discreet"
+            :to="{ name: RouteName.ConsultantVersions, params: { id: consultant.id } }"
+            >{{ consultant.name }}</RouterLink
+          >
+        </span>
+      </p>
+      <p v-else class="team">Personne pour l’instant</p>
+      <span class="entry-detail">{{ rangeText(project.start_on, project.end_on) }}</span>
+    </li>
+  </ul>
+  <div v-else class="empty none">
+    Aucun projet.
+    <button v-if="!readonly" type="button" class="btn" @click="$emit('create')">
+      <FilePlus aria-hidden="true" :size="16" />Créer un projet
+    </button>
+  </div>
+  <RouterLink
+    v-if="page.total > page.items.length"
+    class="all"
+    :to="{ name: RouteName.Projects, query: { client: clientId } }"
+  >
+    Voir les {{ page.total }} projets
+  </RouterLink>
 </template>
 
 <style scoped lang="scss">
 .projects {
-  margin-top: 1rem;
+  display: grid;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
 
-  &__head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.75rem;
+li {
+  display: grid;
+  gap: 0.5rem;
+}
 
-    h2 {
-      margin: 0;
-      font-size: 1.125rem;
-    }
-  }
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
 
-  ul {
-    margin: 0.5rem 0 0;
-    padding: 0;
-    list-style: none;
-  }
+.name {
+  font-weight: 700;
+}
 
-  li {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem;
-    padding: 0.625rem 0;
-    border-bottom: 1px solid var(--color-border-soft);
+.team {
+  margin: 0;
+}
 
-    &:last-child {
-      border-bottom: 0;
-    }
+.member:not(:last-child)::after {
+  content: ', ';
+}
 
-    a {
-      font-weight: 700;
-    }
-  }
+.discreet {
+  color: inherit;
+}
+
+.none {
+  display: grid;
+  justify-items: center;
+  gap: 0.75rem;
+}
+
+.all {
+  display: inline-block;
+  margin-top: 0.75rem;
 }
 </style>

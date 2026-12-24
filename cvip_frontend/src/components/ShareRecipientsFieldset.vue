@@ -9,6 +9,12 @@ import { removeAt } from '@/services/list'
 const recipients = defineModel<NewShare['recipients']>({ required: true })
 const id = useId()
 
+defineProps<{
+  legend?: string
+  /** Whether the last line can be taken off, someone else being already chosen. */
+  emptiable?: boolean
+}>()
+
 /** Id of the fields of a recipient. */
 const fieldsId = (index: number): string => `${id}-recipient-${index}`
 
@@ -35,14 +41,14 @@ async function remove(index: number): Promise<void> {
 
 <template>
   <fieldset>
-    <legend>Destinataires</legend>
+    <legend>{{ legend ?? 'Destinataires' }}</legend>
     <ShareRecipientFields
       v-for="(recipient, i) in recipients"
       :id="fieldsId(i)"
       :key="i"
       v-model:name="recipient.name"
       v-model:email="recipient.email"
-      :rank="recipients.length > 1 ? i + 1 : null"
+      :rank="recipients.length > 1 || emptiable ? i + 1 : null"
       @remove="remove(i)"
     />
     <button type="button" class="btn btn--quiet" @click="add">

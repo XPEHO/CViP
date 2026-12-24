@@ -71,6 +71,27 @@ test.describe('fiche d’un consultant', () => {
     })
   })
 
+  test('renomme une version depuis son menu', async ({ page }) => {
+    const calls = await openAs(
+      page,
+      user('commercial'),
+      { ...ROUTES, 'PATCH /versions/:id': { json: version({ id: 'v2' }) } },
+      '/consultants/c1',
+    )
+    await page.getByRole('button', { name: 'Actions sur AO fictif — Autre' }).click()
+    await page.getByRole('menuitem', { name: 'Renommer ou changer de client' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Renommer la version' })
+    await dialog.getByLabel('Nom').fill('AO Banque 2027')
+    await dialog.getByLabel('Client').selectOption('Enseigne Alpha')
+    await dialog.getByRole('button', { name: 'Renommer' }).click()
+
+    await expect(page.getByText('Version renommée')).toBeVisible()
+    expect(calls.find((call) => call.method === 'PATCH')?.body).toEqual({
+      name: 'AO Banque 2027',
+      client_id: 'cl1',
+    })
+  })
+
   test('archive une version depuis son menu, après confirmation', async ({ page }) => {
     const calls = await openAs(
       page,

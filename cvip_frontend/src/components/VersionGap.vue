@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** Difference with the master CV: what it changed, and the buttons that take it or keep the version as it is. */
-import { FileInput } from '@lucide/vue'
+import { FileInput, Check } from '@lucide/vue'
 import type { DiffChange, DiffEntry, DiffField } from '@/api/cv/cv.api'
 import MarkdownText from '@/components/MarkdownText.vue'
 import { DIFF_FIELD_LABELS, DIFF_KIND_LABELS, diffValue } from '@/services/version-diff'
@@ -66,7 +66,7 @@ const sidesOf = ({ field, before, after }: DiffChange) => [
         :aria-label="`Garder ma version, ${text.subject}`"
         @click="emit('keep')"
       >
-        Garder ma version
+        <Check aria-hidden="true" :size="16" />Garder ma version
       </button>
     </div>
   </div>

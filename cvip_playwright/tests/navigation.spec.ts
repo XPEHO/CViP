@@ -167,10 +167,10 @@ test.describe('navigation et repères', () => {
     await page.route(/\/assets\/ClientsView-[^/]+\.js$/, (route) => route.abort(), { times: 1 })
 
     const nav = page.getByRole('navigation', { name: 'Navigation principale' })
-    await nav.getByRole('link', { name: 'Clients' }).click()
+    await nav.getByRole('link', { name: 'Clients et projets' }).click()
 
     await expect(page).toHaveURL(/\/clients$/)
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Clients')
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Clients et projets')
   })
 
   test('hors ligne, un onglet ne se recharge pas et garde sa page', async ({ page }) => {
@@ -184,7 +184,7 @@ test.describe('navigation et repères', () => {
       request.url().endsWith('/api/health'),
     )
     const nav = page.getByRole('navigation', { name: 'Navigation principale' })
-    await nav.getByRole('link', { name: 'Clients' }).click()
+    await nav.getByRole('link', { name: 'Clients et projets' }).click()
     await probe
 
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Consultants')

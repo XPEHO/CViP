@@ -1,5 +1,6 @@
 <script setup lang="ts">
 /** Account management for HR and administrators: creation with a temporary password, reset, deactivation, roles, and the name and phone shown on the CVs a commercial sends. */
+import { KeyRound, ShieldCheck, Contact, Save, Undo2, UserPlus } from '@lucide/vue'
 import { computed, nextTick, onMounted, ref } from 'vue'
 import {
   ROLE_LABELS,
@@ -254,7 +255,7 @@ onMounted(() => attempt(load))
             :aria-label="`Réinitialiser le mot de passe de ${account.email}`"
             @click="reset(account)"
           >
-            Réinitialiser le mot de passe
+            <KeyRound aria-hidden="true" :size="16" />Réinitialiser le mot de passe
           </button>
           <button
             v-if="account.manageable && assignsRoles && account.id !== session.user?.id"
@@ -263,7 +264,7 @@ onMounted(() => attempt(load))
             :aria-label="`Modifier les rôles de ${account.email}`"
             @click="edit(account, $event)"
           >
-            Modifier les rôles
+            <ShieldCheck aria-hidden="true" :size="16" />Modifier les rôles
           </button>
           <button
             v-if="account.manageable && assignsRoles"
@@ -272,7 +273,7 @@ onMounted(() => attempt(load))
             :aria-label="`Modifier les coordonnées de ${account.email}`"
             @click="editContact(account, $event)"
           >
-            Coordonnées
+            <Contact aria-hidden="true" :size="16" />Coordonnées
           </button>
           <button
             v-if="account.manageable && account.id !== session.user?.id"
@@ -320,8 +321,12 @@ onMounted(() => attempt(load))
           <input id="edit-last-name" v-model="editing.last_name" type="text" required />
         </div>
       </template>
-      <button class="btn btn--primary" type="submit">Enregistrer les rôles</button>
-      <button class="btn" type="button" @click="closeEditor">Annuler</button>
+      <button class="btn btn--primary" type="submit">
+        <Save aria-hidden="true" :size="16" />Enregistrer les rôles
+      </button>
+      <button class="btn" type="button" @click="closeEditor">
+        <Undo2 aria-hidden="true" :size="16" />Annuler
+      </button>
     </form>
 
     <form
@@ -356,8 +361,12 @@ onMounted(() => attempt(load))
           aria-describedby="contact-hint"
         />
       </div>
-      <button class="btn btn--primary" type="submit">Enregistrer les coordonnées</button>
-      <button class="btn" type="button" @click="closeContactEditor">Annuler</button>
+      <button class="btn btn--primary" type="submit">
+        <Save aria-hidden="true" :size="16" />Enregistrer les coordonnées
+      </button>
+      <button class="btn" type="button" @click="closeContactEditor">
+        <Undo2 aria-hidden="true" :size="16" />Annuler
+      </button>
     </form>
 
     <form class="card create" aria-labelledby="create-title" @submit.prevent="create">
@@ -408,7 +417,9 @@ onMounted(() => attempt(load))
           Pour un commercial : affichés dans l'encart « Ingénieur d'affaires » des CV qu'il partage.
         </p>
       </template>
-      <button class="btn btn--primary" type="submit">Créer le compte</button>
+      <button class="btn btn--primary" type="submit">
+        <UserPlus aria-hidden="true" :size="16" />Créer le compte
+      </button>
     </form>
 
     <p class="hint note">

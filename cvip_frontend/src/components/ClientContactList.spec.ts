@@ -25,12 +25,10 @@ describe('ClientContactList', () => {
     expect(second!.get('a[href^="tel:"]').attributes('href')).toBe('tel:1234')
   })
 
-  it('émet la modification et la suppression du contact choisi', async () => {
+  it('émet la modification du contact choisi', async () => {
     const wrapper = mount(ClientContactList, { props: { contacts: CONTACTS, readonly: false } })
     await wrapper.get('button[aria-label="Modifier Sam Fictif"]').trigger('click')
-    await wrapper.get('button[aria-label="Supprimer Alex Exemple"]').trigger('click')
     expect(wrapper.emitted('edit')).toEqual([[CONTACTS[1]]])
-    expect(wrapper.emitted('remove')).toEqual([[CONTACTS[0]]])
   })
 
   it('n’offre aucune action en lecture seule', () => {

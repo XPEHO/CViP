@@ -1,5 +1,6 @@
 <script setup lang="ts">
 /** Certifications tab of the referentials: catalogue shared by the CVs, with organization, deactivation and merge of duplicates. */
+import { Save, Undo2 } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
 import { certificationsAdmin } from '@/api/referentials/certifications.api'
 import type { Certification, CertificationValues } from '@/api/referentials/certifications.api'
@@ -122,9 +123,11 @@ async function submit(): Promise<void> {
         </div>
         <div class="actions">
           <button class="btn btn--primary" type="submit">
-            {{ editing ? 'Enregistrer' : 'Ajouter' }}
+            <Save aria-hidden="true" :size="16" />{{ editing ? 'Enregistrer' : 'Ajouter' }}
           </button>
-          <button v-if="editing" class="btn" type="button" @click="closeEditor">Annuler</button>
+          <button v-if="editing" class="btn" type="button" @click="closeEditor">
+            <Undo2 aria-hidden="true" :size="16" />Annuler
+          </button>
         </div>
       </form>
     </div>

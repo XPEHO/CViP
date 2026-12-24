@@ -21,6 +21,7 @@ const MISSION: Mission = {
   project_id: 'j1',
   consultant_id: 'k1',
   consultant_name: 'Camille Exemple',
+  consultant_job_title: 'Développeuse',
   role: 'Tech lead',
   occupancy: 80,
   start_on: '2026-02-01',
@@ -43,6 +44,7 @@ const project = (values: Partial<Project> = {}): Project => ({
   end_on: null,
   status: 'ongoing',
   consultant_count: 1,
+  consultants: [{ id: 'k1', name: 'Camille Exemple' }],
   skills: ['Vue.js'],
   description: 'Portail des clients.',
   cv_label: 'Banque régionale — Refonte du portail',
@@ -62,7 +64,9 @@ async function mountPage(sheet: Project = project()) {
     routes: [
       { path: '/projets', name: RouteName.Projects, component: stub },
       { path: '/projets/:id', name: RouteName.Project, component: stub },
+      { path: '/clients', name: RouteName.Clients, component: stub },
       { path: '/clients/:id', name: RouteName.Client, component: stub },
+      { path: '/consultants/:id', name: RouteName.ConsultantVersions, component: stub },
     ],
   })
   await router.push('/projets/j1')
@@ -80,7 +84,21 @@ async function mountPage(sheet: Project = project()) {
     await button!.trigger('click')
     await flushPromises()
   }
-  return { wrapper, router, click }
+  /** Chooses an action in the menu of the mission. */
+  const choose = async (action: string) => {
+    await click('Actions sur Camille Exemple')
+    await wrapper
+      .findAll('[role=menuitem]')
+      .find((item) => item.text() === action)!
+      .trigger('click')
+    await flushPromises()
+  }
+  /** Submits a window. */
+  const submit = async (form: string) => {
+    await wrapper.get(form).trigger('submit')
+    await flushPromises()
+  }
+  return { wrapper, router, click, choose, submit }
 }
 
 describe('ProjectView', () => {
@@ -91,25 +109,26 @@ describe('ProjectView', () => {
     ])
   })
 
-  it('affiche la description, le libellé sur les CV et les missions', async () => {
+  it('affiche les missions, l’objectif et le libellé sur les CV', async () => {
     const { wrapper } = await mountPage()
     const text = wrapper.text()
     expect(text).toContain('Portail des clients.')
-    expect(text).toContain('Banque régionale — Refonte du portail')
+    expect(text).toContain('Sur les CV : Banque régionale — Refonte du portail')
+    expect(text).toContain('Technologies : Vue.js')
     const mission = wrapper.get('tbody tr').text()
     expect(mission).toContain('Camille Exemple')
+    expect(mission).toContain('Développeuse')
     expect(mission).toContain('80 %')
-    expect(mission).toContain('Du 01/02/2026 au 30/06/2026')
+    expect(mission).toContain('02/2026 à 06/2026')
     expect(mission).toContain('À compléter')
   })
 
   it('modifie le projet sans envoyer son client', async () => {
     vi.mocked(projectsApi.updateProject).mockResolvedValue(project({ name: 'Portail 2' }))
-    const { wrapper, click } = await mountPage()
+    const { wrapper, click, submit } = await mountPage()
     await click('Modifier')
     await wrapper.get('#project-name').setValue('Portail 2')
-    await wrapper.get('form.project-form').trigger('submit')
-    await flushPromises()
+    await submit('form.project-form')
     expect(projectsApi.updateProject).toHaveBeenCalledWith('j1', {
       name: 'Portail 2',
       description: 'Portail des clients.',
@@ -118,18 +137,17 @@ describe('ProjectView', () => {
       skills: ['Vue.js'],
     })
     expect(wrapper.get('h1').text()).toBe('Portail 2')
-    expect(document.activeElement?.textContent).toBe('Description commune')
+    expect(wrapper.find('form.project-form').exists()).toBe(false)
   })
 
   it('affecte un consultant', async () => {
     vi.mocked(missionsApi.createMission).mockResolvedValue(project())
-    const { wrapper, click } = await mountPage(project({ missions: [] }))
+    const { wrapper, click, submit } = await mountPage(project({ missions: [] }))
     await click('Affecter un consultant')
     await wrapper.get('#mission-consultant').setValue('k2')
     await wrapper.get('#mission-role').setValue(' Développeur ')
     await wrapper.get('#mission-occupancy').setValue('50')
-    await wrapper.get('form.mission-form').trigger('submit')
-    await flushPromises()
+    await submit('form.mission-form')
     expect(missionsApi.createMission).toHaveBeenCalledWith('j1', {
       consultant_id: 'k2',
       role: 'Développeur',
@@ -144,30 +162,24 @@ describe('ProjectView', () => {
 
   it('termine une mission par sa fin réelle', async () => {
     vi.mocked(missionsApi.updateMission).mockResolvedValue(project())
-    const { wrapper, click } = await mountPage()
-    await click('Modifier la mission de Camille Exemple')
-    expect(wrapper.find('#mission-consultant').exists()).toBe(false)
-    await wrapper.get('#mission-actual-end').setValue('2026-05-31')
-    await wrapper.get('form.mission-form').trigger('submit')
-    await flushPromises()
+    const { wrapper, choose, submit } = await mountPage()
+    await choose('Terminer la mission')
+    await wrapper.get('#mission-end').setValue('2026-05-31')
+    await submit('#mission-end-form')
     expect(missionsApi.updateMission).toHaveBeenCalledWith('m1', {
-      role: 'Tech lead',
-      occupancy: 80,
-      start_on: '2026-02-01',
-      planned_end_on: '2026-06-30',
       actual_end_on: '2026-05-31',
     })
   })
 
-  it('supprime une mission après confirmation', async () => {
+  it('retire un consultant après confirmation', async () => {
     vi.mocked(missionsApi.deleteMission).mockResolvedValue(project({ missions: [] }))
-    const { wrapper, click } = await mountPage()
-    await click('Supprimer la mission de Camille Exemple')
+    const { wrapper, choose } = await mountPage()
+    await choose('Retirer du projet')
     expect(missionsApi.deleteMission).not.toHaveBeenCalled()
     await wrapper.get('dialog[open] .btn--destructive').trigger('click')
     await flushPromises()
     expect(missionsApi.deleteMission).toHaveBeenCalledWith('m1')
-    expect(wrapper.text()).toContain('Aucun consultant sur ce projet.')
+    expect(wrapper.text()).toContain('Personne sur ce projet.')
   })
 
   it('ne supprime qu’un projet sans mission, puis revient à la liste', async () => {
@@ -188,13 +200,12 @@ describe('ProjectView', () => {
     vi.mocked(missionsApi.updateMission).mockRejectedValue(
       new ApiError('MISSION_NOT_FOUND', 404, 'Mission introuvable.'),
     )
-    const { wrapper, click } = await mountPage()
-    await click('Modifier la mission de Camille Exemple')
+    const { wrapper, choose, submit } = await mountPage()
+    await choose('Modifier la mission')
     vi.mocked(projectsApi.getProject).mockResolvedValue(project({ missions: [] }))
-    await wrapper.get('form.mission-form').trigger('submit')
-    await flushPromises()
+    await submit('form.mission-form')
     expect(wrapper.get('output').text()).toBe('Mission introuvable.')
     expect(wrapper.find('form.mission-form').exists()).toBe(false)
-    expect(wrapper.text()).toContain('Aucun consultant sur ce projet.')
+    expect(wrapper.text()).toContain('Personne sur ce projet.')
   })
 })

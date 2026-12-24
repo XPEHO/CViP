@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /** Access request waiting for a decision: who asks, for which version, who shared it, and the two answers. */
 import { computed } from 'vue'
-import { UserCheck, UserPlus } from '@lucide/vue'
+import { UserCheck, UserPlus, CircleX } from '@lucide/vue'
 import type { AccessRequest } from '@/api/shares/shares.api'
 import { fullName } from '@/services/person'
 import { formatDay } from '@/utils/date'
@@ -42,7 +42,7 @@ const origin = computed(() => {
         :aria-label="`Refuser la demande de ${request.name}`"
         @click="emit('refuse')"
       >
-        Refuser
+        <CircleX aria-hidden="true" :size="16" />Refuser
       </button>
     </div>
   </div>

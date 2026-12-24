@@ -456,6 +456,10 @@ textarea {
   // instead of widening the page.
   position: relative;
   overflow-x: auto;
+  margin-bottom: 1rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
 }
 
 .table {
@@ -465,9 +469,13 @@ textarea {
   th,
   td {
     text-align: left;
-    padding: 0.75rem 0.5rem;
+    padding: 0.75rem 1rem;
     border-bottom: 1px solid var(--color-border-soft);
     vertical-align: middle;
+  }
+
+  tbody tr:last-child > * {
+    border-bottom: 0;
   }
 
   th {
@@ -605,7 +613,7 @@ textarea {
 
     th,
     td {
-      padding: 0.625rem 0.375rem;
+      padding: 0.625rem;
     }
 
     .badge {
@@ -616,10 +624,6 @@ textarea {
 
   .card {
     padding: 1rem;
-  }
-
-  .table.card {
-    padding: 0.5rem;
   }
 }
 

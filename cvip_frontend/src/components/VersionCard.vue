@@ -9,6 +9,7 @@ import {
   ChevronUp,
   CircleCheckBig,
   CopyPlus,
+  PenLine,
   Send,
   Trash2,
   Undo2,
@@ -33,6 +34,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{
   mark: [status: 'draft' | 'ready']
+  rename: []
   duplicate: []
   archive: []
   delete: []
@@ -55,6 +57,12 @@ const menu = computed<MenuAction[]>(() => [
   { label: 'Ouvrir', icon: ArrowUpRight, run: () => router.push(place.value) },
   ...(unsent.value ? [markAction.value] : []),
   { label: 'Dupliquer', icon: CopyPlus, run: () => emit('duplicate') },
+  // The client of a sent or archived version is settled.
+  {
+    label: unsent.value ? 'Renommer ou changer de client' : 'Renommer',
+    icon: PenLine,
+    run: () => emit('rename'),
+  },
   props.version.status === 'archived'
     ? {
         label: 'Supprimer définitivement',

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 /** Login page: e-mail and password of an account created by HR (no SSO, no e-mail). */
+import { LogIn } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import BrandMark from '@/components/BrandMark.vue'
@@ -63,7 +64,9 @@ async function submit(): Promise<void> {
       <output v-if="status" id="login-error" :class="`message message--${status.kind}`">{{
         status.text
       }}</output>
-      <button class="btn btn--primary" type="submit" :disabled="pending">Se connecter</button>
+      <button class="btn btn--primary" type="submit" :disabled="pending">
+        <LogIn aria-hidden="true" :size="16" />Se connecter
+      </button>
       <p class="hint">
         Première connexion : utilisez le mot de passe provisoire transmis par les RH, puis
         choisissez le vôtre. Mot de passe oublié ? Demandez une réinitialisation aux RH ou à un

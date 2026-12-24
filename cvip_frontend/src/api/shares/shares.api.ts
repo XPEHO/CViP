@@ -64,6 +64,7 @@ export interface AccessRequest extends SharedVersion {
 export interface ShareFilters {
   q?: string
   consultant_id?: string
+  client_id?: string
   include_ended?: boolean
 }
 

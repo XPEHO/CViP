@@ -5,7 +5,6 @@ import {
   CalendarRange,
   Eye,
   FileUser,
-  FolderKanban,
   GraduationCap,
   Library,
   Route,
@@ -23,6 +22,8 @@ declare module 'vue-router' {
   interface RouteMeta {
     /** Navigation entry this page belongs to, for a page that is not an entry itself (a record). */
     section?: RouteName
+    /** Whether the page goes from one record to another without starting over (a list beside its sheet). */
+    keepInstance?: boolean
     /** Whether the page needs the whole width: the side bar opens folded on it. */
     wide?: boolean
   }
@@ -84,8 +85,7 @@ const GROUPS: DeclaredGroup[] = [
     area: true,
     entries: [
       { name: RouteName.Consultants, label: 'Consultants', icon: Users },
-      { name: RouteName.Clients, label: 'Clients', icon: Building2 },
-      { name: RouteName.Projects, label: 'Projets', icon: FolderKanban },
+      { name: RouteName.Clients, label: 'Clients et projets', short: 'Clients', icon: Building2 },
       { name: RouteName.Shares, label: 'Partages', icon: Send },
     ],
   },

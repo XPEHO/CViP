@@ -5,7 +5,7 @@ import jsonwebtoken from 'jsonwebtoken'
 import type { StringValue } from 'ms'
 import { config } from '../config/env.ts'
 
-/** bcrypt cost of the password hashes (same as Hortibat). */
+/** bcrypt cost of the password hashes. */
 const BCRYPT_COST = 12
 
 /** Minimum length of a password chosen by a user. */

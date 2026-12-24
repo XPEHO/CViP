@@ -181,7 +181,10 @@ const accountActions = computed<MenuAction[]>(() => [
     <main id="contenu" class="shell__content" tabindex="-1">
       <!-- One instance per record: going from one to another of the same page keeps nothing of the first. -->
       <RouterView v-slot="{ Component, route: shown }">
-        <component :is="Component" :key="String(shown.params.id ?? '')" />
+        <component
+          :is="Component"
+          :key="shown.meta.keepInstance ? '' : String(shown.params.id ?? '')"
+        />
       </RouterView>
     </main>
     <nav v-if="entries.length" class="bottombar" aria-label="Navigation principale">

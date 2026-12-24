@@ -1,5 +1,6 @@
 <script setup lang="ts">
 /** Mission of the signed-in consultant: what the commercial entered, read only, and the form of what the consultant did. */
+import { Save } from '@lucide/vue'
 import { ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { getMyMission, saveContribution } from '@/api/missions/missions.api'
@@ -149,7 +150,7 @@ watch(
           :suggest="suggestSkillNames"
         />
         <button class="btn btn--primary" type="submit" :disabled="pending">
-          Enregistrer ma contribution
+          <Save aria-hidden="true" :size="16" />Enregistrer ma contribution
         </button>
       </form>
     </template>

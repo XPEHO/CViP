@@ -114,6 +114,9 @@ Fonctionnalité: Projets et missions
       { "achievements": "À la place du consultant" }
       """
     Alors je reçois l’erreur "FORBIDDEN" avec le statut 403
+    Quand je lis "/projects/{id:projet}"
+    Alors le champ "consultants.0.id" vaut "{item:camille.consultant_id}"
+    Et le champ "consultant_count" vaut "1"
     Soit je reprends la session "camille"
     Quand je lis "/missions/mine"
     Alors la liste contient 1 élément

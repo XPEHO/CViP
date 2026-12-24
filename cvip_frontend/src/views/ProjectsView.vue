@@ -1,36 +1,28 @@
 <script setup lang="ts">
-/** List of the projects of the clients: search, filters, pages, and the form of a new project. */
-import { computed, onMounted, reactive, ref } from 'vue'
-import { RouterLink, useRoute, useRouter } from 'vue-router'
+/** Projects of every client, searched and filtered as one types: the second view of « Clients et projets ». */
+import { ChevronDown } from '@lucide/vue'
+import { onMounted, reactive, ref } from 'vue'
+import { RouterLink, useRoute } from 'vue-router'
 import { listAllClients } from '@/api/clients/clients.api'
 import type { ClientSummary } from '@/api/clients/clients.api'
-import { createProject, listProjects, listProjectSkills } from '@/api/projects/projects.api'
-import type {
-  NewProject,
-  PeriodStatus,
-  ProjectFilters,
-  SkillOption,
-} from '@/api/projects/projects.api'
-import { suggestSkillNames } from '@/api/referentials/skills.api'
+import { listProjects, listProjectSkills } from '@/api/projects/projects.api'
+import type { PeriodStatus, ProjectFilters, SkillOption } from '@/api/projects/projects.api'
 import DataTable from '@/components/DataTable.vue'
 import PeriodBadge from '@/components/PeriodBadge.vue'
-import ProjectForm from '@/components/ProjectForm.vue'
-import SkillBadges from '@/components/SkillBadges.vue'
 import { useActionStatus } from '@/composables/useActionStatus'
 import { usePagedList } from '@/composables/usePagedList'
 import { RouteName } from '@/router/route-name'
-import { PERIOD_STATUS_LABELS, periodText } from '@/services/period'
-import { countOf } from '@/services/text'
+import { PERIOD_STATUS_LABELS, rangeText } from '@/services/period'
 
 const route = useRoute()
-const router = useRouter()
 const { status, pending, attempt } = useActionStatus()
 
-/** Client the page was opened for, from its sheet. */
+/** Client the view was opened for, from its sheet. */
 const askedClient = typeof route.query.client === 'string' ? route.query.client : ''
 
 const clients = ref<ClientSummary[]>([])
 const skills = ref<SkillOption[]>([])
+const loaded = ref(false)
 const filters = reactive({
   q: '',
   client_id: askedClient,
@@ -38,7 +30,6 @@ const filters = reactive({
   status: '' as PeriodStatus | '',
   mine: false,
 })
-const creating = ref(false)
 
 /** Filters the user has set; the others are left out of the request. */
 function activeFilters(): ProjectFilters {
@@ -53,165 +44,132 @@ function activeFilters(): ProjectFilters {
 
 const {
   items: projects,
-  total,
   hasMore,
   table,
   load,
   search,
   loadMore,
-} = usePagedList(listProjects, activeFilters, attempt)
-const count = computed(() => countOf(total.value, 'projet', 'projets'))
+} = usePagedList(listProjects, activeFilters, attempt, 'tbody a.name')
 
-/** Creates the project, then opens its sheet; a refusal keeps the form open with its message. */
-async function create(values: NewProject): Promise<void> {
-  await attempt(async () => {
-    const project = await createProject(values)
-    await router.push({ name: RouteName.Project, params: { id: project.id } })
-  })
-}
-
-onMounted(() =>
-  attempt(async () => {
+onMounted(async () => {
+  loaded.value = await attempt(async () => {
     // Each part shows as soon as it arrives: the list does not wait for the choices of the filters.
     await Promise.all([
       load(),
       listProjectSkills().then((options) => (skills.value = options)),
       listAllClients().then((all) => (clients.value = all)),
     ])
-    creating.value = route.query.nouveau !== undefined
-  }),
-)
+  })
+})
 </script>
 
 <template>
-  <section class="page">
-    <header class="page-header">
-      <div>
-        <p class="page-header__eyebrow">Clients</p>
-        <h1>Projets</h1>
-        <p class="page-header__subtitle">{{ count }}</p>
-      </div>
-      <button v-if="!creating" class="btn btn--primary" type="button" @click="creating = true">
-        Nouveau projet
-      </button>
-    </header>
-
-    <ProjectForm
-      v-if="creating"
-      title="Nouveau projet"
-      submit-label="Créer le projet"
-      :clients="clients"
-      :default-client-id="clients.some(({ id }) => id === askedClient) ? askedClient : undefined"
-      :pending="pending"
-      :suggest="suggestSkillNames"
-      @submit="create"
-      @cancel="creating = false"
+  <form class="filters" role="search" aria-label="Filtrer les projets" @submit.prevent="search">
+    <label for="project-q" class="visually-hidden">Projet ou client</label>
+    <input
+      id="project-q"
+      v-model="filters.q"
+      type="search"
+      placeholder="Projet ou client"
+      @input="search"
     />
+    <select v-model="filters.client_id" aria-label="Client" @change="search">
+      <option value="">Tous les clients</option>
+      <option v-for="client in clients" :key="client.id" :value="client.id">
+        {{ client.name }}
+      </option>
+    </select>
+    <select v-model="filters.skill_id" aria-label="Technologie" @change="search">
+      <option value="">Toutes les technologies</option>
+      <option v-for="skill in skills" :key="skill.id" :value="skill.id">{{ skill.name }}</option>
+    </select>
+    <select v-model="filters.status" aria-label="État" @change="search">
+      <option value="">Tous les états</option>
+      <option v-for="(label, value) in PERIOD_STATUS_LABELS" :key="value" :value="value">
+        {{ label }}
+      </option>
+    </select>
+    <label class="check">
+      <input v-model="filters.mine" type="checkbox" @change="search" />
+      Mes projets uniquement
+    </label>
+  </form>
 
-    <form
-      class="card filters"
-      role="search"
-      aria-label="Filtrer les projets"
-      @submit.prevent="search"
-    >
-      <div class="field">
-        <label for="project-q">Rechercher</label>
-        <input id="project-q" v-model="filters.q" type="search" placeholder="Projet ou client" />
-      </div>
-      <div class="field">
-        <label for="project-client-filter">Client</label>
-        <select id="project-client-filter" v-model="filters.client_id" @change="search">
-          <option value="">Tous les clients</option>
-          <option v-for="client in clients" :key="client.id" :value="client.id">
-            {{ client.name }}
-          </option>
-        </select>
-      </div>
-      <div class="field">
-        <label for="project-skill-filter">Technologie</label>
-        <select id="project-skill-filter" v-model="filters.skill_id" @change="search">
-          <option value="">Toutes les technologies</option>
-          <option v-for="skill in skills" :key="skill.id" :value="skill.id">
-            {{ skill.name }}
-          </option>
-        </select>
-      </div>
-      <div class="field">
-        <label for="project-status-filter">Statut</label>
-        <select id="project-status-filter" v-model="filters.status" @change="search">
-          <option value="">Tous les statuts</option>
-          <option v-for="(label, value) in PERIOD_STATUS_LABELS" :key="value" :value="value">
-            {{ label }}
-          </option>
-        </select>
-      </div>
-      <label class="check">
-        <input v-model="filters.mine" type="checkbox" @change="search" />
-        Mes projets uniquement
-      </label>
-      <button class="btn btn--primary" type="submit">Rechercher</button>
-    </form>
+  <output v-if="status" :class="`message message--${status.kind}`">{{ status.text }}</output>
 
-    <output v-if="status" :class="`message message--${status.kind}`">{{ status.text }}</output>
-
-    <div ref="table">
-      <DataTable caption="Projets">
-        <template #head>
-          <tr>
-            <th scope="col">Projet</th>
-            <th scope="col">Produits et technologies</th>
-            <th scope="col">Période</th>
-            <th scope="col">Consultants</th>
-            <th scope="col">Statut</th>
-          </tr>
-        </template>
-        <tr v-for="project in projects" :key="project.id">
-          <td class="name">
-            <RouterLink :to="{ name: RouteName.Project, params: { id: project.id } }">
-              {{ project.name }}
-            </RouterLink>
-            <span class="entry-detail">{{ project.client_name }}</span>
-          </td>
-          <td><SkillBadges :skills="project.skills" /></td>
-          <td>{{ periodText(project.start_on, project.end_on) }}</td>
-          <td>{{ project.consultant_count }}</td>
-          <td><PeriodBadge :status="project.status" /></td>
+  <p v-if="loaded && !projects.length" class="card empty">
+    Aucun résultat. Élargissez la recherche.
+  </p>
+  <div v-show="projects.length" ref="table">
+    <DataTable caption="Projets">
+      <template #head>
+        <tr>
+          <th scope="col">Projet</th>
+          <th scope="col">Technologies</th>
+          <th scope="col">Dates</th>
+          <th scope="col">Consultants</th>
+          <th scope="col">État</th>
         </tr>
-        <tr v-if="projects.length === 0">
-          <td colspan="5">Aucun projet trouvé.</td>
-        </tr>
-      </DataTable>
-    </div>
-    <button v-if="hasMore" class="btn more" type="button" :disabled="pending" @click="loadMore">
-      Afficher plus de projets
-    </button>
-  </section>
+      </template>
+      <tr v-for="project in projects" :key="project.id">
+        <td>
+          <RouterLink class="name" :to="{ name: RouteName.Project, params: { id: project.id } }">
+            {{ project.name }}
+          </RouterLink>
+          <span class="entry-detail">
+            <RouterLink
+              class="client"
+              :to="{ name: RouteName.Client, params: { id: project.client_id } }"
+              >{{ project.client_name }}</RouterLink
+            >
+          </span>
+        </td>
+        <td>{{ project.skills.join(', ') }}</td>
+        <td>{{ rangeText(project.start_on, project.end_on) }}</td>
+        <td>{{ project.consultant_count }}</td>
+        <td><PeriodBadge :status="project.status" /></td>
+      </tr>
+    </DataTable>
+  </div>
+  <button v-if="hasMore" class="btn more" type="button" :disabled="pending" @click="loadMore">
+    <ChevronDown aria-hidden="true" :size="16" />Afficher plus de projets
+  </button>
 </template>
 
 <style scoped lang="scss">
 .filters {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 0.75rem 1.25rem;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 1.25rem;
 
-  .field {
-    flex: 1 1 12rem;
+  input[type='search'] {
+    flex: 1 1 15rem;
+    max-width: 23.75rem;
     min-width: 0;
-    margin-bottom: 0;
+  }
+
+  select {
+    min-width: 14rem;
+    max-width: min(100%, 20rem);
   }
 
   .check {
-    flex: 0 0 auto;
+    flex-basis: 100%;
   }
+}
+
+.name {
+  font-weight: 700;
+}
+
+.client {
+  color: inherit;
 }
 
 .more {
   display: block;
   margin: 1rem auto 0;
-}
-
-.name {
-  font-weight: 700;
 }
 </style>

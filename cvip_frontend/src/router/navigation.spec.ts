@@ -29,12 +29,12 @@ describe('navigationFor', () => {
       menu(
         RouteName.Consultants,
         RouteName.Clients,
-        RouteName.Projects,
+        RouteName.Shares,
         RouteName.Accounts,
         RouteName.Referentials,
       ),
     ).toEqual([
-      ['Commerce', 'Consultants', 'Clients', 'Projets'],
+      ['Commerce', 'Consultants', 'Clients et projets', 'Partages'],
       ['Administration', 'Comptes', 'Référentiels'],
     ])
   })

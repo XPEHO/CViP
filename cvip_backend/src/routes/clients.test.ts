@@ -348,9 +348,43 @@ describe('liste des clients', () => {
       owner_id: alpha.owner_id,
       owner_name: 'commercial@example.com',
       contact_count: 0,
+      project_count: 0,
       archived_at: null,
     })
     assert.notEqual(beta.owner_id, alpha.owner_id)
+  })
+
+  test('la recherche porte aussi sur le secteur et le SIRET, espaces compris', async () => {
+    const sector = (await users.admin.post('/sectors', { name_fr: 'Aéronautique' })).body
+    const { id } = await createClient(users.commercial, {
+      name: 'Recherche Elargie',
+      sector_id: sector.id,
+      siret: '555 666 777 00018',
+    })
+    const ids = async (q: string) =>
+      (
+        (await users.commercial.get(`/clients?q=${encodeURIComponent(q)}`)).body.items as {
+          id: string
+        }[]
+      ).map((c) => c.id)
+
+    assert.deepEqual(await ids('aéronaut'), [id])
+    assert.deepEqual(await ids('55566677700018'), [id])
+    assert.deepEqual(await ids('666 777'), [id])
+  })
+
+  test('la liste compte les projets', async () => {
+    const { id } = await createClient(users.commercial, { name: 'Comptage Projets' })
+    for (const name of ['Projet A', 'Projet B']) {
+      const res = await users.commercial.post('/projects', {
+        client_id: id,
+        name,
+        start_on: '2026-01-05',
+      })
+      assert.equal(res.status, 201, JSON.stringify(res.body))
+    }
+    const [row] = (await users.commercial.get('/clients?q=comptage%20projets')).body.items
+    assert.equal(row.project_count, 2)
   })
 
   test('la liste compte les contacts', async () => {

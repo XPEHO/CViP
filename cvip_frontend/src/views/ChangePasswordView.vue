@@ -1,5 +1,6 @@
 <script setup lang="ts">
 /** Password change page, required after a temporary password given by HR. */
+import { Save } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useActionStatus } from '@/composables/useActionStatus'
@@ -95,7 +96,9 @@ async function submit(): Promise<void> {
       <output v-if="status" id="password-error" :class="`message message--${status.kind}`">{{
         status.text
       }}</output>
-      <button class="btn btn--primary" type="submit" :disabled="pending">Enregistrer</button>
+      <button class="btn btn--primary" type="submit" :disabled="pending">
+        <Save aria-hidden="true" :size="16" />Enregistrer
+      </button>
     </form>
   </section>
 </template>

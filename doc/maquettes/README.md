@@ -73,6 +73,25 @@ Ce code est un modèle à regarder, pas à reprendre : l'application est en Vue 
 | Formations et langues | Date complète des certifications ; langue choisie dans une liste ; « Vide » pour une rubrique sans rien | La date d'expiration se compare au jour près ; une langue est un code, pas un texte libre |
 | Champs facultatifs | « (facultatif) » entre parenthèses, là où le prototype met une virgule | Comme dans le reste de l’application |
 
+### Écarts des clients et des projets livrés, 2026-12-24 (CVIP-141)
+
+| Sujet | Écran livré | Raison |
+| --- | --- | --- |
+| Affecter un consultant | Ni choix du projet, ni « Disponible » : la fenêtre s’ouvre depuis la fiche du projet | La disponibilité est CVIP-54 |
+| Dates d’une mission | Saisies au jour près, affichées « 03/2023 » ; « Fin réelle » proposée aussi en modification | La mission est enregistrée par dates |
+| Terminer une mission | Sans la mention « En cours laisse place à cette date » | Les missions n’arrivent pas encore sur le CV (CVIP-60) |
+| Client non citable | « Le client n’est pas mentionné sur les CV. » | La mission n’alimente pas encore le CV |
+| Recherche de clients | Par nom, secteur ou SIRET, sensible aux accents ; pas de filtre de secteur séparé | La recherche le couvre |
+| Fiche client | « Client depuis » ; une coordonnée de contact est un lien ; la rubrique choisie reste d’un client à l’autre ; sous 67,5 rem (téléphone, tablette), la fiche se déplie sous la ligne du client et se replie en la retouchant, rien n’étant déplié au départ ; au-dessus, elle reste à l’écran quand la liste défile | Informations et usages déjà présents ; avec beaucoup de clients, la fiche sortait de l’écran ou se retrouvait après toute la liste |
+| Textes d’un projet | Zone de texte simple, Markdown affiché sur la fiche | Saisie mise en forme hors de cette étape |
+| Suppressions | Confirmées, sans « Annuler » ; « Annuler » après l’archivage d’un client seulement | Une suppression est définitive |
+| Cadre | Ni « Rechercher », ni « Créer », ni « Accueil », ni « Récents » | L’accueil et la recherche viennent plus tard |
+| Contacts | La mention « Données personnelles : à ne conserver que pour les besoins de la relation commerciale. » est gardée | Demandé : RGPD |
+| Fenêtres | Un clic à côté, Échap ou la croix quittent ; après une saisie, la fenêtre demande quoi en faire | Demandé : ne rien perdre sans le dire |
+| Fiche consultant | « Renommer » au menu d’une version | Demandé |
+| Partage | Une version sans client qui change encore propose « Client (facultatif) » ; les contacts du client se cochent, les autres destinataires se saisissent | Demandé : une version envoyée ne change plus de client |
+| Icônes | Une icône sur les boutons d’action, selon le verbe ; le tableau des référentiels reste à faire | Le tableau est refait à l’étape des référentiels |
+
 ## Révision du 2026-12-22 (CVIP-122)
 
 | Écran | Correction | Référence CDC |

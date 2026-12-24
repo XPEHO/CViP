@@ -1,7 +1,9 @@
 <script setup lang="ts">
 /** List of skill names that can be added, with suggestions of the referential, and removed. */
+import { Plus } from '@lucide/vue'
 import { nextTick, ref } from 'vue'
 import ComboboxInput from '@/components/ComboboxInput.vue'
+import InfoTip from '@/components/InfoTip.vue'
 import { skillKey } from '@/services/skills'
 
 const props = defineProps<{
@@ -10,7 +12,11 @@ const props = defineProps<{
   label: string
   /** Names of the referential skills matching a query. */
   suggest: (query: string) => Promise<string[]>
+  /** The help goes behind an « i » beside the label instead of under the field. */
+  hintBehindIcon?: boolean
 }>()
+
+const HINT = 'Choisissez dans le référentiel ; un nom inconnu y sera ajouté.'
 const skills = defineModel<string[]>({ required: true })
 
 const typed = ref('')
@@ -39,6 +45,8 @@ function add(): void {
 /** Removes a skill; its button is gone, so the focus goes to the field. */
 function remove(name: string): void {
   skills.value = skills.value.filter((skill) => skill !== name)
+  // No field changes: a window that holds the picker is told all the same.
+  root.value?.dispatchEvent(new Event('change', { bubbles: true }))
   void focusField()
 }
 
@@ -57,7 +65,10 @@ defineExpose({
 
 <template>
   <div ref="root" class="field">
-    <label :for="props.id">{{ label }}</label>
+    <InfoTip v-if="hintBehindIcon" :id="`${props.id}-hint`" :label="`Aide : ${label}`" :text="HINT">
+      <label :for="props.id">{{ label }}</label>
+    </InfoTip>
+    <label v-else :for="props.id">{{ label }}</label>
     <div class="picker">
       <ComboboxInput
         :id="props.id"
@@ -68,12 +79,11 @@ defineExpose({
         @keydown.enter="onEnter"
       />
       <button class="btn picker__add" type="button" @click="add">
-        Ajouter <span class="visually-hidden">la compétence</span>
+        <Plus aria-hidden="true" :size="16" />Ajouter
+        <span class="visually-hidden">la compétence</span>
       </button>
     </div>
-    <span :id="`${props.id}-hint`" class="hint">
-      Choisissez dans le référentiel ; un nom inconnu y sera ajouté.
-    </span>
+    <span v-if="!hintBehindIcon" :id="`${props.id}-hint`" class="hint">{{ HINT }}</span>
     <ul v-if="skills.length" class="chosen" aria-label="Compétences choisies">
       <li v-for="skill in skills" :key="skill" class="badge">
         {{ skill }}

@@ -130,6 +130,17 @@ describe('liste des partages', () => {
     assert.equal(items[0].recipients[0]?.name, 'Alex Client')
   })
 
+  test('se limite aux partages d’un client', async () => {
+    const shared = await share('par-client', { client: 'Banque Filtre' })
+    await share('autre-client', { client: 'Banque Ailleurs' })
+    const [own] = (await list(sales, '?q=banque%20filtre')).items
+    assert.ok(own?.client)
+    const { items, total } = await list(sales, `?client_id=${own.client.id}`)
+    assert.equal(total, 1)
+    assert.equal(items[0]?.id, shared.shareId)
+    assert.equal((await sales.get('/shares?client_id=abc')).status, 400)
+  })
+
   test('se cherche par consultant, version, client ou destinataire, caractères spéciaux pris au mot', async () => {
     const shared = await share('cherche', { client: 'Banque Cherche' })
     for (const q of ['camille exemple-cherche', 'VERSION CHERCHE', 'banque ch', 'alex-cherche@']) {

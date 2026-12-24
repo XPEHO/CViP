@@ -2,7 +2,7 @@
 /** Page of a consultant for the commercial team: their versions with who received them, their master CV and their profile in brief. */
 import { computed, onMounted, ref, useTemplateRef } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
-import { ChevronDown, ChevronUp, CopyPlus, Eye, FilePlus } from '@lucide/vue'
+import { ChevronDown, ChevronUp, CopyPlus, Eye, FilePlus, PenLine } from '@lucide/vue'
 import { listAllClients } from '@/api/clients/clients.api'
 import {
   deleteVersion,
@@ -122,9 +122,12 @@ onMounted(async () => {
 // Actions on a version, one window at a time.
 
 /** Window open, and the version it is about. */
-const dialog = ref<{ name: 'duplicate' | 'archive' | 'delete'; version: VersionSummary } | null>(
-  null,
-)
+const dialog = ref<{
+  name: 'duplicate' | 'rename' | 'archive' | 'delete'
+  version: VersionSummary
+} | null>(null)
+/** Whether the version of the window still changes, its client included. */
+const editable = computed(() => ['draft', 'ready'].includes(dialog.value?.version.status ?? ''))
 const clients = ref<{ id: string; name: string }[]>([])
 const dialogError = computed(() => (status.value?.kind === 'error' ? status.value.text : null))
 
@@ -138,12 +141,17 @@ function close(): void {
   status.value = null
   dialog.value = null
 }
-/** Opens the window that names the copy of a version, its clients loaded. */
-async function showDuplicate(version: VersionSummary): Promise<void> {
+/** Opens the window that names a version or its copy, its clients loaded. */
+async function showNaming(name: 'duplicate' | 'rename', version: VersionSummary): Promise<void> {
   const loaded = await attempt(async () => {
     clients.value = await listAllClients()
   })
-  if (loaded) show({ name: 'duplicate', version })
+  if (loaded) show({ name, version })
+}
+
+/** Renames the version of the window, and changes its client while it is not sent. */
+async function rename(values: { name: string; client_id?: string | null }): Promise<void> {
+  await confirm((id) => updateVersion(id, values), 'Version renommée')
 }
 
 /** Marks a version as ready to be shared, or as a draft again. */
@@ -262,7 +270,8 @@ const notice = computed(() => {
           :can-write="canWrite"
           :actions="shareActions"
           @mark="mark(version.id, $event)"
-          @duplicate="showDuplicate(version)"
+          @duplicate="showNaming('duplicate', version)"
+          @rename="showNaming('rename', version)"
           @archive="show({ name: 'archive', version })"
           @delete="show({ name: 'delete', version })"
         />
@@ -302,6 +311,19 @@ const notice = computed(() => {
       :pending="pending"
       :error="dialogError"
       @submit="duplicate"
+      @close="close"
+    />
+    <VersionNameDialog
+      :open="dialog?.name === 'rename'"
+      title="Renommer la version"
+      confirm-label="Renommer"
+      :confirm-icon="PenLine"
+      :name="dialog?.version.name ?? ''"
+      :client="dialog?.version.client ?? null"
+      :clients="editable ? clients : undefined"
+      :pending="pending"
+      :error="dialogError"
+      @submit="rename"
       @close="close"
     />
     <VersionArchiveDialog

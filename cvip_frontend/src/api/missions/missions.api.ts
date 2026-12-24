@@ -8,6 +8,8 @@ export interface Mission {
   project_id: string
   consultant_id: string
   consultant_name: string
+  /** Job title written on the consultant's master CV. */
+  consultant_job_title: string | null
   role: string
   /** Share of the working time, in percent. */
   occupancy: number

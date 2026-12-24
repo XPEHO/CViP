@@ -1,5 +1,6 @@
 <script setup lang="ts">
 /** Skills tab of the referentials: search, creation, renaming, kind and category, deactivation and merge of duplicates. */
+import { Save, Undo2 } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
 import { SKILL_KIND_LABELS, skillsAdmin } from '@/api/referentials/skills.api'
 import type { Skill, SkillKind, SkillValues } from '@/api/referentials/skills.api'
@@ -133,9 +134,11 @@ async function submit(): Promise<void> {
         </div>
         <div class="actions">
           <button class="btn btn--primary" type="submit">
-            {{ editing ? 'Enregistrer' : 'Ajouter' }}
+            <Save aria-hidden="true" :size="16" />{{ editing ? 'Enregistrer' : 'Ajouter' }}
           </button>
-          <button v-if="editing" class="btn" type="button" @click="closeEditor">Annuler</button>
+          <button v-if="editing" class="btn" type="button" @click="closeEditor">
+            <Undo2 aria-hidden="true" :size="16" />Annuler
+          </button>
         </div>
       </form>
     </div>

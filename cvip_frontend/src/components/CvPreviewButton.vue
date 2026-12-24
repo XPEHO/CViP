@@ -1,5 +1,6 @@
 <script setup lang="ts">
 /** Button that loads a CV rendering and shows it in a modal dialog over the whole screen, in one click. */
+import { X } from '@lucide/vue'
 import { nextTick, ref, type Component } from 'vue'
 import { keyboardScrollable } from '@/utils/preview-html'
 
@@ -45,7 +46,9 @@ function close(): void {
   </button>
   <!-- Escape closes a modal dialog natively; `close` keeps the state in step. -->
   <dialog ref="dialog" class="cv-dialog" :aria-label="title" @close="close">
-    <button type="button" class="btn btn--small" @click="close">Fermer l’aperçu</button>
+    <button type="button" class="btn btn--small" @click="close">
+      <X aria-hidden="true" :size="16" />Fermer l’aperçu
+    </button>
     <!-- sandbox without scripts: the rendered CV cannot act on the application. -->
     <iframe
       v-if="html !== null"

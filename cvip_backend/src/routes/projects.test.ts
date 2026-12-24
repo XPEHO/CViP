@@ -265,6 +265,37 @@ describe('règle de présentation d’un client', () => {
 })
 
 describe('liste des projets', () => {
+  test('chaque projet nomme ses consultants, et la fiche donne leur poste', async () => {
+    await database.pool.query(
+      `INSERT INTO master_cv (consultant_id, job_title_fr) VALUES ($1, 'Cheffe de produit')
+       ON CONFLICT (consultant_id) DO UPDATE SET job_title_fr = EXCLUDED.job_title_fr`,
+      [consultantId],
+    )
+    const project = await createProject({ name: 'Projet Équipe' })
+    for (const consultant_id of [otherConsultantId, consultantId]) {
+      await create(users.commercial, `/projects/${project.id}/missions`, {
+        consultant_id,
+        role: 'Développeur',
+        start_on: '2026-02-02',
+      })
+    }
+
+    const [row] = (await users.commercial.get('/projects?q=projet%20%C3%A9quipe')).body.items
+    assert.deepEqual(row.consultants, [
+      { id: consultantId, name: 'Camille Exemple' },
+      { id: otherConsultantId, name: 'Hugo Fictif' },
+    ])
+    assert.equal(row.consultant_count, 2)
+
+    const sheet = (await users.commercial.get(`/projects/${project.id}`)).body
+    const titles = Object.fromEntries(
+      (sheet.missions as { consultant_id: string; consultant_job_title: string | null }[]).map(
+        (m) => [m.consultant_id, m.consultant_job_title],
+      ),
+    )
+    assert.deepEqual(titles, { [consultantId]: 'Cheffe de produit', [otherConsultantId]: null })
+  })
+
   test('les critères se combinent et la liste se lit par pages', async () => {
     const client = await create(users.admin, '/clients', { name: unique('Énergie Liste') })
     const past = await createProject({

@@ -47,6 +47,7 @@ const routesFor = (values: Record<string, unknown> = {}, more: MockRoutes = {}):
       json: { ...stored, ...(body as Record<string, unknown>) },
     }),
     'GET /clients': { json: { items: [{ id: 'cl2', name: 'Enseigne Alpha' }], total: 1 } },
+    'GET /clients/:id': { json: { contacts: [] } },
     'GET /consultants': { json: [] },
     'GET /consultants/c1/versions': { json: [] },
     ...more,
@@ -122,6 +123,27 @@ test.describe('éditeur de version', () => {
     await expect(rubric(page, 'Expériences')).toBeFocused()
     await expect(rubric(page, 'Compétences')).toHaveAttribute('aria-expanded', 'false')
     await expectNoA11yViolations(page)
+  })
+
+  test('donne le focus à la rubrique choisie sur le CV avant l’arrivée du panneau', async ({
+    page,
+  }) => {
+    let release: () => void = () => undefined
+    const held = new Promise<void>((resolve) => (release = resolve))
+    await page.route('**/VersionPanel*', async (route) => {
+      await held
+      await route.continue()
+    })
+    // The page may only be fully loaded once the panel is.
+    const opening = openEditor(page)
+    await showSheet(page)
+    await page.locator('[data-zone="experience"]').click()
+    await expect(rubric(page, 'Expériences')).toHaveCount(0)
+    release()
+    await opening
+
+    await expect(rubric(page, 'Expériences')).toHaveAttribute('aria-expanded', 'true')
+    await expect(rubric(page, 'Expériences')).toBeFocused()
   })
 
   test('réécrit les textes avec les boutons de mise en forme et les enregistre', async ({
@@ -413,6 +435,43 @@ test.describe('partage client', () => {
       expires_in_days: 15,
       allow_download: false,
     })
+  })
+
+  test('rattache un client au moment de partager une version qui n’en a pas', async ({ page }) => {
+    const calls = await openEditor(
+      page,
+      { client: null },
+      {
+        'POST /versions/v1/shares': { json: { expires_at: inDays(30), recipients: [] } },
+        'GET /clients/:id': {
+          json: {
+            contacts: [
+              {
+                id: 'k1',
+                name: 'Alex Contact',
+                job_title: null,
+                email: 'alex@client.example',
+                phone: null,
+              },
+            ],
+          },
+        },
+      },
+    )
+    await page.getByRole('button', { name: 'Partager', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'Partager cette version' })
+    await expect(dialog.getByLabel('Client (facultatif)')).toBeFocused()
+    await dialog.getByLabel('Client (facultatif)').selectOption('Enseigne Alpha')
+    await expect(dialog.getByText('Enseigne Alpha verra')).toBeVisible()
+    await dialog.getByRole('checkbox', { name: /Alex Contact/ }).check()
+    await expectNoA11yViolations(page)
+    await dialog.getByRole('button', { name: 'Partager' }).click()
+
+    await expect(dialog).toBeHidden()
+    expect(calls.find(({ method }) => method === 'POST')?.body).toMatchObject({
+      recipients: [{ name: 'Alex Contact', email: 'alex@client.example' }],
+    })
+    expect(calls.find(({ method }) => method === 'PATCH')?.body).toEqual({ client_id: 'cl2' })
   })
 
   test('retire un accès après confirmation', async ({ page }) => {

@@ -15,7 +15,8 @@ import {
   Trash2,
   Undo2,
 } from '@lucide/vue'
-import { listAllClients } from '@/api/clients/clients.api'
+import { getClient, listAllClients } from '@/api/clients/clients.api'
+import type { ClientContact } from '@/api/clients/clients.api'
 import {
   deleteVersion,
   duplicateVersion,
@@ -115,12 +116,22 @@ function change(next: VersionDraft, message?: string, field?: string): void {
   if (message) toast.show(message, undo)
 }
 
-/** Opens a section picked on the CV and brings the panel to it. */
+/** Section picked on the CV before the panel was there to show it. */
+let awaited: EditorSection | null = null
+
+/** Opens a section picked on the CV and brings the panel to it, at once or when it arrives. */
 async function pick(section: EditorSection): Promise<void> {
   openSection.value = section
   tab.value = 'panel'
-  await panel.value?.reveal(section)
+  if (panel.value) await panel.value.reveal(section)
+  else awaited = section
 }
+watch(panel, async (shown) => {
+  if (!shown || !awaited) return
+  const section = awaited
+  awaited = null
+  await shown.reveal(section)
+})
 
 /** Brings the CV to the section opened in the panel. */
 function follow(section: EditorSection | null): void {
@@ -211,12 +222,38 @@ function close(): void {
 const dialogError = computed(() => (status.value?.kind === 'error' ? status.value.text : null))
 
 const clients = ref<{ id: string; name: string }[]>([])
-/** Opens the window that names the version, its clients loaded. */
-async function showNaming(name: 'duplicate' | 'rename'): Promise<void> {
+/** Opens a window that offers clients, once they are loaded. */
+async function showWithClients(name: 'duplicate' | 'rename' | 'share'): Promise<void> {
   const loaded = await attempt(async () => {
     clients.value = await listAllClients()
   })
   if (loaded) show(name)
+}
+
+/** Whether sharing still lets a client be attached: none yet, and a version that still changes. */
+const clientToChoose = computed(() => editable.value && !version.value?.client)
+
+const contacts = ref<ClientContact[]>([])
+/** Client whose contacts are wanted: a late answer for another one is dropped. */
+let contactsOf: string | null = null
+
+/** Reads the contacts to offer as recipients; a failure leaves the recipients to be typed. */
+async function loadContacts(clientId: string | null): Promise<void> {
+  contactsOf = clientId
+  contacts.value = []
+  if (!clientId) return
+  const loaded = await getClient(clientId).then(
+    (client) => client.contacts,
+    () => [],
+  )
+  if (contactsOf === clientId) contacts.value = loaded
+}
+
+/** Opens the sharing window, the contacts of the client already there. */
+async function showSharing(): Promise<void> {
+  await loadContacts(version.value?.client?.id ?? null)
+  if (clientToChoose.value) await showWithClients('share')
+  else show('share')
 }
 
 /** Decides a difference in the draft; the window closes with the last one. */
@@ -294,9 +331,12 @@ const loadShares = (): Promise<boolean> =>
   })
 const shareActions = useShareActions(loadShares)
 
-/** Creates the links of the recipients, the changes saved first. */
-async function share(values: NewShare): Promise<void> {
-  if (!(await saveFirst())) return
+/** Creates the links of the recipients, the changes and the chosen client saved first. */
+async function share(values: NewShare, clientId: string | null): Promise<void> {
+  const ready = clientId
+    ? await attempt(() => send({ client_id: clientId }, unsaved.value))
+    : await saveFirst()
+  if (!ready) return
   const done = await attempt(async () => {
     const { recipients } = await createShare(props.id, values)
     close()
@@ -340,8 +380,8 @@ const editActions = computed<MenuAction[]>(() => [
     : { label: 'Marquer comme prête', icon: CircleCheckBig, run: () => mark('ready') },
   { label: 'Voir comme le client', icon: Eye, run: () => show('client-view') },
   { label: 'Télécharger le PDF', icon: Download, run: downloadPdf },
-  { label: 'Dupliquer', icon: CopyPlus, run: () => showNaming('duplicate') },
-  { label: 'Renommer ou changer de client', icon: PenLine, run: () => showNaming('rename') },
+  { label: 'Dupliquer', icon: CopyPlus, run: () => showWithClients('duplicate') },
+  { label: 'Renommer ou changer de client', icon: PenLine, run: () => showWithClients('rename') },
   { label: 'Archiver', icon: Archive, danger: true, run: () => show('archive') },
 ])
 /** Actions of the menu once the version is sent or archived. */
@@ -351,7 +391,7 @@ const frozenActions = computed<MenuAction[]>(() => [
         {
           label: 'Partager à d’autres destinataires',
           icon: Send,
-          run: () => show('share'),
+          run: showSharing,
         },
       ]
     : []),
@@ -408,13 +448,13 @@ const frozenActions = computed<MenuAction[]>(() => [
           <button type="button" class="btn" :disabled="!dirty || pending" @click="saveNow">
             <Save aria-hidden="true" :size="16" />Enregistrer
           </button>
-          <button type="button" class="btn btn--primary" @click="show('share')">
+          <button type="button" class="btn btn--primary" @click="showSharing">
             <Send aria-hidden="true" :size="16" />Partager
           </button>
           <ActionMenu label="Autres actions" :actions="editActions" />
         </template>
         <template v-else-if="canWrite">
-          <button type="button" class="btn btn--primary" @click="showNaming('duplicate')">
+          <button type="button" class="btn btn--primary" @click="showWithClients('duplicate')">
             <CopyPlus aria-hidden="true" :size="16" />Dupliquer pour modifier
           </button>
           <button v-if="!archived" type="button" class="btn" @click="show('archive')">
@@ -517,12 +557,15 @@ const frozenActions = computed<MenuAction[]>(() => [
     <ShareDialog
       :open="isOpen('share')"
       :client="version.client?.name ?? null"
+      :clients="clientToChoose ? clients : undefined"
+      :contacts="contacts"
       :person="draft.layout.anonymized ? null : person"
       :sections="readSections"
       :dirty="unsaved"
       :freezes="editable"
       :pending="pending"
       :error="dialogError"
+      @choose-client="loadContacts"
       @submit="share"
       @close="close"
     />

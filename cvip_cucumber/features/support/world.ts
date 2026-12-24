@@ -3,10 +3,17 @@ import { setWorldConstructor, World } from '@cucumber/cucumber'
 import { callApi, callPage, randomClientAddress } from './http.ts'
 import type { ApiResponse, PageResponse } from './http.ts'
 
-/** Value of a field of a JSON object, or `undefined` if the body is not an object. */
+/** Value of a field of a JSON object; `items.0.id` walks objects and lists. `undefined` where the path stops. */
 export function fieldOf(body: unknown, field: string): unknown {
-  if (typeof body !== 'object' || body === null || Array.isArray(body)) return undefined
-  return (body as Record<string, unknown>)[field]
+  return field
+    .split('.')
+    .reduce<unknown>(
+      (value, key) =>
+        typeof value === 'object' && value !== null
+          ? (value as Record<string, unknown>)[key]
+          : undefined,
+      body,
+    )
 }
 
 /** Context shared by the steps of a scenario; one instance per scenario. */
@@ -72,13 +79,7 @@ export class CvipWorld extends World {
 
   /** Value of a field of an item created earlier; `recipients.0.id` walks objects and lists. */
   valueOf(name: string, path: string): string {
-    let value: unknown = this.items.get(name)
-    for (const key of path.split('.')) {
-      value =
-        typeof value === 'object' && value !== null
-          ? (value as Record<string, unknown>)[key]
-          : undefined
-    }
+    const value = fieldOf(this.items.get(name), path)
     if (typeof value !== 'string' && typeof value !== 'number')
       throw new Error(`« ${name} » n'a pas de valeur à « ${path} ».`)
     return String(value)
