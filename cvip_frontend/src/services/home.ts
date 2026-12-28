@@ -181,13 +181,16 @@ function consultantTasks({ cv, settings }: HomeData, now: Date): HomeTask[] {
       return
     const project = experience.mission?.project_name
     const period = monthPeriodText(experience.start_date, experience.end_date)
+    const quoted = project ? `« ${project} », ` : ''
+    // A mission not saved yet has no identifier: its date and place tell it apart.
+    const key = experience.mission?.id ?? [experience.start_date, index].join(':')
     tasks.push({
-      id: `describe:${experience.mission?.id ?? `${experience.start_date}:${index}`}`,
+      id: `describe:${key}`,
       kind: 'describe',
       index,
       ...sentences(
         say`Décrivez votre mission chez ${sheetLink('client', experience.mission?.client_id, clientName(experience))}`,
-        say`${project ? `« ${project} », ` : ''}${period}. Elle est déjà dans votre parcours, il manque ce que vous y avez fait.`,
+        say`${quoted}${period}. Elle est déjà dans votre parcours, il manque ce que vous y avez fait.`,
       ),
     })
   })
@@ -284,17 +287,16 @@ function closingTasks({ shares }: HomeData, now: Date): HomeTask[] {
     .map(({ share, days, open }) => {
       const when = ['aujourd’hui', 'demain'][days] ?? `dans ${days} jours`
       const never = open.filter(({ views }) => views === 0).map(({ name }) => name)
-      const unread = never.length
-        ? ` ${never.join(', ')} ${never.length > 1 ? 'ne l’ont' : 'ne l’a'} jamais ouvert.`
-        : ''
+      const verb = never.length > 1 ? 'ne l’ont' : 'ne l’a'
+      const unread = never.length ? ` ${never.join(', ')} ${verb} jamais ouvert.` : ''
+      const client = share.client
+        ? [sheetLink('client', share.client.id, share.client.name), ', ']
+        : []
       return {
         id: `closing:${share.id}`,
         kind: 'closing' as const,
         share,
-        ...sentences(
-          say`Un accès se ferme ${when}`,
-          say`${share.client ? say`${sheetLink('client', share.client.id, share.client.name)}, ` : ''}${versionOf(share)}.${unread}`,
-        ),
+        ...sentences(say`Un accès se ferme ${when}`, say`${client}${versionOf(share)}.${unread}`),
       }
     })
 }
@@ -397,13 +399,17 @@ function managerTasks(user: HomeUser, data: HomeData, now: Date): HomeTask[] {
 function hrTasks({ reviews, skills = [], accounts = [] }: HomeData, now: Date): HomeTask[] {
   const tasks: HomeTask[] = (reviews ?? []).map((skill) => {
     const category = skills.find(({ id }) => id === skill.id)?.category
+    const author = skill.author_name
+      ? sheetLink('consultant', skill.author_consultant_id, skill.author_name)
+      : 'un consultant'
+    const filed = category ? `Classée dans ${category}` : 'Sans catégorie'
     return {
       id: `review:${skill.id}`,
       kind: 'review' as const,
       skillId: skill.id,
       ...sentences(
-        say`« ${skill.name} » : compétence créée par ${skill.author_name ? sheetLink('consultant', skill.author_consultant_id, skill.author_name) : 'un consultant'}`,
-        say`${category ? `Classée dans ${category}` : 'Sans catégorie'}. Validez-la, ou fusionnez-la si elle existe sous un autre nom.`,
+        say`« ${skill.name} » : compétence créée par ${author}`,
+        say`${filed}. Validez-la, ou fusionnez-la si elle existe sous un autre nom.`,
       ),
     }
   })
@@ -446,15 +452,19 @@ function momentOf(instant: string, now: Date): string {
 
 /** Links locked by wrong passwords. */
 const adminTasks = ({ locked }: HomeData, now: Date): HomeTask[] =>
-  (locked ?? []).map((link) => ({
-    id: `locked:${link.recipient_id}:${link.locked_at}`,
-    kind: 'locked',
-    versionId: link.version.id,
-    ...sentences(
-      say`Le lien ${ofName(link.recipient_name)} a été bloqué 15 minutes`,
-      say`Cinq mots de passe faux, ${momentOf(link.locked_at, now)}. « ${sheetLink('version', link.version.id, link.version.name)} »${link.client ? say`, ${sheetLink('client', link.client.id, link.client.name)}` : ''}.`,
-    ),
-  }))
+  (locked ?? []).map((link) => {
+    const version = sheetLink('version', link.version.id, link.version.name)
+    const client = link.client ? [', ', sheetLink('client', link.client.id, link.client.name)] : []
+    return {
+      id: `locked:${link.recipient_id}:${link.locked_at}`,
+      kind: 'locked',
+      versionId: link.version.id,
+      ...sentences(
+        say`Le lien ${ofName(link.recipient_name)} a été bloqué 15 minutes`,
+        say`Cinq mots de passe faux, ${momentOf(link.locked_at, now)}. « ${version} »${client}.`,
+      ),
+    }
+  })
 
 /** Every task of a user, those of each of their roles one after the other; a task two roles share is told once. */
 export function tasksOf(user: HomeUser, data: HomeData, now: Date): HomeTask[] {

@@ -284,20 +284,22 @@ defineExpose({ open: show })
     <p v-if="broken" class="message message--error" role="alert">
       Une partie de la recherche n’a pas pu être lue.
     </p>
-    <ul
+    <div
       :id="`${id}-list`"
       class="search__results"
       role="listbox"
       aria-label="Résultats"
       tabindex="0"
     >
-      <li
+      <div
         v-for="(group, index) in groups"
         :key="group.title"
         role="group"
+        class="search__group"
         :aria-labelledby="`${id}-group-${index}`"
       >
-        <p :id="`${id}-group-${index}`" role="presentation">{{ group.title }}</p>
+        <!-- Hidden as a paragraph: it is read as the name of its group. -->
+        <p :id="`${id}-group-${index}`" aria-hidden="true">{{ group.title }}</p>
         <div
           v-for="entry in group.entries"
           :id="optionId(entry.key)"
@@ -312,8 +314,8 @@ defineExpose({ open: show })
           <b>{{ entry.title }}</b>
           <small v-if="entry.detail">{{ entry.detail }}</small>
         </div>
-      </li>
-    </ul>
+      </div>
+    </div>
     <p v-if="!results.length && !loading" class="empty">Rien ne correspond.</p>
     <p class="search__hint">Flèches pour choisir, Entrée pour ouvrir, Échap pour fermer.</p>
     <output class="visually-hidden">{{ summary }}</output>
@@ -380,18 +382,19 @@ defineExpose({ open: show })
     margin: 0;
     padding: 0.5rem;
     overflow: auto;
-    list-style: none;
 
-    li > p {
+    &:empty {
+      display: none;
+    }
+  }
+
+  &__group {
+    > p {
       margin: 0;
       padding: 0.5625rem 0.75rem 0.1875rem;
       color: var(--color-muted);
       font-size: 0.8125rem;
       font-weight: 700;
-    }
-
-    &:empty {
-      display: none;
     }
   }
 

@@ -69,8 +69,7 @@ watch(
   () => [session.user?.id, session.user?.must_change_password, route.name] as const,
   ([id, , shown]) => {
     if (!id) home.clear()
-    else if (shown && shown !== RouteName.Home)
-      void home.load({ except: OWN_LIST[shown as RouteName] })
+    else if (shown && shown !== RouteName.Home) home.load({ except: OWN_LIST[shown as RouteName] })
   },
   { immediate: true },
 )
@@ -690,11 +689,8 @@ $phone: 56.25rem;
 
   .brand {
     align-self: center;
-    padding: 0.375rem 0;
-  }
-
-  .brand {
     margin-right: auto;
+    padding: 0.375rem 0;
   }
 
   &__search,
