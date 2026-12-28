@@ -10,6 +10,7 @@ import {
   withExperience,
   withMovedExperience,
 } from '@/services/version-draft'
+import { experienceLabel } from '@/services/career'
 import type { PlacedExperience, VersionDraft } from '@/services/version-draft'
 
 const props = defineProps<{ draft: VersionDraft }>()
@@ -46,7 +47,7 @@ function toggle({ experience, index }: PlacedExperience): void {
   emit(
     'change',
     withExperience(props.draft, index, { hidden }),
-    hidden ? `${experience.company} : expérience masquée` : undefined,
+    hidden ? `${experienceLabel(experience)} : expérience masquée` : undefined,
   )
 }
 </script>

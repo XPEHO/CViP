@@ -16,6 +16,7 @@ import {
   parseQueryBoolean,
   parseQueryString,
   parseQueryUuid,
+  parseOptionalUuid,
   parseUuid,
 } from '../utils/validation.ts'
 import type { FieldSpecs } from '../utils/validation.ts'
@@ -54,10 +55,6 @@ const parseEmailDomain = (value: unknown): string | null => {
   }
   return domain
 }
-
-/** Optional identifier: `null` clears the reference. */
-const parseOptionalUuid = (value: unknown, key: string): string | null =>
-  value === null ? null : parseUuid(value, key)
 
 /** Optional e-mail address: `null` or an empty text clears it. */
 const parseOptionalEmail = (value: unknown, key: string): string | null =>

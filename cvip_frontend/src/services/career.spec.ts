@@ -1,14 +1,19 @@
 import { describe, expect, it } from 'vitest'
-import type { CvExperience } from '@/api/cv/cv.api'
+import type { CvExperience, CvMission } from '@/api/cv/cv.api'
 import {
+  experienceName,
   isBlank,
   isIncomplete,
   isSortedByDate,
+  keepApart,
   keepKeys,
+  missionPairs,
   moveWithinKind,
   newExperience,
+  reunite,
   sortByDate,
   storedOpen,
+  withExperience,
 } from './career'
 
 /** Experience of the tests. */
@@ -99,5 +104,69 @@ describe('career', () => {
     expect(typed.map((k) => k.key)).toEqual(['k2', 'k1'])
     expect(reread.map((k) => k.key)).toEqual(['k2', 'k1'])
     expect(added.map((k) => k.key)).toEqual(['k3', 'k2', 'k1'])
+  })
+
+  it('range une mission ajoutée à sa place par date, dans sa rubrique', () => {
+    const added = experience('N', { start_date: '2022-01-01', end_date: '2022-02-01' })
+    const oldest = experience('O', { start_date: '2010-01-01', end_date: '2011-01-01' })
+
+    expect(companies(withExperience(list, added))).toEqual(['A', 'X', 'N', 'B', 'Y'])
+    expect(companies(withExperience(list, oldest))).toEqual(['A', 'X', 'B', 'Y', 'O'])
+  })
+
+  describe('mission présente deux fois', () => {
+    /** Mission of an experience, with these values. */
+    const mission = (values: Partial<CvMission>): CvMission => ({
+      id: 'm1',
+      linked: true,
+      client_id: 'c1',
+      client_name: 'Banque Ouest',
+      project_name: 'Portail',
+      team_context: null,
+      owner_name: 'Victor Exemple',
+      kept_apart_from: [],
+      twin_id: null,
+      ...values,
+    })
+    const linked = experience('', { description: ' ', mission: mission({}) })
+    const own = experience('', {
+      description: 'Mon texte.',
+      skills: ['Vue.js'],
+      mission: mission({ id: 'e1', linked: false, team_context: 'Trois', twin_id: 'm1' }),
+    })
+    const both = [linked, list[1]!, own]
+
+    it('nomme la mission par son vrai client, que le CV ne montre pas toujours', () => {
+      expect(experienceName(linked)).toBe('Poste, Banque Ouest')
+    })
+
+    it('réunit : la mission du commercial garde les textes du consultant', () => {
+      const [pair] = missionPairs(both)
+      const [kept, other, ...rest] = reunite(both, pair!)
+
+      expect(rest).toEqual([])
+      expect(other).toBe(list[1])
+      expect(kept).toMatchObject({ description: 'Mon texte.', skills: ['Vue.js'] })
+      expect(kept?.mission).toMatchObject({ id: 'm1', linked: true, team_context: 'Trois' })
+    })
+
+    it('réunit sans rien perdre quand les deux missions sont décrites', () => {
+      const written = { ...linked, description: 'Déjà écrit.', skills: ['Scrum'] }
+      const [kept] = reunite([written, own], { linked: written, own })
+
+      expect(kept).toMatchObject({
+        description: 'Déjà écrit.\n\nMon texte.',
+        skills: ['Scrum', 'Vue.js'],
+      })
+    })
+
+    it('garde les deux : elles ne se signalent plus', () => {
+      const [pair] = missionPairs(both)
+      const kept = keepApart(both, pair!)
+
+      expect(kept).toHaveLength(3)
+      expect(kept[2]?.mission?.kept_apart_from).toEqual(['m1'])
+      expect(missionPairs(kept)).toEqual([])
+    })
   })
 })

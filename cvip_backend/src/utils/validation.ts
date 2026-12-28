@@ -19,6 +19,10 @@ export const parseUuid = (value: unknown, label = 'id'): string => {
   return value.toLowerCase()
 }
 
+/** Checks that a value is a UUID or `null`. */
+export const parseOptionalUuid = (value: unknown, label: string): string | null =>
+  value === null ? null : parseUuid(value, label)
+
 /** Plain object, or a validation error naming `label`. */
 export const parseObject = (value: unknown, label: string): Record<string, unknown> => {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {

@@ -86,6 +86,7 @@ export interface CvExperience {
   kind: ExperienceKind
   /** Only on a previous experience that was part of studies. */
   contract?: ExperienceContract
+  /** Empty for a mission whose client must not be mentioned. */
   company: string
   title: string
   startDate: string

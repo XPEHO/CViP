@@ -22,6 +22,7 @@ export type Capability =
   | 'assignRoles'
   | 'manageClients'
   | 'manageProjects'
+  | 'readMissions'
   | 'writeReferentials'
 
 /** Signed-in user. */

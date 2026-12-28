@@ -7,6 +7,7 @@ import type { Sector } from './entities/Sector.ts'
 import { createCertificationRepository } from './repositories/certification.repository.ts'
 import { createClientRepository } from './repositories/client.repository.ts'
 import { createCvRepository } from './repositories/cv.repository.ts'
+import { createDeclaredMissionRepository } from './repositories/declared-mission.repository.ts'
 import { createMissionRepository } from './repositories/mission.repository.ts'
 import { createProjectRepository } from './repositories/project.repository.ts'
 import { createSectorRepository } from './repositories/sector.repository.ts'
@@ -21,6 +22,8 @@ import { createClientService } from './services/client.service.ts'
 import type { ClientService } from './services/client.service.ts'
 import { createCvService } from './services/cv.service.ts'
 import type { CvRendering, CvService } from './services/cv.service.ts'
+import { createDeclaredMissionService } from './services/declared-mission.service.ts'
+import type { DeclaredMissionService } from './services/declared-mission.service.ts'
 import { createMissionService } from './services/mission.service.ts'
 import type { MissionService } from './services/mission.service.ts'
 import { createProjectService } from './services/project.service.ts'
@@ -63,6 +66,7 @@ export interface AppServices {
   clients: ClientService
   projects: ProjectService
   missions: MissionService
+  declaredMissions: DeclaredMissionService
   /** Rejects when the database does not answer. */
   pingDatabase: () => Promise<unknown>
 }
@@ -123,10 +127,14 @@ export const createServices = (dataSource: DataSource): AppServices => {
       },
     },
   })
-  /** Skills of the names typed on a project or a mission, each once (two names may be merged into one skill). */
-  const resolveSkills = async (names: string[]) => [
-    ...new Set(await Promise.all(names.map(async (name) => (await skills.resolve(name)).skill.id))),
-  ]
+  /** Skills of the names typed on a project, each once (two names may be merged into one skill). */
+  const resolveSkills = async (names: string[]) => {
+    const keys = names.map((name) => name.toLowerCase())
+    // Resolved in parallel, two spellings of a new skill would compete: the first one typed is kept.
+    const spellings = names.filter((_, i) => keys.indexOf(keys[i] ?? '') === i)
+    const resolved = await Promise.all(spellings.map((name) => skills.resolve(name)))
+    return [...new Set(resolved.map(({ skill }) => skill.id))]
+  }
   const missionRepository = createMissionRepository(dataSource)
   const projects = createProjectService(
     createProjectRepository(dataSource),
@@ -143,7 +151,11 @@ export const createServices = (dataSource: DataSource): AppServices => {
     shares,
     clients: createClientService(createClientRepository(dataSource), users),
     projects,
-    missions: createMissionService(missionRepository, projects, resolveSkills),
+    missions: createMissionService(missionRepository, projects),
+    declaredMissions: createDeclaredMissionService(
+      createDeclaredMissionRepository(dataSource),
+      projects,
+    ),
     pingDatabase: () => dataSource.query('SELECT 1'),
   }
 }

@@ -11,9 +11,9 @@ const menu = (...names: RouteName[]) =>
 
 describe('navigationFor', () => {
   it('range les pages du consultant sous « Compléter mon CV »', () => {
-    expect(menu(RouteName.MyCv, RouteName.MySkills, RouteName.MyMissions)).toEqual([
+    expect(menu(RouteName.MyCv, RouteName.MySkills, RouteName.MyCareer)).toEqual([
       [null, 'Mon CV'],
-      ['Compléter mon CV', 'Compétences', 'Mes missions'],
+      ['Compléter mon CV', 'Parcours', 'Compétences'],
     ])
   })
 

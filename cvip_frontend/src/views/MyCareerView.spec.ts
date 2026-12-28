@@ -3,8 +3,9 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { defineComponent, h } from 'vue'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
+import * as clientsApi from '@/api/clients/clients.api'
 import * as cvApi from '@/api/cv/cv.api'
-import type { CvContent, CvExperience, MasterCv } from '@/api/cv/cv.api'
+import type { CvContent, CvExperience, CvMission, MasterCv } from '@/api/cv/cv.api'
 import MonthField from '@/components/MonthField.vue'
 import SortableList from '@/components/SortableList.vue'
 import { useToast } from '@/composables/useToast'
@@ -16,6 +17,7 @@ vi.mock('@/api/cv/cv.api', async (original) => ({
   getMasterCv: vi.fn<typeof cvApi.getMasterCv>(),
   saveMasterCv: vi.fn<typeof cvApi.saveMasterCv>(),
 }))
+vi.mock('@/api/clients/clients.api')
 vi.mock('@/api/referentials/skills.api')
 vi.mock('@/api/core/http-client', () => ({
   setSessionExpiredHandler: vi.fn<(handler: (() => void) | null) => void>(),
@@ -30,6 +32,19 @@ const MISSION: CvExperience = {
   description: 'Refonte.',
   skills: [],
 }
+/** Mission behind an experience, entered by a commercial unless told otherwise. */
+const mission = (values: Partial<CvMission> = {}): CvMission => ({
+  id: 'm1',
+  linked: true,
+  client_id: 'cl1',
+  client_name: 'Banque Ouest',
+  project_name: 'Portail',
+  team_context: null,
+  owner_name: 'Victor Exemple',
+  kept_apart_from: [],
+  twin_id: null,
+  ...values,
+})
 const PREVIOUS: CvExperience = {
   kind: 'previous',
   company: 'Société avant',
@@ -261,5 +276,160 @@ describe('MyCareerView', () => {
     const wrapper = await mountPage('/mon-cv/parcours?experience=1')
 
     expect((field(wrapper, 'Entreprise').element as HTMLInputElement).value).toBe('Société avant')
+  })
+
+  describe('missions', () => {
+    const LINKED: CvExperience = {
+      ...MISSION,
+      company: 'Banque régionale',
+      description: '',
+      mission: mission(),
+    }
+    const OWN: CvExperience = {
+      ...MISSION,
+      company: 'Banque régionale',
+      title: 'Ajoutée',
+      mission: mission({ id: 'e1', linked: false, owner_name: null, twin_id: 'm1' }),
+    }
+    /** Opens the page on these experiences. */
+    const mountWith = (experiences: CvExperience[], cv: Partial<MasterCv> = {}) => {
+      vi.mocked(cvApi.getMasterCv).mockResolvedValue({
+        ...stored({ ...CONTENT, experiences }),
+        ...cv,
+      })
+      return mountPage()
+    }
+
+    it('ne laisse écrire que son apport sur une mission du commercial', async () => {
+      const wrapper = await mountWith([LINKED])
+      await header(wrapper, 'Banque Ouest').trigger('click')
+
+      expect(wrapper.text()).toContain('demandez à Victor Exemple pour les corriger')
+      expect(wrapper.text()).toContain('ce client apparaît comme « Banque régionale »')
+      expect(wrapper.findAll('label').map((l) => l.text())).not.toContain('Poste')
+      expect(button(wrapper, 'Supprimer cette mission')).toBeUndefined()
+      await field(wrapper, 'Contexte de l’équipe (facultatif)').setValue('Trois équipes')
+      await submit(wrapper)
+
+      expect(saved()[0]?.mission).toMatchObject({ id: 'm1', team_context: 'Trois équipes' })
+    })
+
+    it('annonce une mission à venir', async () => {
+      const wrapper = await mountWith([], {
+        upcoming_missions: [
+          {
+            client_name: 'Banque Ouest',
+            project_name: 'Portail',
+            role: 'Testeuse',
+            start_on: '2027-02-01',
+          },
+        ],
+      })
+
+      expect(wrapper.get('.upcoming').text()).toContain('Testeuse, Banque Ouest')
+      expect(wrapper.get('.upcoming').text()).toContain('le 01/02/2027')
+    })
+
+    it('ajoute une mission absente à sa place, tout de suite, et l’ouvre', async () => {
+      vi.mocked(clientsApi.listClientNames).mockResolvedValue([
+        { id: 'cl1', name: 'Banque Ouest', cv_name: null },
+      ])
+      const wrapper = await mountWith([LINKED, PREVIOUS])
+      await button(wrapper, 'Ajouter une mission absente')!.trigger('click')
+      await flushPromises()
+
+      await field(wrapper, 'Client').setValue('cl1')
+      expect(wrapper.get('#missing-mission-form').text()).toContain(
+        'Vous avez déjà une mission chez Banque Ouest : « Portail », 03/2023 – En cours.',
+      )
+      await field(wrapper, 'Poste').setValue('Testeuse')
+      await wrapper.get('[aria-label="Début, mois"]').setValue('05')
+      await wrapper.get('[aria-label="Début, année"]').setValue('2020')
+      await wrapper.get('[aria-label="Fin, mois"]').setValue('01')
+      await wrapper.get('[aria-label="Fin, année"]').setValue('2020')
+      await wrapper.get('#missing-mission-form').trigger('submit')
+      expect(wrapper.text()).toContain('La fin doit suivre le début.')
+      expect(cvApi.saveMasterCv).not.toHaveBeenCalled()
+
+      await wrapper.get('[aria-label="Fin, mois"]').setValue('09')
+      await wrapper.get('#missing-mission-form').trigger('submit')
+      await flushPromises()
+
+      expect(saved().map(({ title }) => title)).toEqual(['Développeuse', 'Apprentie', 'Testeuse'])
+      expect(saved()[2]).toMatchObject({
+        company: '',
+        end_date: '2020-09-01',
+        mission: { id: null, linked: false, client_id: 'cl1' },
+      })
+      expect(useToast().current.value?.text).toBe('Mission ajoutée à votre CV')
+      expect(wrapper.get('.career--open').text()).toContain('Testeuse, Banque Ouest')
+      expect(wrapper.get('.career--open').text()).toContain('il n’est pas nommé')
+    })
+
+    it('écrit librement un client absent de la liste', async () => {
+      vi.mocked(clientsApi.listClientNames).mockResolvedValue([])
+      const wrapper = await mountWith([])
+      await button(wrapper, 'Ajouter une mission absente')!.trigger('click')
+      await flushPromises()
+      await field(wrapper, 'Client').setValue('other')
+      await field(wrapper, 'Nom du client').setValue(' Client libre ')
+      await field(wrapper, 'Poste').setValue('Testeuse')
+      await wrapper.get('[aria-label="Début, mois"]').setValue('05')
+      await wrapper.get('[aria-label="Début, année"]').setValue('2020')
+      await wrapper.get('#missing-mission-form input[type="checkbox"]').setValue(true)
+      expect(wrapper.text()).toContain('Votre commercial sera prévenu')
+      await wrapper.get('#missing-mission-form').trigger('submit')
+      await flushPromises()
+
+      expect(saved()[0]).toMatchObject({
+        company: 'Client libre',
+        end_date: null,
+        mission: { client_id: null },
+      })
+    })
+
+    it('réunit deux missions après confirmation, avec de quoi annuler', async () => {
+      const wrapper = await mountWith([LINKED, OWN])
+      await header(wrapper, 'Développeuse').trigger('click')
+      expect(wrapper.text()).toContain('Cette mission semble figurer deux fois.')
+
+      await button(wrapper, 'Réunir')!.trigger('click')
+      const dialog = wrapper.findAll('dialog').find((d) => d.text().includes('Réunir les deux'))!
+      expect(dialog.text()).toContain('Développeuse, « Portail », 03/2023 – En cours')
+      await dialog
+        .findAll('button')
+        .find((b) => b.text() === 'Réunir')!
+        .trigger('click')
+      await flushPromises()
+
+      expect(saved()).toHaveLength(1)
+      expect(saved()[0]).toMatchObject({ title: 'Développeuse', description: 'Refonte.' })
+      expect(useToast().current.value?.text).toBe('Missions réunies')
+      await useToast().current.value?.undo?.()
+      await flushPromises()
+      expect(saved()).toHaveLength(2)
+    })
+
+    it('garde les deux missions sans plus les signaler', async () => {
+      const wrapper = await mountWith([LINKED, OWN])
+      await header(wrapper, 'Ajoutée,').trigger('click')
+      await button(wrapper, 'Garder les deux')!.trigger('click')
+      await flushPromises()
+
+      expect(saved()[1]?.mission?.kept_apart_from).toEqual(['m1'])
+      expect(wrapper.text()).not.toContain('deux fois')
+    })
+
+    it('supprime une mission ajoutée, après confirmation', async () => {
+      const wrapper = await mountWith([OWN])
+      await header(wrapper, 'Ajoutée').trigger('click')
+      await button(wrapper, 'Supprimer cette mission')!.trigger('click')
+      expect(wrapper.text()).toContain('Supprimer cette mission ?')
+      await button(wrapper, 'Supprimer la mission')!.trigger('click')
+      await flushPromises()
+
+      expect(saved()).toEqual([])
+      expect(useToast().current.value?.text).toBe('Banque Ouest supprimée')
+    })
   })
 })

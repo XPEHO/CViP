@@ -7,6 +7,7 @@ import { Project } from '../entities/Project.ts'
 import { Sector } from '../entities/Sector.ts'
 import { User } from '../entities/User.ts'
 import type { UserRole } from '../entities/roles.ts'
+import { citedClientName } from '../services/cv-citation.ts'
 import { ClientDuplicateError } from '../services/client.errors.ts'
 import { isUniqueViolation, pgConstraint } from '../utils/pg-error.ts'
 import { escapeLike } from '../utils/validation.ts'
@@ -73,6 +74,14 @@ export interface ClientSummary {
   archivedAt: Date | null
 }
 
+/** Client as a consultant picks it for a mission: its name, and what the CVs show of it. */
+export interface ClientName {
+  id: string
+  name: string
+  /** `null` when the CVs must not mention the client. */
+  cvName: string | null
+}
+
 /** One page of the client list, with the number of clients matching the criteria. */
 export interface ClientPage {
   items: ClientSummary[]
@@ -118,6 +127,8 @@ export type ClientCreateCheck = (lookup: ReferenceLookup) => Promise<void>
 /** Persistence operations of the clients and of their contacts. */
 export interface ClientRepository {
   list: (filter: ClientFilter) => Promise<ClientPage>
+  /** Names of the active clients, in order. */
+  listNames: () => Promise<ClientName[]>
   findById: (id: string) => Promise<ClientDetail | null>
   /** Creates a client after the check and returns its identifier; a name or SIRET already used throws `ClientDuplicateError`. */
   create: (values: ClientInput & { ownerId: string }, check: ClientCreateCheck) => Promise<string>
@@ -289,6 +300,19 @@ export const createClientRepository = (dataSource: DataSource): ClientRepository
         applyFilter(clients.createQueryBuilder('c'), filter).getCount(),
       ])
       return { items, total }
+    },
+
+    listNames: async () => {
+      const rows = await clients
+        .createQueryBuilder('c')
+        .where('c.archivedAt IS NULL')
+        .orderBy('lower(c.name)')
+        .getMany()
+      return rows.map((client) => ({
+        id: client.id,
+        name: client.name,
+        cvName: citedClientName({ ...client, clientName: client.name }),
+      }))
     },
 
     findById: async (id) => {

@@ -59,14 +59,13 @@ Ce code est un modèle à regarder, pas à reprendre : l'application est en Vue 
 
 | Sujet | Écran livré | Raison |
 | --- | --- | --- |
-| Cadre | Ni « Rechercher », ni « Créer », ni « Accueil » ; « Mes missions » reste au menu ; « Formations » dans la barre du téléphone | L'accueil et la recherche viennent plus tard ; les missions n'arrivent pas encore sur le CV |
+| Cadre | Ni « Rechercher », ni « Créer », ni « Accueil » ; « Formations » dans la barre du téléphone | L'accueil et la recherche viennent plus tard |
 | Mon CV | La feuille est celle du PDF : tuile « Expérience globale », « Expertise IA » à sa place dans le gabarit ; « 6 mois » au lieu de « 180 jours » | Un seul rendu du CV ; le délai est en mois dans l'application |
 | Photo | Absente de la feuille et du « Profil » | CVIP-108, reportée |
 | Boutons désactivés de l'en-tête | Fond blanc et bordure visible au lieu du gris du prototype | Sur le fond de page, on ne les voyait pas |
 | Expertise IA | Saisie dans « Profil », sous la synthèse ; « Mon CV » ne se saisit plus et montre le CV enregistré | Demandé à la recette : « Mon CV » sert à lire, chaque saisie a sa page |
 | Profil | « Ville (facultative) » ajoutée sous « Prénom et nom », son aide derrière une icône « i », proposée parmi les villes déjà saisies ; « Prénom et nom » en lecture seule | La liste des consultants filtre par ville ; le nom vient du compte |
 | Profil, secteurs et textes | Pastilles à cocher, avec une aide « i », au lieu d’un texte séparé par des virgules ; boutons Gras, Italique et Liste à puces | Les secteurs sont un référentiel ; mise en forme déjà présente dans les CV |
-| Parcours, missions | « Ajouter une mission », saisie à la main ; ni contexte d'équipe, ni projet, ni nom du commercial | Les missions n'arrivent pas encore sur le CV (CVIP-60, CVIP-61, CVIP-142) |
 | Parcours, saisie | Mois et année dans deux champs ; « J'y travaille toujours » sur une mission seulement ; compétences choisies dans le référentiel | Le champ « mois » du navigateur manque à Firefox et à Safari sur ordinateur |
 | Compétences | « Dans n expériences » et l'explication du calcul repliés sous « Ce que dit mon parcours » | Usage réel de la compétence, livré avec CVIP-122, sans alourdir les lignes |
 | Compétences, création et niveaux | Ni catégorie à choisir, ni mention de vérification par les RH ; libellés des niveaux du référentiel | CVIP-143, CVIP-144 ; les niveaux sont configurables |
@@ -77,10 +76,8 @@ Ce code est un modèle à regarder, pas à reprendre : l'application est en Vue 
 
 | Sujet | Écran livré | Raison |
 | --- | --- | --- |
-| Affecter un consultant | Ni choix du projet, ni « Disponible » : la fenêtre s’ouvre depuis la fiche du projet | La disponibilité est CVIP-54 |
+| Affecter un consultant | Depuis la fiche du projet, ni choix du projet, ni « Disponible » ; les deux sont dans la fenêtre ouverte depuis « Missions » | Le projet est déjà connu |
 | Dates d’une mission | Saisies au jour près, affichées « 03/2023 » ; « Fin réelle » proposée aussi en modification | La mission est enregistrée par dates |
-| Terminer une mission | Sans la mention « En cours laisse place à cette date » | Les missions n’arrivent pas encore sur le CV (CVIP-60) |
-| Client non citable | « Le client n’est pas mentionné sur les CV. » | La mission n’alimente pas encore le CV |
 | Recherche de clients | Par nom, secteur ou SIRET, sensible aux accents ; pas de filtre de secteur séparé | La recherche le couvre |
 | Fiche client | « Client depuis » ; une coordonnée de contact est un lien ; la rubrique choisie reste d’un client à l’autre ; sous 67,5 rem (téléphone, tablette), la fiche se déplie sous la ligne du client et se replie en la retouchant, rien n’étant déplié au départ ; au-dessus, elle reste à l’écran quand la liste défile | Informations et usages déjà présents ; avec beaucoup de clients, la fiche sortait de l’écran ou se retrouvait après toute la liste |
 | Textes d’un projet | Zone de texte simple, Markdown affiché sur la fiche | Saisie mise en forme hors de cette étape |
@@ -91,6 +88,18 @@ Ce code est un modèle à regarder, pas à reprendre : l'application est en Vue 
 | Fiche consultant | « Renommer » au menu d’une version | Demandé |
 | Partage | Une version sans client qui change encore propose « Client (facultatif) » ; les contacts du client se cochent, les autres destinataires se saisissent | Demandé : une version envoyée ne change plus de client |
 | Icônes | Une icône sur les boutons d’action, selon le verbe ; le tableau des référentiels reste à faire | Le tableau est refait à l’étape des référentiels |
+
+### Écarts des missions livrées, 2026-12-28 (CVIP-60, CVIP-61, CVIP-142)
+
+| Sujet | Écran livré | Raison |
+| --- | --- | --- |
+| « Mes missions » | Écran retiré, son adresse mène à Parcours | Le consultant décrit ses missions dans son CV, comme dans le prototype |
+| Mission à venir | Une ligne dans Parcours l'annonce, avec sa date de début | Une mission n'entre au CV qu'à son début ; le consultant sait qu'elle est enregistrée |
+| Client saisi librement | Modifiable dans la carte de la mission | Corriger une faute sans supprimer la mission |
+| Missions à créer | En haut de « Missions », avec un compteur dans le menu | Les pages d'accueil ne sont pas livrées |
+| Créer la mission | Un début après aujourd'hui est refusé dans la fenêtre | Une mission à venir quitterait le CV du consultant, avec ses textes |
+| Missions, manager | Tous les consultants, sans lien vers les projets | Les équipes n'existent pas encore (CVIP-62) ; les projets sont réservés aux commerciaux et aux administrateurs |
+| Missions, barres | Un consultant sans mission est « Disponible » jusqu'au début de la suivante ; une mission dont la fin prévue est dépassée va jusqu'à aujourd'hui et le dit | Ne pas annoncer libre quelqu'un dont la mission n'est pas terminée dans CViP |
 
 ## Révision du 2026-12-22 (CVIP-122)
 

@@ -2,13 +2,16 @@
 import {
   Column,
   Entity,
+  JoinColumn,
   JoinTable,
   ManyToMany,
+  ManyToOne,
   PrimaryColumn,
   PrimaryGeneratedColumn,
 } from 'typeorm'
 import { EXPERIENCE_CONTRACTS, EXPERIENCE_KINDS } from 'cvip_cv_render/document'
 import type { ExperienceContract, ExperienceKind } from 'cvip_cv_render/document'
+import { Client } from './Client.ts'
 import { Skill } from './Skill.ts'
 
 /** Master CV of a consultant (table `master_cv`); its sections reference it by `cv_id`. */
@@ -150,7 +153,7 @@ export class CvCertificationRow {
   position!: number
 }
 
-/** Professional experience of a CV and its technical environment (table `cv_experience`). */
+/** Experience typed by the consultant and its technical environment (table `cv_experience`); the missions of the commercial team are read from `mission`. */
 @Entity({ name: 'cv_experience' })
 export class CvExperienceRow {
   @PrimaryGeneratedColumn('uuid')
@@ -170,8 +173,31 @@ export class CvExperienceRow {
   })
   contract!: ExperienceContract | null
 
-  @Column({ type: 'text' })
-  company!: string
+  /** Name as typed, `null` when a client of the referential is chosen. */
+  @Column({ type: 'text', nullable: true })
+  company!: string | null
+
+  /** Client of a mission the consultant added. */
+  @Column({ name: 'client_id', type: 'uuid', nullable: true })
+  clientId!: string | null
+
+  @ManyToOne(() => Client)
+  @JoinColumn({ name: 'client_id' })
+  client!: Client | null
+
+  @Column({ name: 'project_name', type: 'text', nullable: true })
+  projectName!: string | null
+
+  @Column({ name: 'team_context', type: 'text', nullable: true })
+  teamContext!: string | null
+
+  /** Missions of the commercial team the consultant declared different from this one. */
+  @Column({ name: 'kept_apart_from', type: 'uuid', array: true })
+  keptApartFrom!: string[]
+
+  /** When a commercial chose not to create its mission. */
+  @Column({ name: 'dismissed_at', type: 'timestamptz', nullable: true })
+  dismissedAt!: Date | null
 
   @Column({ name: 'title_fr', type: 'text' })
   titleFr!: string

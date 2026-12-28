@@ -1,14 +1,14 @@
 <script setup lang="ts">
 /** Experience of a version: shown or hidden, moved by its handle, and given a text of its own once asked. */
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { PenLine } from '@lucide/vue'
 import type { CvExperience } from '@/api/cv/cv.api'
 import RichTextField from '@/components/RichTextField.vue'
 import SortGrip from '@/components/SortGrip.vue'
 import { monthPeriodText } from '@/services/period'
-import { contractWords } from '@/services/career'
+import { contractWords, experienceLabel, experienceName } from '@/services/career'
 
-defineProps<{
+const props = defineProps<{
   experience: CvExperience
   /** Position in its block, for the handle. */
   index: number
@@ -18,19 +18,21 @@ defineProps<{
 const emit = defineEmits<{ toggle: []; rewrite: [description: string] }>()
 
 const rewriting = ref(false)
+/** What names the experience in its buttons: its job title when the client is not mentioned. */
+const label = computed(() => experienceLabel(props.experience))
 </script>
 
 <template>
   <div class="experience item-box">
-    <SortGrip :label="experience.company" :index="index" />
+    <SortGrip :label="label" :index="index" />
     <input
       type="checkbox"
       :checked="!experience.hidden"
-      :aria-label="`Afficher ${experience.company}`"
+      :aria-label="`Afficher ${label}`"
       @change="emit('toggle')"
     />
     <div class="experience__text">
-      <strong>{{ experience.title }}, {{ experience.company }}</strong>
+      <strong>{{ experienceName(experience) }}</strong>
       <span class="entry-detail">
         {{ monthPeriodText(experience.start_date, experience.end_date)
         }}{{ contractWords(experience.contract) }}
@@ -41,7 +43,7 @@ const rewriting = ref(false)
       type="button"
       class="btn btn--quiet"
       :aria-expanded="rewriting"
-      :aria-label="`${rewriting ? 'Fermer' : 'Réécrire'} ${experience.company}`"
+      :aria-label="`${rewriting ? 'Fermer' : 'Réécrire'} ${label}`"
       @click="rewriting = !rewriting"
     >
       <template v-if="rewriting">Fermer</template>

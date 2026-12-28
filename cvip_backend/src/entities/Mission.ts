@@ -44,6 +44,10 @@ export class Mission {
   @Column({ type: 'text', default: '' })
   achievements!: string
 
+  /** Place chosen by the consultant among the experiences of their CV; none yet, it goes by date. */
+  @Column({ name: 'cv_position', type: 'smallint', nullable: true })
+  cvPosition!: number | null
+
   /** Account that created the mission. */
   @Column({ name: 'created_by', type: 'uuid' })
   createdBy!: string

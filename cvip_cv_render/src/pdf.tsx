@@ -324,16 +324,18 @@ const Experience = ({ experience, first }: { experience: ExperienceView; first: 
         >
           {experience.title}
         </H3>
-        <Text
-          style={{
-            fontSize: S.experience.company,
-            lineHeight: S.experience.companyLineHeight,
-            fontWeight: 700,
-            color: COLORS.brandText,
-          }}
-        >
-          {experience.company}
-        </Text>
+        {experience.company ? (
+          <Text
+            style={{
+              fontSize: S.experience.company,
+              lineHeight: S.experience.companyLineHeight,
+              fontWeight: 700,
+              color: COLORS.brandText,
+            }}
+          >
+            {experience.company}
+          </Text>
+        ) : null}
       </View>
       <View
         style={{

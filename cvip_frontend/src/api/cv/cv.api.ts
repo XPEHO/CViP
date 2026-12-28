@@ -37,11 +37,40 @@ export const CONTRACT_LABELS = { apprenticeship: 'Alternance', internship: 'Stag
 /** Terms of a previous experience that was part of studies. */
 export type ExperienceContract = keyof typeof CONTRACT_LABELS
 
+/** Mission for XPEHO behind an experience of the master CV, given to who may change that CV. */
+export interface CvMission {
+  /** `null` until the mission added by the consultant is saved. */
+  id: string | null
+  /** Whether a commercial entered it: its job title, client and dates then come from its sheet. */
+  linked: boolean
+  /** `null` when the consultant wrote the name of the client. */
+  client_id: string | null
+  /** Real name of the client, which the CV does not always show. */
+  client_name: string
+  project_name: string | null
+  team_context: string | null
+  /** Who to ask for a correction of a linked mission. */
+  owner_name: string | null
+  /** Linked missions the consultant declared different from this one. */
+  kept_apart_from: string[]
+  /** Linked mission that seems to be the same one. */
+  twin_id: string | null
+}
+
+/** Mission entered by a commercial that has not started yet: on the CV from its first day. */
+export interface UpcomingMission {
+  client_name: string
+  project_name: string
+  role: string
+  start_on: string
+}
+
 /** Professional experience (dates `YYYY-MM-DD`). */
 export interface CvExperience {
   kind: ExperienceKind
   /** Only on a previous experience that was part of studies. */
   contract?: ExperienceContract
+  /** Empty for a mission whose client the CV must not mention. */
   company: string
   title: string
   start_date: string
@@ -49,6 +78,8 @@ export interface CvExperience {
   description: string
   skills: string[]
   hidden?: boolean
+  /** Only on a mission of the master CV. */
+  mission?: CvMission
 }
 
 /** Content of a CV, as exchanged with the API. */
@@ -131,6 +162,7 @@ export interface ConsultantSummary {
 /** Master CV of a consultant, with the dates of its last change and of its last confirmation. */
 export interface MasterCv {
   content: CvContent
+  upcoming_missions?: UpcomingMission[]
   updated_at: string
   confirmed_at: string | null
   /** `false` once the consultant was deactivated: their versions no longer accept any write. */

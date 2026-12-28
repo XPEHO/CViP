@@ -15,6 +15,7 @@ import { currentOf, navigationFor } from '@/router/navigation'
 import { RouteName } from '@/router/route-name'
 import { countOf } from '@/services/text'
 import { useAccessRequestsStore } from '@/stores/access-requests'
+import { useDeclaredMissionsStore } from '@/stores/declared-missions'
 import { useSessionStore } from '@/stores/session'
 
 const session = useSessionStore()
@@ -45,26 +46,45 @@ const navigation = computed(() => {
 })
 const entries = computed(() => navigation.value.flatMap((group) => group.entries))
 
-/** Access requests waiting for a decision, for those who may answer them. */
-const requests = useAccessRequestsStore()
-const answersRequests = computed(() => entries.value.some(({ name }) => name === RouteName.Shares))
-// Read again on each page, for a count that follows what clients and colleagues do; the page of the shares
-// reads them itself.
-watch(
-  () => [answersRequests.value, route.name],
-  ([answers, page]) => {
-    // Only a reminder: the page of the shares says why it could not be read.
-    if (!answers) requests.clear()
-    else if (page !== RouteName.Shares) requests.load().catch(() => undefined)
+/** Lists waiting for a decision, by the entry whose page shows them. */
+const waiting = [
+  {
+    page: RouteName.Shares,
+    list: useAccessRequestsStore(),
+    needs: 'writeVersions',
+    words: ['demande d’accès', 'demandes d’accès'],
   },
-  { immediate: true },
-)
+  {
+    page: RouteName.Missions,
+    list: useDeclaredMissionsStore(),
+    needs: 'manageProjects',
+    words: ['mission à créer', 'missions à créer'],
+  },
+] as const
+/** Whether the menu of the user has this entry. */
+const hasEntry = (page: RouteName): boolean => entries.value.some(({ name }) => name === page)
+// Read again on each page, for a count that follows what clients and colleagues do; the page of a list reads it
+// itself.
+for (const { page, list, needs } of waiting) {
+  watch(
+    () => [hasEntry(page) && session.can(needs), route.name],
+    ([answers, shown]) => {
+      // Only a reminder: the page of the list says why it could not be read.
+      if (!answers) list.clear()
+      else if (shown !== page) list.load().catch(() => undefined)
+    },
+    { immediate: true },
+  )
+}
+/** List shown on the page of an entry. */
+const waitingOn = (name: RouteName) => waiting.find(({ page }) => page === name)
 /** Number of things to deal with on the page of an entry. */
-const countFor = (name: RouteName): number =>
-  name === RouteName.Shares ? requests.items.length : 0
+const countFor = (name: RouteName): number => waitingOn(name)?.list.items.length ?? 0
 /** What the number says, read after the name of the entry. */
-const countText = (name: RouteName): string =>
-  countOf(countFor(name), 'demande d’accès', 'demandes d’accès')
+const countText = (name: RouteName): string => {
+  const [one, many] = waitingOn(name)?.words ?? ['', '']
+  return countOf(countFor(name), one, many)
+}
 /** Name of an entry followed by its number, for a button that shows neither in full. */
 const labelOf = (label: string, name: RouteName): string =>
   countFor(name) ? `${label}, ${countText(name)}` : label

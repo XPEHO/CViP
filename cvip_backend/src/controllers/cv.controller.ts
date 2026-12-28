@@ -9,7 +9,7 @@ import {
   getVersionCopy,
   getVersionDraft,
   getVersionUpdate,
-  parseCvContent,
+  parseMasterCv,
   toConsultantResponse,
   toMasterCvResponse,
   toResyncResponse,
@@ -23,9 +23,9 @@ import type { CvService } from '../services/cv.service.ts'
 import { sendCvHtml, sendCvPdf } from '../utils/cv-response.ts'
 import { parseQueryBoolean, parseQueryString } from '../utils/validation.ts'
 
-/** Master CV content sent in the body of a request. */
-const getMasterCvContent = (req: Request) =>
-  parseCvContent((req.body as { content?: unknown } | undefined)?.content)
+/** Master CV sent in the body of a request. */
+const getMasterCvInput = (req: Request) =>
+  parseMasterCv((req.body as { content?: unknown } | undefined)?.content)
 
 /** HTTP handlers of the CVs and versions. */
 export interface CvController {
@@ -83,7 +83,7 @@ export const createCvController = (service: CvService): CvController => ({
     const saved = await service.saveMasterCv(
       currentUser(req),
       getId(req),
-      getMasterCvContent(req),
+      getMasterCvInput(req),
       getReadCvDate(req),
     )
     res.json(toMasterCvResponse(saved))

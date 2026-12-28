@@ -81,6 +81,7 @@ const setup = (
       calls.listed.push(filter)
       return { items: [], total: 0 }
     },
+    listNames: async () => [],
     findById: async () => client,
     create: async (values, check) => {
       await check(lookup)

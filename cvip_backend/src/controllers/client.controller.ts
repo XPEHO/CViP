@@ -17,6 +17,7 @@ import type { ClientService } from '../services/client.service.ts'
 export interface ClientController {
   handleList: RequestHandler
   handleListOwners: RequestHandler
+  handleListNames: RequestHandler
   handleGet: RequestHandler
   handleCreate: RequestHandler
   handleUpdate: RequestHandler
@@ -36,6 +37,10 @@ export const createClientController = (service: ClientService): ClientController
 
   handleListOwners: async (req, res) => {
     res.json(await service.listOwners(currentUser(req)))
+  },
+
+  handleListNames: async (req, res) => {
+    res.json((await service.listNames(currentUser(req))).map(toResponse))
   },
 
   handleGet: async (req, res) => {

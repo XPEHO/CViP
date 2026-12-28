@@ -152,9 +152,13 @@ const chips = (items: { name: string; details?: string }[]): string =>
     .map(({ name, details }) => `<li>${escapeHtml(name)}${chipDetails(details)}</li>`)
     .join('')}</ul>`
 
+/** Line of the employer or client, left out when the CV must not mention it. */
+const companyLine = (company: string): string =>
+  company ? `<p class="cv-company">${escapeHtml(company)}</p>` : ''
+
 /** Experience card. */
 const experienceCard = (experience: ExperienceView): string =>
-  `<li class="cv-card cv-exp"><div class="cv-exp-head"><div><h3>${escapeHtml(experience.title)}</h3><p class="cv-company">${escapeHtml(experience.company)}</p></div><p class="cv-period">${period(experience.period)}</p></div>${blocksToHtml(experience.description)}${
+  `<li class="cv-card cv-exp"><div class="cv-exp-head"><div><h3>${escapeHtml(experience.title)}</h3>${companyLine(experience.company)}</div><p class="cv-period">${period(experience.period)}</p></div>${blocksToHtml(experience.description)}${
     experience.environment.length
       ? `<div class="cv-env"><p>${LABELS.environment}</p>${chips(experience.environment.map((name) => ({ name })))}</div>`
       : ''

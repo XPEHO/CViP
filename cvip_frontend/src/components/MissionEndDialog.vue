@@ -36,6 +36,7 @@ watch(
         <label for="mission-end">Fin réelle</label>
         <input id="mission-end" v-model="endOn" type="date" required :min="mission.start_on" />
       </div>
+      <p class="hint">Sur le CV du consultant, « En cours » laisse place à cette date.</p>
     </form>
     <template #actions>
       <button type="button" class="btn" @click="emit('close')">

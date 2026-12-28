@@ -39,6 +39,9 @@ const content = (skills: string[] = [], sectors: string[] = []) =>
     sectors,
   }) as unknown as CvContent
 
+/** Master CV to save, without any mission. */
+const input = (cv: CvContent) => ({ content: cv, missions: [] })
+
 /** Values of a new version without client. */
 const AO = { name: 'AO', clientId: null }
 
@@ -104,11 +107,13 @@ const setup = (
     },
     load: async () => ({
       content: options.master ?? content(),
+      missions: [],
+      upcoming: [],
       updatedAt: NOW,
       consultantActive: consultant.active,
       city: null,
     }),
-    save: async (_id: string, _content: CvContent, references: unknown) => {
+    save: async (_id: string, _cv: unknown, references: unknown) => {
       if (options.changedOnSave) return 'changed'
       calls.saved.push(references)
       return true
@@ -193,10 +198,10 @@ describe('droits sur les CV', () => {
 
   test('le CV maître se modifie par son consultant ou un administrateur, jamais par un commercial', async () => {
     const { service } = setup()
-    await service.saveMasterCv(userWith(['consultant'], 'c1'), 'c1', content(), NOW)
-    await service.saveMasterCv(userWith(['admin']), 'c1', content(), NOW)
+    await service.saveMasterCv(userWith(['consultant'], 'c1'), 'c1', input(content()), NOW)
+    await service.saveMasterCv(userWith(['admin']), 'c1', input(content()), NOW)
     await assert.rejects(
-      service.saveMasterCv(userWith(['commercial']), 'c1', content(), NOW),
+      service.saveMasterCv(userWith(['commercial']), 'c1', input(content()), NOW),
       ForbiddenError,
     )
   })
@@ -216,7 +221,12 @@ describe('droits sur les CV', () => {
 describe('enregistrement du CV maître', () => {
   test('les compétences sont résolues dans le référentiel et les secteurs reconnus sans casse', async () => {
     const { service, calls } = setup({ sectors: ['Banque'] })
-    await service.saveMasterCv(userWith(['admin']), 'c1', content(['Vue.js'], ['banque']), NOW)
+    await service.saveMasterCv(
+      userWith(['admin']),
+      'c1',
+      input(content(['Vue.js'], ['banque'])),
+      NOW,
+    )
     assert.deepEqual(calls.saved, [
       { skillIds: new Map([['Vue.js', 'skill-Vue.js']]), sectorIds: ['id-Banque'] },
     ])
@@ -225,7 +235,7 @@ describe('enregistrement du CV maître', () => {
   test('un secteur inconnu est refusé sans rien enregistrer', async () => {
     const { service, calls } = setup({ sectors: ['Banque'] })
     await assert.rejects(
-      service.saveMasterCv(userWith(['admin']), 'c1', content([], ['Spatial']), NOW),
+      service.saveMasterCv(userWith(['admin']), 'c1', input(content([], ['Spatial'])), NOW),
       UnknownSectorError,
     )
     assert.deepEqual(calls.saved, [])
@@ -234,7 +244,7 @@ describe('enregistrement du CV maître', () => {
   test('un CV modifié depuis sa lecture est refusé sans créer de compétence', async () => {
     const { service, calls } = setup()
     await assert.rejects(
-      service.saveMasterCv(userWith(['admin']), 'c1', content(['Vue.js']), new Date(0)),
+      service.saveMasterCv(userWith(['admin']), 'c1', input(content(['Vue.js'])), new Date(0)),
       CvConflictError,
     )
     assert.deepEqual([calls.resolved, calls.saved], [[], []])
@@ -243,7 +253,7 @@ describe('enregistrement du CV maître', () => {
   test('un CV modifié entre sa vérification et son écriture est refusé', async () => {
     const { service } = setup({ changedOnSave: true })
     await assert.rejects(
-      service.saveMasterCv(userWith(['admin']), 'c1', content(), NOW),
+      service.saveMasterCv(userWith(['admin']), 'c1', input(content()), NOW),
       CvConflictError,
     )
   })

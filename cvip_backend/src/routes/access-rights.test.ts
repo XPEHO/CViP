@@ -210,8 +210,9 @@ describe('droits sur les CV, les versions et les comptes', () => {
       'writeVersions',
       'manageClients',
       'manageProjects',
+      'readMissions',
     ])
-    assert.deepEqual(await me('manager'), ['readAllCvs'])
+    assert.deepEqual(await me('manager'), ['readAllCvs', 'readMissions'])
     assert.deepEqual(await me('hr'), ['readAllCvs', 'manageAccounts', 'writeReferentials'])
     assert.deepEqual(await me('admin'), [
       'readAllCvs',
@@ -221,6 +222,7 @@ describe('droits sur les CV, les versions et les comptes', () => {
       'assignRoles',
       'manageClients',
       'manageProjects',
+      'readMissions',
       'writeReferentials',
     ])
   })

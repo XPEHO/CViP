@@ -254,4 +254,13 @@ describe('diffVersion', () => {
     assert.equal(idOf(master), idOf(master, content({ summary: 'Réécrite' })))
     assert.notEqual(idOf(master), idOf(content({ skills: [skill('Vue')], summary: 'B' })))
   })
+
+  test('deux missions sans client mentionné, commencées le même jour, changent de place sans écart', () => {
+    const missions = [
+      experience('', '2024-01-01', { title: 'Architecte' }),
+      experience('', '2024-01-01', { title: 'Testeuse' }),
+    ]
+    const source = content({ experiences: missions })
+    assert.deepEqual(diffSince(content({ experiences: missions.toReversed() }), source), [])
+  })
 })

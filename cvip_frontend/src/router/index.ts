@@ -59,17 +59,15 @@ const router = createRouter({
       meta: { access: 'ownCv' },
     },
     {
-      path: '/mes-missions',
-      name: RouteName.MyMissions,
-      component: () => import('../views/MyMissionsView.vue'),
-      meta: { access: 'ownCv' },
+      // The missions are described in the career: the addresses already sent still lead there.
+      path: '/mes-missions/:id?',
+      redirect: '/mon-cv/parcours',
     },
     {
-      path: '/mes-missions/:id',
-      name: RouteName.MyMission,
-      component: () => import('../views/MyMissionView.vue'),
-      meta: { access: 'ownCv', section: RouteName.MyMissions },
-      props: true,
+      path: '/missions',
+      name: RouteName.Missions,
+      component: () => import('../views/MissionsView.vue'),
+      meta: { access: 'readMissions' },
     },
     {
       path: '/consultants',

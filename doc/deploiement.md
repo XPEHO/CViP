@@ -15,7 +15,12 @@ Chaque push sur `main` publie aussi un tag `sha-…` (7 premiers caractères du 
 Dans `~/images/cvip`, changer `CVIP_TAG` dans `.env` (par exemple `0.1.1`), puis :
 
 ```sh
+sudo docker --config "$HOME/images/cvip/.docker" compose pull
 sudo docker compose up -d --wait
 ```
 
+Les images sont privées et `--config` désigne la connexion à GHCR propre à CViP. Ne pas lancer `docker login` sans cette option : il remplacerait celle des autres applications du serveur.
+
 Les migrations de la base sont jouées au démarrage du backend et les données sont conservées. Ne jamais lancer `docker compose down -v`, qui efface la base.
+
+Le certificat HTTPS est renouvelé automatiquement par le serveur.

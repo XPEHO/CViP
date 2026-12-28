@@ -59,7 +59,7 @@ export const createApp = (services: AppServices): Express => {
   app.use(shareRouter)
   app.use('/clients', createClientRouter(services.clients))
   app.use('/projects', createProjectRouter(services.projects, services.missions))
-  app.use('/missions', createMissionRouter(services.missions))
+  app.use('/missions', createMissionRouter(services.missions, services.declaredMissions))
   app.use(createReferentialsRouter(services))
 
   app.use(handleNotFound)

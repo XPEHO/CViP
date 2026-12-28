@@ -1,5 +1,4 @@
 /** Access to the consultants and their relational master CV, read and written as a whole document. */
-import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import type { CvContent } from 'cvip_cv_render/document'
 import type { DataSource, EntityManager } from 'typeorm'
@@ -7,7 +6,6 @@ import { Consultant } from '../entities/Consultant.ts'
 import {
   CvCertificationRow,
   CvEducationRow,
-  CvExperienceRow,
   CvLanguageRow,
   CvSectorRow,
   CvSkillRow,
@@ -16,7 +14,9 @@ import {
 import { Sector } from '../entities/Sector.ts'
 import { Skill } from '../entities/Skill.ts'
 import { SkillLevel } from '../entities/SkillLevel.ts'
+import type { CvMission, CvMissionInput, UpcomingMission } from '../services/cv-missions.ts'
 import { escapeLike } from '../utils/validation.ts'
+import { loadCareer, saveCareer } from './cv-mission-rows.ts'
 
 /** Consultant as listed for the commercial team. */
 export interface ConsultantSummary {
@@ -43,11 +43,21 @@ export interface ConsultantFilter {
 /** Master CV of a consultant, the dates of its last change and last confirmation, and whether the consultant is still active. */
 export interface StoredCv {
   content: CvContent
+  /** Mission behind each experience of the content, at the same place; `null` for one before XPEHO. */
+  missions: (CvMission | null)[]
+  /** Missions already entered by the commercial team, on the CV from their first day. */
+  upcoming: UpcomingMission[]
   updatedAt: Date
   confirmedAt: Date | null
   consultantActive: boolean
   /** City of the consultant, apart from the CV. */
   city: string | null
+}
+
+/** Master CV to save: its content, and the mission behind each experience, at the same place. */
+export interface CvInput {
+  content: CvContent
+  missions: (CvMissionInput | null)[]
 }
 
 /** Sector of the referential as a CV uses it. */
@@ -74,7 +84,7 @@ export interface CvRepository {
   /** Replaces the content of the master CV last changed at `readAt`, if it differs; returns `'changed'` if it was changed since, `false` if the consultant has none. */
   save: (
     consultantId: string,
-    content: CvContent,
+    cv: CvInput,
     references: ResolvedReferences,
     readAt: Date,
   ) => Promise<boolean | 'changed'>
@@ -89,10 +99,6 @@ const knownSkillIds = (names: string[], skillIds: Map<string, string>): string[]
   [...new Set(names.map((name) => skillIds.get(name)))].filter(
     (id): id is string => id !== undefined,
   )
-
-/** Rows of `cv_experience_skill` linking an experience to its skills. */
-const skillLinks = (experienceId: string, skillIds: string[]) =>
-  skillIds.map((skillId) => ({ experience_id: experienceId, skill_id: skillId }))
 
 /** Master CV of a consultant as read through `manager`, or `null` if the consultant has none. */
 const loadCv = async (manager: EntityManager, consultantId: string): Promise<StoredCv | null> => {
@@ -136,15 +142,15 @@ const loadCv = async (manager: EntityManager, consultantId: string): Promise<Sto
     .getRawMany<{ name: string }>()
   const education = await manager.getRepository(CvEducationRow).find(byCv)
   const certifications = await manager.getRepository(CvCertificationRow).find(byCv)
-  const experiences = await manager
-    .getRepository(CvExperienceRow)
-    .find({ ...byCv, relations: { skills: true } })
+  const { entries, upcoming } = await loadCareer(manager, cv)
   const levelRanks = new Map(levels.map((level) => [level.id, level.rank]))
   return {
     updatedAt: cv.updatedAt,
     confirmedAt: cv.confirmedAt,
     consultantActive: consultant.active,
     city: consultant.city,
+    missions: entries.map(({ mission }) => mission),
+    upcoming,
     content: {
       firstName: consultant.firstName,
       lastName: consultant.lastName,
@@ -168,27 +174,18 @@ const loadCv = async (manager: EntityManager, consultantId: string): Promise<Sto
         obtainedOn: c.obtainedOn,
         expiresOn: c.expiresOn,
       })),
-      experiences: experiences.map((e) => ({
-        kind: e.kind,
-        // Left out rather than `null`: the contents stored by the versions have no such key.
-        ...(e.contract ? { contract: e.contract } : {}),
-        company: e.company,
-        title: e.titleFr,
-        startDate: e.startDate,
-        endDate: e.endDate,
-        description: e.descriptionFr ?? '',
-        skills: e.skills.map((s) => s.name),
-      })),
+      experiences: entries.map(({ experience }) => experience),
       sectors: sectors.map((s) => s.name),
       interests: cv.interestsFr ?? '',
     },
   }
 }
 
-/** Content of a CV as two states of it compare: the skills of an experience have no order. */
+/** Content of a CV as two states of it compare: the skills of an experience have no order, and a mission typed again gets a new identifier. */
 const comparable = (cv: StoredCv | null) =>
   cv && {
     ...cv.content,
+    missions: cv.missions.map((m) => m && { ...m, id: m.linked ? m.id : null }),
     experiences: cv.content.experiences.map((e) => ({
       ...e,
       skills: [...e.skills].sort((a, b) => a.localeCompare(b)),
@@ -205,7 +202,7 @@ const writeIfChanged = async (
   dataSource: DataSource,
   consultantId: string,
   readAt: Date,
-  write: (manager: EntityManager, cvId: string) => Promise<void>,
+  write: (manager: EntityManager, cv: MasterCv) => Promise<void>,
 ): Promise<boolean | 'changed'> => {
   try {
     return await dataSource.transaction(async (manager) => {
@@ -218,7 +215,7 @@ const writeIfChanged = async (
       // Both to the millisecond: the caller got the date as JSON, which drops the microseconds.
       if (cv.updatedAt.getTime() !== readAt.getTime()) return 'changed'
       const before = comparable(await loadCv(manager, consultantId))
-      await write(manager, cv.id)
+      await write(manager, cv)
       if (isDeepStrictEqual(comparable(await loadCv(manager, consultantId)), before))
         throw new UnchangedCvError()
       return true
@@ -328,8 +325,9 @@ export const createCvRepository = (dataSource: DataSource): CvRepository => ({
   load: (consultantId) =>
     dataSource.transaction('REPEATABLE READ', (manager) => loadCv(manager, consultantId)),
 
-  save: (consultantId, content, { skillIds, sectorIds }, readAt) =>
-    writeIfChanged(dataSource, consultantId, readAt, async (manager, cvId) => {
+  save: (consultantId, { content, missions }, { skillIds, sectorIds }, readAt) =>
+    writeIfChanged(dataSource, consultantId, readAt, async (manager, cv) => {
+      const cvId = cv.id
       await manager.update(
         MasterCv,
         { id: cvId },
@@ -347,7 +345,6 @@ export const createCvRepository = (dataSource: DataSource): CvRepository => ({
         CvSectorRow,
         CvEducationRow,
         CvCertificationRow,
-        CvExperienceRow,
       ]) {
         await manager.delete(entity, { cvId })
       }
@@ -402,35 +399,7 @@ export const createCvRepository = (dataSource: DataSource): CvRepository => ({
           position,
         })),
       )
-      // Identifiers are chosen here, so the skills of each experience are linked without reading them back.
-      const experiences = content.experiences.map((experience, position) => ({
-        row: {
-          id: randomUUID(),
-          cvId,
-          kind: experience.kind,
-          contract: experience.contract ?? null,
-          company: experience.company,
-          titleFr: experience.title,
-          startDate: experience.startDate,
-          endDate: experience.endDate,
-          descriptionFr: experience.description || null,
-          position,
-        },
-        skillIds: knownSkillIds(experience.skills, skillIds),
-      }))
-      await insertAll(
-        CvExperienceRow,
-        experiences.map(({ row }) => row),
-      )
-      const links = experiences.flatMap(({ row, skillIds: ids }) => skillLinks(row.id, ids))
-      if (links.length > 0) {
-        await manager
-          .createQueryBuilder()
-          .insert()
-          .into('cv_experience_skill', ['experience_id', 'skill_id'])
-          .values(links)
-          .execute()
-      }
+      await saveCareer(manager, cv, content, missions, (names) => knownSkillIds(names, skillIds))
     }),
 
   confirm: async (consultantId, updatedAt) => {
