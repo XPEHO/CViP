@@ -32,10 +32,10 @@
     flex: 1 1 14rem;
     min-width: 0;
     overflow-wrap: anywhere;
-  }
 
-  :slotted(p) {
-    margin: 0;
+    :deep(p) {
+      margin: 0;
+    }
   }
 }
 </style>

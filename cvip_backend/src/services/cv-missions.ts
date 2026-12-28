@@ -77,7 +77,7 @@ export interface MissionTrace {
 
 /** Name of a client as two people may type it: case, accents and surrounding spaces ignored. */
 const foldName = (name: string): string =>
-  name.trim().normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+  name.trim().normalize('NFD').replaceAll(/\p{M}/gu, '').toLowerCase()
 
 /** Linked mission for the same client over the same period as one the consultant added, unless they were declared different. */
 export const findTwin = (

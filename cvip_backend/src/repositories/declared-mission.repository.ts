@@ -79,7 +79,7 @@ const resolveProject = async (
       where: { id: projectId },
       lock: { mode: 'pessimistic_read' },
     })
-    if (!project || project.clientId !== clientId) throw new ProjectInvalidReferenceError()
+    if (project?.clientId !== clientId) throw new ProjectInvalidReferenceError()
     return project.id
   }
   // A client is only created under the name the consultant wrote.

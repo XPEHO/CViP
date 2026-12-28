@@ -107,7 +107,8 @@ function missionBar(mission: CurrentMission, today: string, limit: string): Time
   const soon = endsBy(mission, limit)
   const left = placeOf(mission.start_on, today)
   // A mission past its planned end still runs: its bar goes on to today.
-  const right = end ? placeOf(end < today ? today : end, today, true) : 100
+  const lastDay = end && end < today ? today : end
+  const right = lastDay ? placeOf(lastDay, today, true) : 100
   return {
     key: mission.id,
     left,
@@ -136,7 +137,9 @@ function freeBar(next: CurrentMission | undefined, today: string): TimelineBar {
 export function freeFrom(missions: CurrentMission[], today: string): string | null {
   if (isFree(missions)) return today
   const ends = missions.map(endOf)
-  return ends.includes(null) ? null : (ends as string[]).toSorted().at(-1)!
+  return ends.includes(null)
+    ? null
+    : (ends as string[]).toSorted((a, b) => a.localeCompare(b)).at(-1)!
 }
 
 /** Missions of each consultant. */
