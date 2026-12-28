@@ -1,115 +1,106 @@
 <script setup lang="ts">
-/** Levels tab of the referentials: names of the skill scale levels and their deactivation; the ranks stay fixed. */
-import { Save, Undo2 } from '@lucide/vue'
-import { computed, ref, watch } from 'vue'
+/** Levels tab of the referentials: the five levels of the scale, renamed and disabled but never moved. */
+import { computed } from 'vue'
+import { CircleOff, Pencil, RotateCcw } from '@lucide/vue'
 import { skillLevelsAdmin } from '@/api/referentials/skill-levels.api'
-import type { SkillLevel, SkillLevelValues } from '@/api/referentials/skill-levels.api'
-import ReferentialList from '@/components/ReferentialList.vue'
+import type { SkillLevel } from '@/api/referentials/skill-levels.api'
+import ActionMenu from '@/components/ActionMenu.vue'
+import type { MenuAction } from '@/components/ActionMenu.vue'
+import DisableDialog from '@/components/DisableDialog.vue'
+import ReferentialFormDialog from '@/components/ReferentialFormDialog.vue'
+import ReferentialPage from '@/components/ReferentialPage.vue'
+import { useDialogForm } from '@/composables/useDialogForm'
 import { useReferentialAdmin } from '@/composables/useReferentialAdmin'
-import { optionalCell } from '@/services/referential-admin'
-import type { ReferentialRow } from '@/services/referential-admin'
 import { blankToNull } from '@/utils/form-value'
 
-const {
-  status,
-  mergeable,
-  canonical,
-  editing,
-  formTitle,
-  statusLabel,
-  startEdit,
-  closeEditor,
-  save,
-  toggle,
-} = useReferentialAdmin(skillLevelsAdmin, {
-  nameOf: (level: SkillLevel) => level.label_fr,
-  gender: 'masculine',
-})
+const { status, refusal, pending, canonical, editing, disabling, edit, save, toggle, disable } =
+  useReferentialAdmin(skillLevelsAdmin, { nameOf: (level: SkillLevel) => level.label_fr })
 
-const rows = computed<ReferentialRow[]>(() =>
-  canonical.value.map((level) => ({
-    id: level.id,
-    name: level.label_fr,
-    detail: `Rang ${level.rank}`,
-    cells: [optionalCell(level.label_en)],
-    active: level.active,
-  })),
+const total = computed(() => canonical.value.length)
+
+/** Actions of a level. */
+const actionsOf = (level: SkillLevel): MenuAction[] => [
+  { label: 'Modifier', icon: Pencil, run: () => edit(level.id) },
+  {
+    label: level.active ? 'Désactiver' : 'Réactiver',
+    icon: level.active ? CircleOff : RotateCcw,
+    danger: level.active,
+    run: () => toggle(level.id),
+  },
+]
+
+const form = useDialogForm(
+  () => editing.value !== null,
+  () => ({
+    label_fr: editing.value?.item?.label_fr ?? '',
+    label_en: editing.value?.item?.label_en ?? '',
+  }),
 )
 
-const form = ref({ label_fr: '', label_en: '' })
-watch(editing, (current) => {
-  const level = current?.item
-  form.value = { label_fr: level?.label_fr ?? '', label_en: level?.label_en ?? '' }
-})
-
-/** Saves the names of the level being edited. */
-async function submit(): Promise<void> {
-  const values: SkillLevelValues = {
-    label_fr: form.value.label_fr.trim(),
-    label_en: blankToNull(form.value.label_en),
-  }
-  await save(values, values.label_fr)
+/** Sends the values of the window. */
+function submit(): void {
+  save({ label_fr: form.label_fr.trim(), label_en: blankToNull(form.label_en) })
 }
 </script>
 
 <template>
-  <div>
+  <ReferentialPage>
     <output v-if="status" :class="`message message--${status.kind}`">{{ status.text }}</output>
+    <p>
+      Du plus faible au plus fort. Les cinq niveaux sont fixes : on les renomme, on ne les supprime
+      pas.
+    </p>
 
-    <div class="panel-columns">
-      <ReferentialList
-        title="Niveaux"
-        name-header="Niveau"
-        :columns="['Nom anglais']"
-        :rows="rows"
-        :mergeable="mergeable"
-        :nouns="['niveau', 'niveaux']"
-        :status-label="statusLabel"
-        @edit="startEdit"
-        @toggle="toggle"
-      />
-
-      <form v-if="editing" class="card" aria-labelledby="level-form-title" @submit.prevent="submit">
-        <h2 id="level-form-title" ref="formTitle" tabindex="-1">
-          Modifier « {{ editing.item.label_fr }} »
-        </h2>
-        <div class="field">
-          <label for="level-label-fr">Nom</label>
-          <input
-            id="level-label-fr"
-            v-model="form.label_fr"
-            type="text"
-            autocomplete="off"
-            required
-          />
-        </div>
-        <div class="field">
-          <label for="level-label-en">Nom anglais (facultatif)</label>
-          <input
-            id="level-label-en"
-            v-model="form.label_en"
-            type="text"
-            autocomplete="off"
-            lang="en"
-          />
-        </div>
-        <div class="actions">
-          <button class="btn btn--primary" type="submit">
-            <Save aria-hidden="true" :size="16" />Enregistrer
+    <ul class="entries" aria-label="Niveaux">
+      <li v-for="level in canonical" :key="level.id" class="item-box entry">
+        <div class="entry__name">
+          <button type="button" class="link-button name" @click="edit(level.id)">
+            {{ level.label_fr }}
           </button>
-          <button class="btn" type="button" @click="closeEditor">
-            <Undo2 aria-hidden="true" :size="16" />Annuler
-          </button>
+          <span v-if="level.label_en" class="entry-detail" lang="en">{{ level.label_en }}</span>
         </div>
-      </form>
+        <span class="hint">{{ level.rank }} sur {{ total }}</span>
+        <span v-if="!level.active" class="badge">Désactivé</span>
+        <ActionMenu :label="`Actions sur ${level.label_fr}`" :actions="actionsOf(level)" />
+      </li>
+    </ul>
 
-      <section v-else class="card" aria-labelledby="levels-scale-title">
-        <h2 id="levels-scale-title">Échelle des niveaux</h2>
-        <p class="hint">
-          Les CV notent chaque compétence de 1 à 5 : chaque rang garde sa place, seul son nom se
-          modifie. Un niveau désactivé n’est plus proposé à la saisie.
-        </p>
-      </section>
-    </div>
-  </div>
+    <ReferentialFormDialog
+      :open="editing !== null"
+      title="Modifier le niveau"
+      :pending="pending"
+      :error="refusal"
+      @save="submit"
+      @close="editing = null"
+    >
+      <div class="field">
+        <label for="level-label-fr">Nom</label>
+        <input
+          id="level-label-fr"
+          v-model="form.label_fr"
+          type="text"
+          required
+          autocomplete="off"
+        />
+      </div>
+      <div class="field">
+        <label for="level-label-en">Nom anglais (facultatif)</label>
+        <input
+          id="level-label-en"
+          v-model="form.label_en"
+          type="text"
+          autocomplete="off"
+          lang="en"
+        />
+      </div>
+    </ReferentialFormDialog>
+
+    <DisableDialog
+      :name="disabling?.label_fr ?? null"
+      :pending="pending"
+      :error="refusal"
+      @confirm="disable"
+      @cancel="disabling = null"
+    />
+  </ReferentialPage>
 </template>

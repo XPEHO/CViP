@@ -1,5 +1,5 @@
 /** Generic referential repository: TypeORM access, raw SQL limited to the documented cases. */
-import { In, IsNull } from 'typeorm'
+import { IsNull } from 'typeorm'
 import type {
   DataSource,
   DeepPartial,
@@ -55,6 +55,8 @@ export interface ReferentialSpec<E extends ReferentialRow> {
   searchColumns: string[]
   /** SQL ordering expressions; `alias` prefixes the columns. */
   orderBy: (alias: string) => string[]
+  /** Whether its items are answered with the number of consultants who use them. */
+  countsUse?: boolean
 }
 
 const ALIAS = 'r'
@@ -77,8 +79,11 @@ export const createReferentialRepository = <E extends ReferentialRow>(
   const repoOf = (manager: EntityManager = dataSource.manager) => manager.getRepository(spec.entity)
 
   /** Item with identifier `id`, or `null`. */
-  const findById = async (id: string, manager?: EntityManager): Promise<E | null> =>
-    repoOf(manager).findOneBy({ id } as FindOptionsWhere<E>)
+  const findById = async (id: string, manager?: EntityManager): Promise<E | null> => {
+    const qb = repoOf(manager).createQueryBuilder(ALIAS).where(`${ALIAS}.id = :id`, { id })
+    if (spec.countsUse) qb.addSelect(`${ALIAS}.consultantCount`)
+    return qb.getOne()
+  }
 
   return {
     findById,
@@ -95,6 +100,7 @@ export const createReferentialRepository = <E extends ReferentialRow>(
         if (index === 0) qb.orderBy(expression)
         else qb.addOrderBy(expression)
       })
+      if (spec.countsUse) qb.addSelect(`${ALIAS}.consultantCount`)
       return qb.getMany()
     },
 
@@ -151,7 +157,9 @@ export const createMergeOperations = <E extends ReferentialRow>(
       )
       const ids = rows.map((row) => row.id)
       if (ids.length === 0) return []
-      const items = await repoOf().findBy({ id: In(ids) } as FindOptionsWhere<E>)
+      const found = repoOf().createQueryBuilder(ALIAS).where(`${ALIAS}.id IN (:...ids)`, { ids })
+      if (spec.countsUse) found.addSelect(`${ALIAS}.consultantCount`)
+      const items = await found.getMany()
       return ids.map((id) => items.find((item) => item.id === id) as E)
     },
 

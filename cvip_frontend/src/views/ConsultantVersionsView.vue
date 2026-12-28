@@ -27,6 +27,7 @@ import VersionDeleteDialog from '@/components/VersionDeleteDialog.vue'
 import VersionNameDialog from '@/components/VersionNameDialog.vue'
 import { useActionStatus } from '@/composables/useActionStatus'
 import { useShareActions } from '@/composables/useShareActions'
+import { useStaleDelay } from '@/composables/useStaleDelay'
 import { useToast } from '@/composables/useToast'
 import { useVersionCreation } from '@/composables/useVersionCreation'
 import { RouteName } from '@/router/route-name'
@@ -39,6 +40,7 @@ const props = defineProps<{ id: string }>()
 const router = useRouter()
 const session = useSessionStore()
 const toast = useToast()
+const staleDays = useStaleDelay()
 const { status, pending, attempt } = useActionStatus()
 const now = new Date()
 
@@ -291,7 +293,7 @@ const notice = computed(() => {
         <p v-if="master" class="hint">
           {{ freshnessText(master.updated_at, master.confirmed_at ?? null, now) }}
         </p>
-        <p v-if="freshAt && isStale(freshAt, now)">
+        <p v-if="freshAt && isStale(freshAt, now, staleDays)">
           <span class="badge badge--warning">À mettre à jour</span>
         </p>
       </aside>

@@ -46,6 +46,8 @@ export interface CvSkill {
   hidden?: boolean
   /** Identifiers of the skill in the referential, those merged into it included: they outlive its name. Never sent to a client. */
   referentialIds?: string[]
+  /** Identifier of its category, which outlives the name of the category. Never sent to a client. */
+  categoryId?: string
 }
 
 /** Spoken language (ISO 639-1 code) and its CEFR level. */

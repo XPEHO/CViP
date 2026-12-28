@@ -91,13 +91,21 @@ Fonctionnalité: Versions commerciales et partage au client
     # The category of a skill comes from the referential, through the master CV the version copies.
     Soit je garde cette session sous le nom "commercial"
     Et je suis connecté en tant qu’administrateur
+    Et l'élément "front" est créé sur "/skill-categories" avec le corps :
+      """
+      { "name": "{tag} Front-end" }
+      """
+    Et l'élément "devops" est créé sur "/skill-categories" avec le corps :
+      """
+      { "name": "{tag} DevOps" }
+      """
     Et l'élément "vue" est créé sur "/skills" avec le corps :
       """
-      { "name": "{tag} Vue.js", "category": "Front-end" }
+      { "name": "{tag} Vue.js", "category_id": "{id:front}" }
       """
     Et l'élément "docker" est créé sur "/skills" avec le corps :
       """
-      { "name": "{tag} Docker", "category": "DevOps" }
+      { "name": "{tag} Docker", "category_id": "{id:devops}" }
       """
     Et j’enregistre le CV maître sur "/consultants/{item:cible.consultant_id}/cv" avec le corps :
       """
@@ -127,7 +135,7 @@ Fonctionnalité: Versions commerciales et partage au client
         },
         "layout": {
           "order": ["summary", "skills", "aiExpertise", "experience"],
-          "hidden": [], "featured_categories": ["DevOps", "Front-end"], "anonymized": false
+          "hidden": [], "featured_categories": ["{tag} DevOps", "{tag} Front-end"], "anonymized": false
         }
       }
       """
@@ -137,22 +145,30 @@ Fonctionnalité: Versions commerciales et partage au client
       | mission  |
       | previous |
     Et les catégories mises en avant de la version sont :
-      | DevOps    |
-      | Front-end |
+      | {tag} DevOps    |
+      | {tag} Front-end |
     Quand je lis "/versions/{id:version-ia}/preview"
     Alors la réponse contient le texte "Expertise IA &amp; développement augmenté"
     Et la réponse contient le texte "Revue de code <strong>assistée</strong> par IA."
     Et la réponse contient le texte "Expériences antérieures"
     Et la réponse contient le texte "<strong>8 ans</strong><span>Expérience globale</span>"
-    Et la réponse contient le texte "<strong>DevOps</strong><span>{tag} Docker</span>"
+    Et la réponse contient le texte "<strong>{tag} DevOps</strong><span>{tag} Docker</span>"
 
   Scénario: Une version reprend un écart du CV maître en gardant les choix du commercial
     # A category given in the referential after the version was made reaches it once the difference is taken.
     Soit je garde cette session sous le nom "commercial"
     Et je suis connecté en tant qu’administrateur
+    Et l'élément "front" est créé sur "/skill-categories" avec le corps :
+      """
+      { "name": "{tag} Front-end" }
+      """
+    Et l'élément "full" est créé sur "/skill-categories" avec le corps :
+      """
+      { "name": "{tag} Full-Stack" }
+      """
     Et l'élément "vue" est créé sur "/skills" avec le corps :
       """
-      { "name": "{tag} Vue.js", "category": "Front-end" }
+      { "name": "{tag} Vue.js", "category_id": "{id:front}" }
       """
     Et l'élément "node" est créé sur "/skills" avec le corps :
       """
@@ -180,13 +196,13 @@ Fonctionnalité: Versions commerciales et partage au client
           ],
           "languages": [], "education": [], "certifications": [], "experiences": [], "sectors": [], "interests": ""
         },
-        "layout": { "order": ["summary", "skills"], "hidden": [], "featured_categories": ["Front-end"], "anonymized": true }
+        "layout": { "order": ["summary", "skills"], "hidden": [], "featured_categories": ["{tag} Front-end"], "anonymized": true }
       }
       """
     Et je reprends la session "administrateur"
     Et j’envoie une requête PATCH sur "/skills/{id:node}" avec le corps :
       """
-      { "category": "Full-Stack" }
+      { "category_id": "{id:full}" }
       """
     Alors je reçois le statut 200
     Quand je reprends la session "commercial"
@@ -201,10 +217,10 @@ Fonctionnalité: Versions commerciales et partage au client
     Alors je reçois le statut 200
     Et la synthèse de la version vaut "Synthèse réécrite."
     Et les catégories des compétences de la version sont, dans l’ordre :
-      | {tag} Vue.js  | Front-end  |
-      | {tag} Node.js | Full-Stack |
+      | {tag} Vue.js  | {tag} Front-end  |
+      | {tag} Node.js | {tag} Full-Stack |
     Et les catégories mises en avant de la version sont :
-      | Front-end |
+      | {tag} Front-end |
     # Nothing is saved yet: the difference still counts until it is settled.
     Quand je lis "/versions/{id:version-resync}"
     Alors la version est en écart avec le CV maître

@@ -89,7 +89,7 @@ Then(
   function (this: CvipWorld, table: DataTable) {
     assert.deepEqual(
       contentOf(this).skills.map((skill) => [skill.name, skill.category ?? '']),
-      table.raw().map(([name, category]) => [this.fill(name ?? ''), category ?? '']),
+      table.raw().map(([name, category]) => [this.fill(name ?? ''), this.fill(category ?? '')]),
     )
   },
 )

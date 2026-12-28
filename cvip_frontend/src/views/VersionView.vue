@@ -256,15 +256,15 @@ async function showSharing(): Promise<void> {
   else show('share')
 }
 
-/** Decides a difference in the draft; the window closes with the last one. */
-function decide(next: VersionDraft, done: string): void {
+/** Decides a difference in the draft; the window closes with the last one. `tiles` names those that leave. */
+function decide(next: VersionDraft, done: string, tiles = ''): void {
   change(next)
   if (gaps.count.value > 0) {
-    status.value = { kind: 'success', text: done }
+    status.value = { kind: 'success', text: `${done}${tiles}` }
     return
   }
   close()
-  toast.show('Cette version est à jour', undo)
+  toast.show(`Cette version est à jour${tiles}`, undo)
 }
 
 /** Takes differences from the master CV into the draft. */
@@ -274,7 +274,7 @@ async function takeGaps(ids: string[]): Promise<void> {
   const taken = await attempt(async () => {
     const { draft: next, lost } = await gaps.take(current, ids)
     const tiles = lost.length ? `, ${lost.join(', ')} hors du haut du CV` : ''
-    decide(next, `${ids.length > 1 ? 'Écarts repris' : 'Écart repris'}${tiles}`)
+    decide(next, ids.length > 1 ? 'Écarts repris' : 'Écart repris', tiles)
   })
   // The master CV may have changed since: what is shown is read again, the message staying.
   if (!taken) await gaps.load(true).catch(() => undefined)

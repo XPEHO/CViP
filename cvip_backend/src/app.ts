@@ -14,6 +14,7 @@ import { createCvRouter } from './routes/cv.routes.ts'
 import { createHealthRouter } from './routes/health.routes.ts'
 import { createReferentialsRouter } from './routes/index.ts'
 import { createMissionRouter, createProjectRouter } from './routes/project.routes.ts'
+import { createSettingRouter } from './routes/setting.routes.ts'
 import { createShareRouters } from './routes/share.routes.ts'
 
 /** Largest JSON body accepted: a full master CV or version, far below the proxy limit. */
@@ -60,6 +61,7 @@ export const createApp = (services: AppServices): Express => {
   app.use('/clients', createClientRouter(services.clients))
   app.use('/projects', createProjectRouter(services.projects, services.missions))
   app.use('/missions', createMissionRouter(services.missions, services.declaredMissions))
+  app.use('/settings', createSettingRouter(services.settings))
   app.use(createReferentialsRouter(services))
 
   app.use(handleNotFound)

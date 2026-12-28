@@ -138,7 +138,11 @@ test.describe('navigation et repères', () => {
     await expectNoA11yViolations(page)
     await page.getByRole('menuitem', { name: 'Changer le mot de passe' }).click()
 
-    await expect(page).toHaveURL(/\/mot-de-passe$/)
+    const window = page.getByRole('dialog', { name: 'Changer le mot de passe' })
+    await expect(window.getByLabel('Mot de passe actuel')).toBeFocused()
+    await expectNoA11yViolations(page)
+    await window.getByRole('button', { name: 'Annuler' }).click()
+    await expect(page).toHaveURL(/\/consultants$/)
   })
 
   test('les RH voient l’entrée Comptes, le consultant voit Mon CV', async ({ page }) => {

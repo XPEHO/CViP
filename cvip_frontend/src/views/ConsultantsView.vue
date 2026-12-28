@@ -8,6 +8,7 @@ import PersonAvatar from '@/components/PersonAvatar.vue'
 import SkillBadges from '@/components/SkillBadges.vue'
 import VersionCreateDialog from '@/components/VersionCreateDialog.vue'
 import { useActionStatus } from '@/composables/useActionStatus'
+import { useStaleDelay } from '@/composables/useStaleDelay'
 import { useVersionCreation } from '@/composables/useVersionCreation'
 import { distinctValues } from '@/services/referential-admin'
 import { freshestDate, isStale } from '@/services/cv-freshness'
@@ -18,6 +19,7 @@ import { useSessionStore } from '@/stores/session'
 const session = useSessionStore()
 const { status, attempt } = useActionStatus()
 const creation = useVersionCreation()
+const staleDays = useStaleDelay()
 const now = new Date()
 
 const consultants = ref<ConsultantSummary[]>([])
@@ -29,7 +31,7 @@ const cities = computed(() => distinctValues(consultants.value.map(({ city }) =>
 
 /** Whether the CV of a consultant needs an update. */
 const isOld = (consultant: ConsultantSummary): boolean =>
-  isStale(freshestDate(consultant.cv_updated_at, consultant.cv_confirmed_at), now)
+  isStale(freshestDate(consultant.cv_updated_at, consultant.cv_confirmed_at), now, staleDays.value)
 
 const shown = computed(() => {
   const wanted = foldText(search.value)

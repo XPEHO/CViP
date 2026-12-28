@@ -242,7 +242,9 @@ export const toCvContentResponse = (content: CvContent) => ({
   years_of_experience: content.yearsOfExperience,
   summary: content.summary,
   ai_expertise: content.aiExpertise,
-  skills: content.skills.map(({ referentialIds: _referentialIds, ...skill }) => skill),
+  skills: content.skills.map(
+    ({ referentialIds: _referentialIds, categoryId: _categoryId, ...skill }) => skill,
+  ),
   languages: content.languages,
   education: content.education,
   certifications: content.certifications.map((c) => ({

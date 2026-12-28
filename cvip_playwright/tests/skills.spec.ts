@@ -155,14 +155,27 @@ test.describe('Compétences', () => {
   })
 
   test('crée une compétence que le référentiel ne connaît pas', async ({ page }) => {
-    const calls = await open(page)
+    const calls = await open(page, {
+      ...ROUTES,
+      'GET /skill-categories': {
+        json: [{ id: 'k1', name: 'Outils', name_en: null, skill_count: 3 }],
+      },
+      'POST /skills/resolve': { status: 201, json: { id: 'n1', name: 'Bun' } },
+    })
 
     await page.getByLabel('Ajouter une compétence').fill('Bun')
+    await expect(page.getByText('les RH la vérifient ensuite')).toBeVisible()
+    await page.getByLabel('Catégorie').selectOption({ label: 'Outils' })
+    await expectNoA11yViolations(page)
     await page.getByRole('button', { name: 'Créer « Bun »' }).click()
 
     await expect(row(page, 'Bun')).toBeVisible()
     const saved = calls.findLast((call) => call.method === 'PUT')?.body as Saved
     expect(saved.content.skills.at(-1)).toEqual({ name: 'Bun', level: null, years: null })
+    expect(calls.find((call) => call.path === '/skills/resolve')?.body).toEqual({
+      name: 'Bun',
+      category_id: 'k1',
+    })
   })
 
   test('déplace une catégorie au clavier', async ({ page }) => {

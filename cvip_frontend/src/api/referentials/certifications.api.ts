@@ -13,6 +13,8 @@ export interface CertificationSuggestion {
 export interface Certification extends CertificationSuggestion {
   active: boolean
   merged_into_id: string | null
+  /** Active consultants who have it on their master CV. */
+  consultant_count: number
 }
 
 /** Editable values of a certification. */

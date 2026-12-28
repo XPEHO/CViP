@@ -55,3 +55,19 @@ export class SkillDisabledError extends Error {
     this.name = 'SkillDisabledError'
   }
 }
+
+/** Removal of an item that still holds others. */
+export class ReferentialNotEmptyError extends Error {
+  constructor(message = 'Seule une catégorie vide se supprime') {
+    super(message)
+    this.name = 'ReferentialNotEmptyError'
+  }
+}
+
+/** Reordering that does not name exactly the existing items. */
+export class ReferentialOrderError extends Error {
+  constructor(message = 'ids doit nommer chaque catégorie, une fois') {
+    super(message)
+    this.name = 'ReferentialOrderError'
+  }
+}

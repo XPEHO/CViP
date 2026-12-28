@@ -45,9 +45,11 @@ export interface PasswordChange {
 
 /** Changes of an account, applied together. */
 export interface AccountChange extends AccountContact {
+  email?: string
   roles?: UserRole[]
-  /** Consultant record to create with the roles, if the account has none yet. */
-  consultant?: ConsultantNames
+  /** Names of the consultant record, or of the one the roles create if the account has none yet. */
+  firstName?: string
+  lastName?: string
   active?: boolean
 }
 
@@ -118,6 +120,56 @@ const createConsultant = async (
   return consultant.id
 }
 
+/** Increments the session version: every token signed before is refused. */
+const nextSessionVersion = { sessionVersion: () => 'session_version + 1' }
+
+/**
+ * The consultant record follows the account, in the same transaction. The record is written first: it holds
+ * the lock that makes a concurrent write on their versions wait, then see them deactivated; the shares are
+ * revoked after it, so that a share committed by such a write is revoked too.
+ */
+const writeConsultant = async (
+  manager: EntityManager,
+  { active, consultantId }: User,
+  change: AccountChange,
+  by: string,
+): Promise<void> => {
+  if (!consultantId) return
+  if (change.active !== undefined && change.active !== active) {
+    await manager.update(Consultant, { id: consultantId }, { active: change.active })
+    if (!change.active) await revokeConsultantShares(manager, consultantId, by)
+  }
+  const { email, firstName, lastName } = change
+  if (email || firstName || lastName)
+    await manager.update(Consultant, { id: consultantId }, { email, firstName, lastName })
+}
+
+/** Values to write on an account; creates the consultant record that a new consultant role asks for. */
+const accountValues = async (
+  manager: EntityManager,
+  user: User,
+  { email, roles, firstName, lastName, name, phone, active }: AccountChange,
+): Promise<QueryDeepPartialEntity<User>> => {
+  const values: QueryDeepPartialEntity<User> = {}
+  if (email) values.email = email
+  if (roles) values.roles = roles
+  if (roles?.includes('consultant') && !user.consultantId && firstName && lastName) {
+    values.consultantId = await createConsultant(
+      manager,
+      { firstName, lastName },
+      email ?? user.email,
+      active ?? user.active,
+    )
+  }
+  if (name !== undefined) values.name = name
+  if (phone !== undefined) values.phone = phone
+  if (active !== undefined) {
+    values.active = active
+    if (!active) Object.assign(values, nextSessionVersion)
+  }
+  return values
+}
+
 /** Creates the account repository. */
 export const createUserRepository = (dataSource: DataSource): UserRepository => {
   const users = dataSource.getRepository(User)
@@ -129,14 +181,18 @@ export const createUserRepository = (dataSource: DataSource): UserRepository => 
       .addSelect('u.passwordHash')
       .where(where, { value })
       .getOne() as Promise<UserWithHash | null>
-  /** Increments the session version: every token signed before is refused. */
-  const nextSessionVersion = { sessionVersion: () => 'session_version + 1' }
+  /** Accounts with the names of their consultant record, which other reads leave out. */
+  const accounts = (manager: EntityManager = dataSource.manager) =>
+    manager.createQueryBuilder(User, 'u').addSelect(['u.firstName', 'u.lastName'])
+  /** Account that has just been written, as the account screen shows it. */
+  const account = (id: string, manager?: EntityManager) =>
+    accounts(manager).where('u.id = :id', { id }).getOne()
 
   return {
     findByEmailWithHash: (email) => withHash('lower(u.email) = lower(:value)', email),
     findByIdWithHash: (id) => withHash('u.id = :value', id),
     findById: (id) => users.findOneBy({ id }),
-    list: () => users.find({ order: { email: 'ASC' } }),
+    list: () => accounts().orderBy('u.email').getMany(),
 
     listActiveWithRoles: (roles) =>
       users
@@ -175,7 +231,7 @@ export const createUserRepository = (dataSource: DataSource): UserRepository => 
               active: true,
             }),
           )
-          return manager.findOneByOrFail(User, { id: saved.id })
+          return (await account(saved.id, manager))!
         })
       } catch (err) {
         if (isUniqueViolation(err)) throw new UserDuplicateError()
@@ -200,46 +256,32 @@ export const createUserRepository = (dataSource: DataSource): UserRepository => 
       )
       // A reset by HR also unlocks the account: it is the way out for a user locked from their own address.
       await clearAllAttempts(attempts, LOGIN_SUBJECT, id)
-      return users.findOneByOrFail({ id })
+      return (await account(id))!
     },
 
     endSessions: async (id) => {
       await users.update({ id }, nextSessionVersion)
     },
 
-    updateAccount: (id, change, by) =>
-      dataSource.transaction(async (manager) => {
+    updateAccount: async (id, change, by) => {
+      const write = dataSource.transaction(async (manager) => {
         // The row lock serializes concurrent changes: two requests cannot both create a consultant record.
         const user = await manager.findOne(User, {
           where: { id },
           lock: { mode: 'pessimistic_write' },
         })
         if (!user) return null
-        // The consultant record follows the account, in the same transaction. The record is written first:
-        // it holds the lock that makes a concurrent write on their versions wait, then see them deactivated;
-        // the shares are revoked after it, so that a share committed by such a write is revoked too.
-        if (change.active !== undefined && change.active !== user.active && user.consultantId) {
-          await manager.update(Consultant, { id: user.consultantId }, { active: change.active })
-          if (!change.active) await revokeConsultantShares(manager, user.consultantId, by)
-        }
-        const values: QueryDeepPartialEntity<User> = {}
-        if (change.roles) values.roles = change.roles
-        if (change.roles && change.consultant && !user.consultantId) {
-          values.consultantId = await createConsultant(
-            manager,
-            change.consultant,
-            user.email,
-            change.active ?? user.active,
-          )
-        }
-        if (change.name !== undefined) values.name = change.name
-        if (change.phone !== undefined) values.phone = change.phone
-        if (change.active !== undefined) {
-          values.active = change.active
-          if (!change.active) Object.assign(values, nextSessionVersion)
-        }
+        await writeConsultant(manager, user, change, by)
+        const values = await accountValues(manager, user, change)
         if (Object.keys(values).length > 0) await manager.update(User, { id }, values)
-        return manager.findOneBy(User, { id })
-      }),
+        return account(id, manager)
+      })
+      try {
+        return await write
+      } catch (err) {
+        if (isUniqueViolation(err)) throw new UserDuplicateError()
+        throw err
+      }
+    },
   }
 }

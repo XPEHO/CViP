@@ -60,7 +60,7 @@ Ce code est un modèle à regarder, pas à reprendre : l'application est en Vue 
 | Sujet | Écran livré | Raison |
 | --- | --- | --- |
 | Cadre | Ni « Rechercher », ni « Créer », ni « Accueil » ; « Formations » dans la barre du téléphone | L'accueil et la recherche viennent plus tard |
-| Mon CV | La feuille est celle du PDF : tuile « Expérience globale », « Expertise IA » à sa place dans le gabarit ; « 6 mois » au lieu de « 180 jours » | Un seul rendu du CV ; le délai est en mois dans l'application |
+| Mon CV | La feuille est celle du PDF : tuile « Expérience globale », « Expertise IA » à sa place dans le gabarit ; Délai de mise à jour en jours, réglé dans « Réglages » | Un seul rendu du CV |
 | Photo | Absente de la feuille et du « Profil » | CVIP-108, reportée |
 | Boutons désactivés de l'en-tête | Fond blanc et bordure visible au lieu du gris du prototype | Sur le fond de page, on ne les voyait pas |
 | Expertise IA | Saisie dans « Profil », sous la synthèse ; « Mon CV » ne se saisit plus et montre le CV enregistré | Demandé à la recette : « Mon CV » sert à lire, chaque saisie a sa page |
@@ -68,7 +68,7 @@ Ce code est un modèle à regarder, pas à reprendre : l'application est en Vue 
 | Profil, secteurs et textes | Pastilles à cocher, avec une aide « i », au lieu d’un texte séparé par des virgules ; boutons Gras, Italique et Liste à puces | Les secteurs sont un référentiel ; mise en forme déjà présente dans les CV |
 | Parcours, saisie | Mois et année dans deux champs ; « J'y travaille toujours » sur une mission seulement ; compétences choisies dans le référentiel | Le champ « mois » du navigateur manque à Firefox et à Safari sur ordinateur |
 | Compétences | « Dans n expériences » et l'explication du calcul repliés sous « Ce que dit mon parcours » | Usage réel de la compétence, livré avec CVIP-122, sans alourdir les lignes |
-| Compétences, création et niveaux | Ni catégorie à choisir, ni mention de vérification par les RH ; libellés des niveaux du référentiel | CVIP-143, CVIP-144 ; les niveaux sont configurables |
+| Compétences, niveaux | Libellés des niveaux du référentiel | Les niveaux sont configurables |
 | Formations et langues | Date complète des certifications ; langue choisie dans une liste ; « Vide » pour une rubrique sans rien | La date d'expiration se compare au jour près ; une langue est un code, pas un texte libre |
 | Champs facultatifs | « (facultatif) » entre parenthèses, là où le prototype met une virgule | Comme dans le reste de l’application |
 
@@ -100,6 +100,22 @@ Ce code est un modèle à regarder, pas à reprendre : l'application est en Vue 
 | Créer la mission | Un début après aujourd'hui est refusé dans la fenêtre | Une mission à venir quitterait le CV du consultant, avec ses textes |
 | Missions, manager | Tous les consultants, sans lien vers les projets | Les équipes n'existent pas encore (CVIP-62) ; les projets sont réservés aux commerciaux et aux administrateurs |
 | Missions, barres | Un consultant sans mission est « Disponible » jusqu'au début de la suivante ; une mission dont la fin prévue est dépassée va jusqu'à aujourd'hui et le dit | Ne pas annoncer libre quelqu'un dont la mission n'est pas terminée dans CViP |
+
+### Écarts des comptes, référentiels et réglages livrés, 2026-12-28 (CVIP-139, CVIP-141, CVIP-143, CVIP-144)
+
+| Sujet | Écran livré | Raison |
+| --- | --- | --- |
+| Compte | « Prénom » et « Nom » séparés, pour un consultant seulement ; « C'est l'identifiant de connexion » sous l'e-mail | Les noms viennent de la fiche du consultant ; l'e-mail se modifie |
+| Liste des comptes | Badges « Mot de passe provisoire » et « Verrouillé » ; pas de réinitialisation sur son propre compte | Informations déjà présentes ; son mot de passe se change depuis le menu du compte |
+| Désactivation | La durée de conservation des réglages est annoncée, avec « rien n'est effacé automatiquement » | La suppression des données n'est pas développée (CVIP-106, CVIP-107) |
+| Mot de passe | La règle complète du serveur (trois types de caractères) ; après un mot de passe provisoire, la fenêtre ne se ferme pas et propose « Se déconnecter » | La maquette ne dessine que la longueur et pas la première connexion |
+| Rôles et droits | Lignes et « Oui » lus sur le serveur : clients et projets séparés, « Voir qui est en mission », « Changer les réglages » | Le tableau montre les droits réellement appliqués |
+| Catégories | « Cet ordre est celui des listes de choix » : un CV garde l'ordre choisi par le consultant | Cahier des charges, §3.1.3 |
+| Niveaux | Renommer et désactiver, sans les déplacer | Changer leur ordre changerait le sens des CV |
+| Compétences à vérifier | En haut des « Compétences » avec leur auteur, et un compteur sur « Référentiels » | Les pages d'accueil ne sont pas livrées |
+| Réglages | Délai de mise à jour et durée de conservation seulement | Le reste n'est pas dans le périmètre |
+
+Ajoutés à la demande, hors prototype : une légende des couleurs dans « Missions », et sous les rôles d'un compte la raison pour laquelle « Consultant » reste coché.
 
 ## Révision du 2026-12-22 (CVIP-122)
 

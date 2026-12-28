@@ -1,7 +1,7 @@
 /** Pure helpers telling how recently a CV was updated. */
 
-/** Number of months without update after which a CV is flagged "to update" (to be confirmed with the business). */
-export const STALE_AFTER_MONTHS = 6
+/** Days without update after which a CV is flagged "to update", until the settings say otherwise. */
+export const DEFAULT_STALE_DAYS = 180
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
@@ -29,9 +29,9 @@ export function freshestDate(updatedAt: string, confirmedAt: string | null): str
     : updatedAt
 }
 
-/** Whether the date is at least `months` months old. */
-export function isStale(date: string, now: Date, months: number = STALE_AFTER_MONTHS): boolean {
-  return monthsBetween(new Date(date), now) >= months
+/** Whether the date is at least `days` days old. */
+export function isStale(date: string, now: Date, days: number): boolean {
+  return now.getTime() - new Date(date).getTime() >= days * DAY_MS
 }
 
 /** What happened last to a CV and how long ago: "Mis à jour il y a 9 jours", "Confirmé à jour aujourd’hui". */

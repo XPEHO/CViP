@@ -113,7 +113,8 @@ const loadCv = async (manager: EntityManager, consultantId: string): Promise<Sto
     .innerJoin(Skill, 's', 's.id = cs.skill_id')
     .select([
       's.name AS name',
-      's.category AS category',
+      '(SELECT c.name FROM skill_category c WHERE c.id = s.category_id) AS category',
+      's.category_id AS category_id',
       'cs.level_id AS level_id',
       'cs.years AS years',
     ])
@@ -126,6 +127,7 @@ const loadCv = async (manager: EntityManager, consultantId: string): Promise<Sto
     .getRawMany<{
       name: string
       category: string | null
+      category_id: string | null
       level_id: string | null
       years: number | null
       referential_ids: string[]
@@ -165,6 +167,7 @@ const loadCv = async (manager: EntityManager, consultantId: string): Promise<Sto
         level: s.level_id ? (levelRanks.get(s.level_id) ?? null) : null,
         years: s.years,
         referentialIds: s.referential_ids,
+        ...(s.category_id && { categoryId: s.category_id }),
       })),
       languages: languages.map((l) => ({ code: l.languageCode, level: l.level })),
       education: education.map((e) => ({ degree: e.degreeFr, school: e.school, year: e.year })),

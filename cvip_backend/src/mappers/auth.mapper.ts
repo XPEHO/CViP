@@ -71,7 +71,7 @@ export const getAccountRequest = (req: Request): AccountRequest => {
   return request
 }
 
-/** Body of an account update: `active`, `roles` (with `first_name` and `last_name` to add the consultant role), `name`, `phone`. */
+/** Body of an account update: `email`, `active`, `roles`, `first_name` and `last_name` of the consultant record, `name`, `phone`. */
 export const getAccountUpdate = (req: Request): AccountUpdate => {
   const body = bodyOf(req)
   const {
@@ -85,10 +85,13 @@ export const getAccountUpdate = (req: Request): AccountUpdate => {
   const update: AccountUpdate = parseContact(body)
   if (active !== undefined) update.active = active
   if (body.roles !== undefined) update.roles = parseRoles(body.roles)
-  if (firstName && lastName)
-    update.consultant = { firstName: normalizeName(firstName), lastName: normalizeName(lastName) }
+  if (body.email !== undefined) update.email = parseEmail(body.email)
+  if (firstName) update.firstName = normalizeName(firstName)
+  if (lastName) update.lastName = normalizeName(lastName)
   if (Object.keys(update).length === 0)
-    throw validationError('active, roles, name ou phone est obligatoire')
+    throw validationError(
+      'email, active, roles, first_name, last_name, name ou phone est obligatoire',
+    )
   return update
 }
 
@@ -108,6 +111,8 @@ export const toAccountResponse = (user: User, manageable: boolean) => ({
   id: user.id,
   email: user.email,
   name: user.name,
+  first_name: user.firstName,
+  last_name: user.lastName,
   phone: user.phone,
   roles: user.roles,
   consultant_id: user.consultantId,

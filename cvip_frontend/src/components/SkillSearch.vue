@@ -1,10 +1,13 @@
 <script setup lang="ts">
 /** « Ajouter une compétence »: one search in the referential, which says what the CV already holds, and creates what is unknown. */
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { Eye, Plus } from '@lucide/vue'
 import type { CvSkill } from '@/api/cv/cv.api'
+import { listSkillCategories } from '@/api/referentials/skill-categories.api'
+import type { SkillCategory } from '@/api/referentials/skill-categories.api'
 import { suggestSkills } from '@/api/referentials/skills.api'
 import type { SkillSuggestion } from '@/api/referentials/skills.api'
+import { useToast } from '@/composables/useToast'
 import { levelText, OTHER_SKILLS, skillKey } from '@/services/skills'
 import { countOf } from '@/services/text'
 
@@ -18,6 +21,8 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{
   add: [name: string]
+  /** Creates a skill the referential does not have, in the category chosen or none. */
+  create: [name: string, categoryId: string | null]
   /** Shows a skill the CV already holds. */
   see: [name: string]
 }>()
@@ -34,6 +39,14 @@ const failed = ref(false)
 let timer: ReturnType<typeof setTimeout> | undefined
 
 const typed = computed(() => query.value.trim())
+
+/** Categories offered to a new skill; without them it is created with none, and HR gives it one. */
+const categories = shallowRef<SkillCategory[]>([])
+onMounted(async () => {
+  categories.value = await listSkillCategories().catch(() => [])
+})
+/** Category chosen for the skill being created, empty when unknown. */
+const categoryId = ref('')
 
 watch(typed, (value) => {
   clearTimeout(timer)
@@ -83,13 +96,23 @@ function add(name: string): void {
   emit('add', name)
 }
 
+/** Creates the typed skill and empties the search. */
+function create(): void {
+  const name = typed.value
+  const category = categoryId.value || null
+  query.value = ''
+  categoryId.value = ''
+  emit('create', name, category)
+}
+
 /** Enter takes the skill typed: shown if held, added if it is exactly one of the results, created if there is none. */
 function submit(): void {
   const skill = held(typed.value)
   if (skill) return emit('see', skill.name)
   const exact = found.value?.find(({ name }) => skillKey(name) === skillKey(typed.value))
   if (exact) add(exact.name)
-  else if (unknown.value && found.value?.length === 0) add(typed.value)
+  else if (unknown.value && found.value?.length === 0) create()
+  else if (found.value?.length) useToast().show('Choisissez dans la liste, ou créez la compétence')
 }
 </script>
 
@@ -140,11 +163,25 @@ function submit(): void {
       <div v-if="unknown" class="search__create">
         <p>
           <b>{{ found?.length ? 'Aucune ne convient ?' : `« ${typed} » n’existe pas encore.` }}</b>
-          Créez-la : elle rejoint votre CV tout de suite, et le référentiel commun.
+          Créez-la : elle rejoint votre CV tout de suite, les RH la vérifient ensuite.
         </p>
-        <button type="button" class="btn" @click="add(typed)">
-          <Plus aria-hidden="true" :size="15" />Créer « {{ typed }} »
-        </button>
+        <div class="search__new">
+          <label for="skill-category">Catégorie</label>
+          <select id="skill-category" v-model="categoryId">
+            <option value="">Je ne sais pas</option>
+            <option v-for="category in categories" :key="category.id" :value="category.id">
+              {{ category.name }}
+            </option>
+          </select>
+          <button
+            type="button"
+            class="btn"
+            :class="{ 'btn--primary': !found?.length }"
+            @click="create"
+          >
+            <Plus aria-hidden="true" :size="15" />Créer « {{ typed }} »
+          </button>
+        </div>
       </div>
     </div>
     <div v-if="cited.length" class="search__cited">
@@ -204,6 +241,18 @@ function submit(): void {
 
     b {
       color: inherit;
+    }
+  }
+
+  &__new {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 0.625rem;
+
+    select {
+      width: auto;
+      min-width: 12rem;
     }
   }
 

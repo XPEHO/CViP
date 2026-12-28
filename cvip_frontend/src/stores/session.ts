@@ -49,6 +49,15 @@ export const useSessionStore = defineStore('session', () => {
     }
   }
 
+  /** Reads the signed-in user again, after a change of their own account; kept as it is if that fails. */
+  async function refresh(): Promise<void> {
+    try {
+      user.value = await authApi.getMe()
+    } catch {
+      // Only what the menu shows is stale until the next page load.
+    }
+  }
+
   /** Signs in with an e-mail and a password. */
   async function login(email: string, password: string): Promise<SessionUser> {
     const session = await authApi.login(email, password)
@@ -66,5 +75,5 @@ export const useSessionStore = defineStore('session', () => {
 
   setSessionExpiredHandler(clear)
 
-  return { user, can, login, logout, restore, changePassword }
+  return { user, can, login, logout, restore, refresh, changePassword }
 })

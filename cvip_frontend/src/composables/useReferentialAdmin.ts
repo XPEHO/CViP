@@ -1,149 +1,153 @@
-/** State and actions of a referential administration tab: list, edition, deactivation and merge, with their status message. */
-import { computed, nextTick, onMounted, ref, shallowRef } from 'vue'
+/** State and actions of a referential tab: the items, the window that edits or merges one, and deactivation. */
+import { computed, onMounted, shallowRef } from 'vue'
 import type { ReferentialAdminApi, ReferentialItem } from '@/api/referentials/referential.api'
 import { useActionStatus } from '@/composables/useActionStatus'
-import { canonicalItems, referentialMessages, synonymsById } from '@/services/referential-admin'
-import type { ReferentialGender } from '@/services/referential-admin'
+import { useToast } from '@/composables/useToast'
+import { canonicalItems, changedValues, synonymsById } from '@/services/referential-admin'
 
-/** Item opened in a panel, and the button that opened it (the focus goes back to it on closing). */
-interface Opened<T> {
-  item: T
-  opener: HTMLElement | null
+/** Calls a referential list needs; `merge` only where two items can be merged. */
+type ListApi<V> = {
+  create: (values: V) => Promise<unknown>
+  update: (id: string, values: Partial<V>) => Promise<unknown>
+  merge?: (id: string, targetId: string) => Promise<unknown>
 }
 
-/** Button that triggered an event. */
-const openerOf = (event: Event): HTMLElement | null =>
-  event.currentTarget instanceof HTMLElement ? event.currentTarget : null
-
-/** Loads a referential on mounting and drives its edition panel (`formTitle` gets the focus) and merge panel. */
-export function useReferentialAdmin<T extends ReferentialItem, V>(
-  api: ReferentialAdminApi<T, V>,
-  { nameOf, gender }: { nameOf: (item: T) => string; gender: ReferentialGender },
+/** Loads a list of referential items on mounting and drives the windows that edit or merge one. */
+export function useReferentialList<T extends { id: string }, V extends object>(
+  api: ListApi<V> & { list: () => Promise<T[]> },
 ) {
-  const { status, pending, attempt } = useActionStatus()
-  const messages = referentialMessages(gender)
+  const { status, pending, refusal, attempt } = useActionStatus()
+  const toast = useToast()
   const items = shallowRef<T[]>([])
-  const editing = shallowRef<Opened<T> | null>(null)
-  const merging = shallowRef<Opened<T> | null>(null)
-  const formTitle = ref<HTMLElement | null>(null)
+  /** Item being edited in the window, `item` absent for a new one; `null` while it is closed. */
+  const editing = shallowRef<{ item: T | null } | null>(null)
+  const merging = shallowRef<T | null>(null)
 
-  const canonical = computed(() => canonicalItems(items.value))
-  const synonyms = computed(() => synonymsById(items.value, nameOf))
-  /** Active items that can receive the duplicate being merged, by their name. */
-  const mergeTargets = computed(() =>
-    canonical.value
-      .filter((item) => item.active && item.id !== merging.value?.item.id)
-      .map((item) => ({ id: item.id, name: nameOf(item) })),
-  )
-
-  /** Reloads the referential. */
+  /** Reloads the list. */
   async function load(): Promise<void> {
     items.value = await api.list()
   }
 
   /** Runs a write then reloads the list; after a failure the list is reloaded too, quietly, as it may have changed. */
-  async function write(action: () => Promise<unknown>, success: string): Promise<boolean> {
+  async function write(action: () => Promise<unknown>, done?: string, undo?: () => unknown) {
     // A second click while a write runs would send it twice (a creation then fails as a duplicate).
     if (pending.value) return false
-    const done = await attempt(async () => {
+    toast.dismiss()
+    const written = await attempt(async () => {
       await action()
       await load()
-    }, success)
-    if (!done) await load().catch(() => undefined)
-    return done
+    })
+    if (!written) await load().catch(() => undefined)
+    else if (done) toast.show(done, undo)
+    return written
   }
 
-  /** Item of the referential with this id. */
+  /** Item of the list with this id. */
   const find = (id: string): T | undefined => items.value.find((item) => item.id === id)
 
-  /** Opens the edition panel on an item and moves the focus to its title. */
-  async function startEdit(id: string, event: Event): Promise<void> {
-    const item = find(id)
-    if (!item) return
-    merging.value = null
-    editing.value = { item, opener: openerOf(event) }
-    await nextTick()
-    formTitle.value?.focus()
+  /** Forgets the refusal of a previous window. */
+  const clear = () => {
+    status.value = null
   }
 
-  /** Closes the edition panel, the focus back on the button that opened it. */
-  function closeEditor(): void {
-    const opener = editing.value?.opener
-    editing.value = null
-    opener?.focus()
+  /** Opens the window on an item, or on a new one. */
+  function edit(id: string | null): void {
+    clear()
+    editing.value = { item: id === null ? null : (find(id) ?? null) }
   }
 
-  /** Creates an item, or saves the one being edited; `name` is the name it now has. Returns whether it succeeded. */
-  async function save(values: V, name: string): Promise<boolean> {
-    const current = editing.value
+  /** Creates the item of the window, or saves what was changed in it, so that a colleague's change of another field stays. */
+  async function save(values: V): Promise<void> {
+    const item = editing.value?.item
+    const changed = changedValues(item, values)
+    if (item && Object.keys(changed).length === 0) {
+      editing.value = null
+      return
+    }
     const saved = await write(
-      () => (current ? api.update(current.item.id, values) : api.create(values)),
-      current ? messages.saved(name) : messages.created(name),
+      () => (item ? api.update(item.id, changed) : api.create(values)),
+      'Enregistré',
     )
-    if (saved && current) closeEditor()
-    return saved
+    if (saved) editing.value = null
   }
 
-  /** Disables an item (no longer offered when typing a CV) or enables it again. */
-  async function toggle(id: string): Promise<void> {
-    const item = find(id)
-    if (!item) return
-    const name = nameOf(item)
-    await write(
-      () => api.update(item.id, { active: !item.active }),
-      item.active ? messages.disabled(name) : messages.enabled(name),
-    )
+  /** Opens the merge window on a duplicate. */
+  function startMerge(id: string): void {
+    clear()
+    merging.value = find(id) ?? null
   }
 
-  /** Opens the merge panel on a duplicate (the panel takes the focus itself). */
-  function startMerge(id: string, event: Event): void {
-    const item = find(id)
-    if (!item) return
-    editing.value = null
-    merging.value = { item, opener: openerOf(event) }
-  }
-
-  /** Closes the merge panel, the focus back on the button that opened it, or on the form title once that row is gone (merged). */
-  async function closeMerge(): Promise<void> {
-    const opener = merging.value?.opener
-    merging.value = null
-    await nextTick()
-    if (opener?.isConnected) opener.focus()
-    else formTitle.value?.focus()
-  }
-
-  /** Merges the duplicate being merged into the target. */
+  /** Merges the duplicate of the window into the target. */
   async function merge(targetId: string): Promise<void> {
-    const source = merging.value?.item
-    const target = find(targetId)
+    const source = merging.value
     const mergeCall = api.merge
-    if (!source || !target || !mergeCall) return
-    const merged = await write(
-      () => mergeCall(source.id, target.id),
-      messages.merged(nameOf(source), nameOf(target)),
-    )
-    if (merged) await closeMerge()
+    if (!source || !mergeCall) return
+    if (await write(() => mergeCall(source.id, targetId), 'Fusion faite')) merging.value = null
   }
 
   onMounted(() => attempt(load))
 
   return {
     status,
-    /** Whether duplicates can be merged: the API offers the merge. */
-    mergeable: Boolean(api.merge),
-    canonical,
-    synonyms,
+    refusal,
+    pending,
+    items,
     editing,
     merging,
-    mergeTargets,
-    formTitle,
-    statusLabel: messages.status,
-    startEdit,
-    closeEditor,
+    write,
+    find,
+    clear,
+    edit,
     save,
-    toggle,
     startMerge,
-    closeMerge,
     merge,
   }
+}
+
+/** Referential whose items can be disabled: the list, its synonyms and the window that confirms a deactivation. */
+export function useReferentialAdmin<T extends ReferentialItem, V extends object>(
+  api: ReferentialAdminApi<T, V>,
+  { nameOf }: { nameOf: (item: T) => string },
+) {
+  const list = useReferentialList<T, V>(api)
+  const { items, merging, write, find, clear } = list
+  const disabling = shallowRef<T | null>(null)
+
+  const canonical = computed(() => canonicalItems(items.value))
+  const synonyms = computed(() => synonymsById(items.value, nameOf))
+  /** Active items that can receive the duplicate being merged, by their name. */
+  const mergeTargets = computed(() =>
+    canonical.value
+      .filter((item) => item.active && item.id !== merging.value?.id)
+      .map((item) => ({ id: item.id, name: nameOf(item) })),
+  )
+
+  /** Enables an item again, or asks before disabling it. */
+  async function toggle(id: string): Promise<void> {
+    const item = find(id)
+    if (!item) return
+    clear()
+    if (item.active) {
+      disabling.value = item
+      return
+    }
+    await write(
+      () => api.update(item.id, { active: true }),
+      `« ${nameOf(item)} » revient dans les listes`,
+    )
+  }
+
+  /** Disables the item confirmed: it is no longer offered when typing a CV. */
+  async function disable(): Promise<void> {
+    const item = disabling.value
+    if (!item) return
+    const done = await write(
+      () => api.update(item.id, { active: false }),
+      `« ${nameOf(item)} » n’apparaît plus dans les listes. Les CV déjà remplis ne changent pas.`,
+      () => write(() => api.update(item.id, { active: true })),
+    )
+    if (done) disabling.value = null
+  }
+
+  return { ...list, canonical, synonyms, disabling, mergeTargets, toggle, disable }
 }

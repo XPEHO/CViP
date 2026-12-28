@@ -84,23 +84,39 @@ const refuseNotArchived: StoredGuard = (stored) => {
   if (stored.status !== 'archived') throw new VersionNotArchivedError()
 }
 
-/** Content sent for a version, each skill with its identifiers in the referential: those of the stored version, otherwise those of the master CV. */
+/**
+ * Content sent for a version, each skill with its identifiers in the referential and that of its category: those
+ * of the stored version, otherwise those of the master CV.
+ */
 const withReferentialIds = (
   content: CvContent,
   stored: CvContent,
   master: CvContent,
 ): CvContent => {
   // The stored version comes last, to win over a master CV that now gives its name to another skill.
+  const known = [...master.skills, ...stored.skills]
   const ids = new Map(
-    [...master.skills, ...stored.skills].flatMap((s) =>
+    known.flatMap((s) =>
       s.referentialIds ? [[s.name.toLowerCase(), s.referentialIds] as const] : [],
+    ),
+  )
+  // By category name too: a skill moved since is in another category in each of the two.
+  const categoryIds = new Map(
+    known.flatMap((s) =>
+      s.categoryId ? [[JSON.stringify([s.name.toLowerCase(), s.category]), s.categoryId]] : [],
     ),
   )
   return {
     ...content,
     skills: content.skills.map((skill) => {
-      const referentialIds = ids.get(skill.name.toLowerCase())
-      return referentialIds ? { ...skill, referentialIds } : skill
+      const name = skill.name.toLowerCase()
+      const referentialIds = ids.get(name)
+      const categoryId = categoryIds.get(JSON.stringify([name, skill.category]))
+      return {
+        ...skill,
+        ...(referentialIds && { referentialIds }),
+        ...(categoryId && { categoryId }),
+      }
     }),
   }
 }
@@ -208,7 +224,7 @@ export const createCvService = (
   cvs: CvRepository,
   versions: VersionRepository,
   dependencies: {
-    resolveSkill: (name: string) => Promise<string>
+    resolveSkill: (name: string, author: AuthUser) => Promise<string>
     rendering: CvRendering
   },
 ): CvService => {
@@ -277,7 +293,7 @@ export const createCvService = (
       : { sourceContent: master.content, sourceUpdatedAt: master.updatedAt }
   }
   /** Identifier of each skill name of the CV, resolved (or created) in the referential. */
-  const resolveSkills = async (content: CvContent) => {
+  const resolveSkills = async (content: CvContent, author: AuthUser) => {
     const names = [
       ...new Set([
         ...content.skills.map((s) => s.name),
@@ -285,7 +301,7 @@ export const createCvService = (
       ]),
     ]
     // The referential resolves concurrent creations of the same name: the names are resolved together.
-    const ids = await Promise.all(names.map(resolveSkill))
+    const ids = await Promise.all(names.map((name) => resolveSkill(name, author)))
     return new Map(names.map((name, i) => [name, ids[i] ?? '']))
   }
 
@@ -319,7 +335,7 @@ export const createCvService = (
       if (openPreviousExperiences(content) > openPreviousExperiences(stored))
         throw new OpenPreviousExperienceError()
       const [skillIds, sectors] = await Promise.all([
-        resolveSkills(content),
+        resolveSkills(content, user),
         findKnownSectors(consultantId, content),
       ])
       const sectorIds = sectors.map((sector) => sector.id)

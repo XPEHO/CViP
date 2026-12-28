@@ -2,7 +2,8 @@
 import type { Response } from 'express'
 
 /** Referentials exposed by the API; each one prefixes the error codes of its domain. */
-export type ReferentialDomain = 'SKILL' | 'SKILL_LEVEL' | 'SECTOR' | 'CERTIFICATION'
+export type ReferentialDomain =
+  'SKILL' | 'SKILL_CATEGORY' | 'SKILL_LEVEL' | 'SECTOR' | 'CERTIFICATION'
 
 /** Referentials whose duplicates can be merged. */
 export type MergeableDomain = Exclude<ReferentialDomain, 'SKILL_LEVEL'>
@@ -22,6 +23,7 @@ export type ErrorCode =
   | `${MergeableDomain}_TARGET_MERGED`
   | `${MergeableDomain}_TARGET_INACTIVE`
   | 'SKILL_DISABLED'
+  | 'SKILL_CATEGORY_NOT_EMPTY'
   | AuthErrorCode
   | 'USER_NOT_FOUND'
   | 'USER_DUPLICATE'

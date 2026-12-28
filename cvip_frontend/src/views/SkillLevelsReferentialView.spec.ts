@@ -1,74 +1,58 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
-import type { SkillLevel } from '@/api/referentials/skill-levels.api'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import SkillLevelsReferentialView from './SkillLevelsReferentialView.vue'
 
 const api = vi.hoisted(() => ({
   list: vi.fn<() => Promise<unknown>>(),
-  create: vi.fn<() => Promise<unknown>>(),
-  update: vi.fn<() => Promise<unknown>>(),
+  create: vi.fn<(values: unknown) => Promise<unknown>>(),
+  update: vi.fn<(id: string, values: unknown) => Promise<unknown>>(),
+  merge: vi.fn<(id: string, target: string) => Promise<unknown>>(),
 }))
-vi.mock('@/api/referentials/skill-levels.api', () => ({ skillLevelsAdmin: api }))
+vi.mock('@/api/referentials/skill-levels.api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/api/referentials/skill-levels.api')>()),
+  skillLevelsAdmin: api,
+}))
+enableAutoUnmount(afterEach)
 
-const LEVELS: SkillLevel[] = [
-  { id: 'l1', label_fr: 'Notions', label_en: 'Basic knowledge', rank: 1, active: true },
-  { id: 'l5', label_fr: 'Expert', label_en: null, rank: 5, active: false },
+const ITEMS = [
+  { id: 'l1', label_fr: 'Notions', label_en: 'Beginner', rank: 1, active: true },
+  { id: 'l2', label_fr: 'Pratique', label_en: null, rank: 2, active: false },
 ]
 
+/** Mounts the tab in the page, so that its windows and menus work. */
+async function mountPage() {
+  const wrapper = mount(SkillLevelsReferentialView, {
+    attachTo: document.body,
+    global: { stubs: { RouterLink: true } },
+  })
+  await flushPromises()
+  return wrapper
+}
+
+beforeEach(() => {
+  vi.resetAllMocks()
+  api.list.mockResolvedValue(ITEMS)
+})
+
 describe('SkillLevelsReferentialView', () => {
-  beforeEach(() => {
-    vi.resetAllMocks()
-    api.list.mockResolvedValue(LEVELS)
+  it('montre l’échelle dans l’ordre des rangs, sans poignée ni ajout', async () => {
+    const wrapper = await mountPage()
+
+    const entries = wrapper.findAll('li.entry')
+    expect(entries[0]!.text()).toContain('1 sur 2')
+    expect(entries[1]!.text()).toContain('Désactivé')
+    expect(wrapper.find('[data-sort-grip]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('Nouveau niveau')
   })
 
-  afterEach(() => {
-    document.body.innerHTML = ''
-  })
+  it('renomme un niveau sans toucher à son nom anglais', async () => {
+    const wrapper = await mountPage()
 
-  it('liste l’échelle par rang, sans fusion ni ajout', async () => {
-    const wrapper = mount(SkillLevelsReferentialView)
-    await flushPromises()
-
-    const rows = wrapper.findAll('tbody tr')
-    expect(rows).toHaveLength(2)
-    expect(rows[0]!.text()).toContain('Rang 1')
-    expect(rows[0]!.text()).toContain('Basic knowledge')
-    expect(rows[1]!.text()).toContain('Désactivé')
-    expect(wrapper.find('button[aria-label^="Fusionner"]').exists()).toBe(false)
-    expect(wrapper.text()).not.toContain('Synonymes')
-    expect(wrapper.find('form').exists()).toBe(false)
-    expect(wrapper.text()).toContain('Échelle des niveaux')
-  })
-
-  it('renomme un niveau sans toucher à son rang', async () => {
-    api.update.mockResolvedValue(LEVELS[0])
-    const wrapper = mount(SkillLevelsReferentialView, { attachTo: document.body })
-    await flushPromises()
-
-    await wrapper.get('button[aria-label="Modifier Notions"]').trigger('click')
-    await flushPromises()
-    expect(document.activeElement).toBe(wrapper.get('#level-form-title').element)
+    await wrapper.get('li.entry button.name').trigger('click')
     await wrapper.get('#level-label-fr').setValue('Découverte')
-    await wrapper.get('form').trigger('submit')
+    await wrapper.get('dialog[open] form').trigger('submit')
     await flushPromises()
 
-    expect(api.update).toHaveBeenCalledWith('l1', {
-      label_fr: 'Découverte',
-      label_en: 'Basic knowledge',
-    })
-    expect(wrapper.get('output').text()).toBe('« Découverte » est enregistré.')
-    expect(wrapper.find('form').exists()).toBe(false)
-  })
-
-  it('réactive un niveau', async () => {
-    api.update.mockResolvedValue(LEVELS[1])
-    const wrapper = mount(SkillLevelsReferentialView)
-    await flushPromises()
-
-    await wrapper.get('button[aria-label="Réactiver Expert"]').trigger('click')
-    await flushPromises()
-
-    expect(api.update).toHaveBeenCalledWith('l5', { active: true })
-    expect(wrapper.get('output').text()).toBe('« Expert » est réactivé.')
+    expect(api.update).toHaveBeenCalledWith('l1', { label_fr: 'Découverte' })
   })
 })

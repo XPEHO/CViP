@@ -339,6 +339,27 @@ test.describe('écarts avec le CV maître', () => {
     },
   }
 
+  test('la tuile retirée par le dernier écart repris est annoncée', async ({ page }) => {
+    await openEditor(
+      page,
+      { outdated: true },
+      {
+        ...MORE,
+        'POST /versions/v1/resync': {
+          json: {
+            content: cvContent(),
+            layout: version().layout,
+            removed_featured_categories: ['Web'],
+          },
+        },
+      },
+    )
+    await page.getByRole('button', { name: 'Voir les écarts' }).click()
+    await page.getByRole('button', { name: 'Reprendre tout' }).click()
+
+    await expect(page.getByText('Cette version est à jour, Web hors du haut du CV')).toBeVisible()
+  })
+
   test('se tranchent un par un, puis s’enregistrent ensemble', async ({ page }) => {
     const calls = await openEditor(page, { outdated: true }, MORE)
     await expect(page.getByText('3 écarts avec cette version')).toBeVisible()

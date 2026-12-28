@@ -6,6 +6,7 @@ import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 import * as cvApi from '@/api/cv/cv.api'
 import type { CvContent } from '@/api/cv/cv.api'
 import * as levelsApi from '@/api/referentials/skill-levels.api'
+import * as categoriesApi from '@/api/referentials/skill-categories.api'
 import * as skillsApi from '@/api/referentials/skills.api'
 import SortableList from '@/components/SortableList.vue'
 import { useToast } from '@/composables/useToast'
@@ -15,6 +16,7 @@ import MySkillsView from './MySkillsView.vue'
 vi.mock('@/api/cv/cv.api')
 vi.mock('@/api/referentials/skill-levels.api')
 vi.mock('@/api/referentials/skills.api')
+vi.mock('@/api/referentials/skill-categories.api')
 vi.mock('@/api/core/http-client', () => ({
   setSessionExpiredHandler: vi.fn<(handler: (() => void) | null) => void>(),
 }))
@@ -138,6 +140,7 @@ describe('MySkillsView', () => {
       level(5, 'Expert'),
     ])
     vi.mocked(skillsApi.suggestSkills).mockResolvedValue([])
+    vi.mocked(categoriesApi.listSkillCategories).mockResolvedValue([])
   })
 
   it('range les compétences par catégorie, avec leur niveau et leur usage à la demande', async () => {
@@ -191,9 +194,18 @@ describe('MySkillsView', () => {
   it('propose de créer une compétence qui n’existe pas', async () => {
     const wrapper = await mountPage()
 
+    vi.mocked(skillsApi.resolveSkill).mockResolvedValue({
+      ...suggestion('Bun', 'Autres'),
+      category_id: null,
+      needs_review: true,
+      active: true,
+      merged_into_id: null,
+    })
+
     await search(wrapper, 'Bun')
     await button(wrapper, 'Créer « Bun »')!.trigger('click')
     await flushPromises()
+    expect(skillsApi.resolveSkill).toHaveBeenCalledWith('Bun', null)
 
     expect(saved().at(-1)).toEqual({ name: 'Bun', level: null, years: null })
   })
@@ -260,5 +272,23 @@ describe('MySkillsView', () => {
     expect(wrapper.get('#calculation').text()).toContain(
       'les mois qui se chevauchent comptent une fois',
     )
+  })
+
+  it('n’ajoute pas deux fois une compétence que le référentiel rend sous un autre nom', async () => {
+    const wrapper = await mountPage()
+    vi.mocked(skillsApi.resolveSkill).mockResolvedValue({
+      ...suggestion('Vue.js', 'Front-end'),
+      category_id: null,
+      needs_review: false,
+      active: true,
+      merged_into_id: null,
+    })
+
+    await search(wrapper, 'VueJS framework')
+    await button(wrapper, 'Créer « VueJS framework »')!.trigger('click')
+    await flushPromises()
+
+    expect(cvApi.saveMasterCv).not.toHaveBeenCalled()
+    expect(useToast().current.value?.text).toBe('Vue.js est déjà sur votre CV')
   })
 })

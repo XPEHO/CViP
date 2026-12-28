@@ -61,10 +61,13 @@ export interface AccountRequest extends AccountContact {
 
 /** Changes applied to an existing account; at least one field is set. */
 export interface AccountUpdate extends AccountContact {
+  /** Login of the account; also the e-mail of its consultant record. */
+  email?: string
   active?: boolean
   roles?: UserRole[]
-  /** Required when the update adds the consultant role to an account without a consultant record. */
-  consultant?: ConsultantNames
+  /** Names of the consultant record; both are required when the update adds the consultant role to an account without one. */
+  firstName?: string
+  lastName?: string
 }
 
 /** Authentication and account service. */
@@ -259,7 +262,7 @@ export const createAuthService = (
           throw new InvalidRolesError(
             'Le rôle consultant ne peut pas être retiré d’un compte lié à un CV.',
           )
-        if (!target.consultantId && wantsConsultant && !change.consultant)
+        if (!target.consultantId && wantsConsultant && !(change.firstName && change.lastName))
           throw new InvalidRolesError(
             'first_name et last_name sont obligatoires pour le rôle consultant',
           )

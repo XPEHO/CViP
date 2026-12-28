@@ -15,7 +15,7 @@ defineProps<{
   <component
     :is="to ? RouterLink : 'span'"
     :to="to"
-    :class="['bar', `bar--${bar.tone}`]"
+    :class="['bar', `tone-${bar.tone}`]"
     :title="[bar.text, bar.detail].filter(Boolean).join(', ')"
   >
     {{ bar.text }}<span v-if="bar.detail" class="visually-hidden">, {{ bar.detail }}</span>
@@ -29,24 +29,12 @@ defineProps<{
   height: 2.125rem;
   padding: 0 0.625rem;
   border-radius: 0.4375rem;
-  background: #cfe0f8;
-  color: var(--color-primary-ink);
   font-size: 0.8125rem;
   font-weight: 700;
   line-height: 2.125rem;
   text-decoration: none;
   text-overflow: ellipsis;
   white-space: nowrap;
-
-  &--free {
-    background: var(--color-danger-soft);
-    color: var(--color-danger);
-  }
-
-  &--soon {
-    background: var(--color-warning-soft);
-    color: var(--color-warning);
-  }
 }
 
 a.bar:hover {

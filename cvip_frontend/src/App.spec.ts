@@ -101,6 +101,12 @@ async function mountApp(
         meta: { access: 'writeReferentials' },
       },
       {
+        path: '/reglages',
+        name: RouteName.Settings,
+        component: { template: '<p>réglages</p>' },
+        meta: { access: 'manageSettings' },
+      },
+      {
         path: '/mot-de-passe',
         name: RouteName.ChangePassword,
         component: { template: '<p>mdp</p>' },
@@ -223,7 +229,7 @@ describe('App', () => {
 
     await wrapper.findAll('[role=menuitem]')[0]!.trigger('click')
     await flushPromises()
-    expect(wrapper.get('main').text()).toBe('mdp')
+    expect(wrapper.get('dialog[open]').text()).toContain('Mot de passe actuel')
   })
 
   it('avec un mot de passe provisoire, seule la déconnexion est proposée', async () => {

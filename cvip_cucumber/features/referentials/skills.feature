@@ -5,14 +5,18 @@ Fonctionnalité: Référentiel de compétences
     Soit je suis connecté en tant qu’administrateur
 
   Scénario: Créer une compétence en normalisant les espaces
+    Soit l'élément "front" est créé sur "/skill-categories" avec le corps :
+      """
+      { "name": "{tag} Front" }
+      """
     Quand j’envoie une requête POST sur "/skills" avec le corps :
       """
-      { "name": "  {tag}   Vue  3 ", "category": "Front" }
+      { "name": "  {tag}   Vue  3 ", "category_id": "{id:front}" }
       """
     Alors je reçois le statut 201
     Et le champ "name" vaut "{tag} Vue 3"
     Et le champ "kind" vaut "technical"
-    Et le champ "category" vaut "Front"
+    Et le champ "category" vaut "{tag} Front"
     Et le champ "active" vaut "true"
     Et le champ "merged_into_id" vaut "null"
 
@@ -260,3 +264,36 @@ Fonctionnalité: Référentiel de compétences
       { "name": "" }
       """
     Alors je reçois l’erreur "VALIDATION_ERROR" avec le statut 400
+
+  Scénario: Les RH gèrent les catégories, les autres rôles les lisent
+    Soit l'élément "outils" est créé sur "/skill-categories" avec le corps :
+      """
+      { "name": "{tag} Outils" }
+      """
+    Et l'élément "git" est créé sur "/skills" avec le corps :
+      """
+      { "name": "{tag} Git", "category_id": "{id:outils}" }
+      """
+    Quand j’envoie une requête DELETE sur "/skill-categories/{id:outils}"
+    Alors je reçois l’erreur "SKILL_CATEGORY_NOT_EMPTY" avec le statut 409
+    Soit je suis connecté en tant que "commercial"
+    Quand je lis "/skill-categories"
+    Alors je reçois le statut 200
+    Quand j’envoie une requête POST sur "/skill-categories" avec le corps :
+      """
+      { "name": "{tag} Refusée" }
+      """
+    Alors je reçois l’erreur "FORBIDDEN" avec le statut 403
+
+  Scénario: Un administrateur règle le délai de mise à jour des CV
+    Quand j’envoie une requête PATCH sur "/settings" avec le corps :
+      """
+      { "stale_after_days": 180 }
+      """
+    Alors je reçois le statut 200
+    Et le champ "stale_after_days" vaut "180"
+    Quand j’envoie une requête PATCH sur "/settings" avec le corps :
+      """
+      { "stale_after_days": 0 }
+      """
+    Alors je reçois le statut 400

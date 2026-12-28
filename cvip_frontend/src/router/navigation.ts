@@ -9,6 +9,7 @@ import {
   Library,
   Route,
   Send,
+  SlidersHorizontal,
   Sparkles,
   UserCog,
   UserRound,
@@ -95,6 +96,7 @@ const GROUPS: DeclaredGroup[] = [
     entries: [
       { name: RouteName.Accounts, label: 'Comptes', icon: UserCog },
       { name: RouteName.Referentials, label: 'Référentiels', icon: Library },
+      { name: RouteName.Settings, label: 'Réglages', icon: SlidersHorizontal },
     ],
   },
 ]

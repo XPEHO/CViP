@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test'
 import { expect, expectNoA11yViolations, test } from './support/fixtures'
 import { openAs } from './support/api'
 import type { MockRoutes, RecordedCall } from './support/api'
@@ -6,17 +7,19 @@ import { certification, referentialItem, sector, skill, SKILL_LEVELS, user } fro
 const SKILLS = [
   skill({ id: 's1' }),
   skill({ id: 's2', name: 'ReactJS', merged_into_id: 's1', active: false }),
-  skill({ id: 's3', name: 'React.js', category: null }),
-  skill({ id: 's4', name: 'Scrum', kind: 'functional', category: 'Méthodes' }),
-  skill({ id: 's5', name: 'Cobol', category: null, active: false }),
+  skill({ id: 's3', name: 'React.js', category_id: null, category: null }),
+  skill({ id: 's4', name: 'Rust', needs_review: true }),
+  skill({ id: 's5', name: 'Cobol', active: false }),
+]
+
+const CATEGORIES = [
+  { id: 'k1', name: 'Front-end', name_en: 'Front end', skill_count: 3 },
+  { id: 'k2', name: 'Outils', name_en: null, skill_count: 0 },
 ]
 
 const CERTIFICATIONS = [certification({ id: 'c1' }), certification({ id: 'c2', name: 'AWS SAA' })]
 
-const SECTORS = [
-  sector({ id: 'x1' }),
-  sector({ id: 'x2', name_fr: 'Energie', name_en: null, merged_into_id: 'x1', active: false }),
-]
+const SECTORS = [sector({ id: 'x1' })]
 
 /** Simulated referential at `path`: the list, and every write answering with the item. */
 function referential(path: string, items: object[]): MockRoutes {
@@ -38,38 +41,42 @@ const ROUTES: MockRoutes = {
   ...referential('/skill-levels', SKILL_LEVELS),
   ...referential('/certifications', CERTIFICATIONS),
   ...referential('/sectors', SECTORS),
+  ...referential('/skill-categories', CATEGORIES),
+  'GET /skills/to-review': {
+    json: [{ id: 's4', name: 'Rust', author_name: 'Camille Exemple' }],
+  },
+  'PUT /skills/category': { status: 204 },
+  'PUT /skill-categories/order': { json: CATEGORIES },
+  'DELETE /skill-categories/:id': { status: 204 },
 }
 
 /** Body of the call the interface sent, if any. */
 const bodyOf = (calls: RecordedCall[], method: string, path: string) =>
   calls.find((call) => call.method === method && call.path === path)?.body
 
+/** Opens an action of the menu of an item. */
+async function act(page: Page, name: string, action: string): Promise<void> {
+  await page.getByRole('button', { name: `Actions sur ${name}`, exact: true }).click()
+  await page.getByRole('menuitem', { name: action }).click()
+}
+
 test.describe('référentiels', () => {
-  test('les RH ouvrent les référentiels depuis la barre latérale, sur l’onglet des compétences', async ({
-    page,
-  }) => {
-    await openAs(page, user('hr'), { ...ROUTES, 'GET /users': { json: [] } }, '/comptes')
+  test('les RH ouvrent les compétences, avec celles à vérifier en tête', async ({ page }) => {
+    await openAs(page, user('hr'), ROUTES, '/referentiels/competences')
 
-    await page
-      .getByRole('navigation', { name: 'Navigation principale' })
-      .getByRole('link', { name: 'Référentiels' })
-      .click()
-
-    await expect(page).toHaveURL(/\/referentiels\/competences$/)
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Référentiels')
-    await expect(
-      page.getByRole('navigation', { name: 'Référentiels' }).getByRole('link', {
-        name: 'Compétences',
-      }),
-    ).toHaveAttribute('aria-current', 'page')
     const rows = page.getByRole('region', { name: 'Liste des compétences' }).getByRole('row')
-    // Header row and the four canonical skills; the merged duplicate is a synonym of React.
     await expect(rows).toHaveCount(5)
-    await expect(rows.nth(1)).toContainText('React')
-    await expect(rows.nth(1)).toContainText('Front-end')
     await expect(rows.nth(1)).toContainText('ReactJS')
-    await expect(rows.nth(4)).toContainText('Désactivée')
-    await expect(page.getByText('4 compétences')).toBeVisible()
+    await expect(rows.nth(1)).toContainText('2 consultants')
+    await expect(rows.nth(2)).toContainText('Sans catégorie')
+    await expect(rows.nth(3)).toContainText('À vérifier')
+    await expect(page.getByRole('region', { name: /À vérifier/ })).toContainText('Camille Exemple')
+
+    await page.getByLabel('Rechercher').fill('reactjs')
+    await expect(rows).toHaveCount(2)
+    await page.getByLabel('Rechercher').fill('aucune correspondance')
+    await expect(page.getByText('Aucun résultat. Élargissez la recherche.')).toBeVisible()
   })
 
   test('un commercial n’a pas accès aux référentiels', async ({ page }) => {
@@ -81,164 +88,134 @@ test.describe('référentiels', () => {
     )
 
     await expect(page).toHaveURL(/\/consultants$/)
-    await expect(
-      page
-        .getByRole('navigation', { name: 'Navigation principale' })
-        .getByRole('link', { name: 'Référentiels' }),
-    ).toHaveCount(0)
   })
 
-  test('la recherche porte aussi sur les catégories et les synonymes', async ({ page }) => {
-    await openAs(page, user('admin'), ROUTES, '/referentiels/competences')
-    const rows = page.getByRole('region', { name: 'Liste des compétences' }).getByRole('row')
-    await expect(rows).toHaveCount(5)
-
-    await page.getByLabel('Rechercher').fill('reactjs')
-    await expect(rows).toHaveCount(2)
-    await expect(rows.nth(1)).toContainText('React')
-
-    await page.getByLabel('Rechercher').fill('aucune correspondance')
-    await expect(page.getByText('Aucun résultat pour cette recherche.')).toBeVisible()
-    await expectNoA11yViolations(page)
-  })
-
-  test('ajoute une compétence avec sa catégorie', async ({ page }) => {
+  test('valide une compétence à vérifier en l’enregistrant', async ({ page }) => {
     const calls = await openAs(page, user('hr'), ROUTES, '/referentiels/competences')
 
-    await page.getByLabel('Nom', { exact: true }).fill('Kafka')
-    await page.getByLabel('Type').selectOption({ label: 'Technique' })
-    await page.getByLabel('Catégorie (facultative)').fill('Back-end')
-    await page.getByRole('button', { name: 'Ajouter' }).click()
+    await page.getByRole('button', { name: 'Vérifier Rust' }).click()
+    const window = page.getByRole('dialog', { name: 'Modifier la compétence' })
+    await expect(window).toContainText('Créée par Camille Exemple')
+    await expectNoA11yViolations(page)
+    await window.getByRole('button', { name: 'Enregistrer' }).click()
 
-    await expect(page.getByRole('status')).toHaveText('« Kafka » est ajoutée au référentiel.')
+    await expect(page.getByText('Enregistré')).toBeVisible()
+    expect(bodyOf(calls, 'PATCH', '/skills/s4')).toEqual({ needs_review: false })
+  })
+
+  test('crée une compétence dans une catégorie', async ({ page }) => {
+    const calls = await openAs(page, user('hr'), ROUTES, '/referentiels/competences')
+
+    await page.getByRole('button', { name: 'Nouvelle compétence' }).click()
+    const window = page.getByRole('dialog', { name: 'Nouvelle compétence' })
+    await window.getByLabel('Nom').fill('Kafka')
+    await window.getByLabel('Catégorie').selectOption({ label: 'Outils' })
+    await window.getByRole('button', { name: 'Enregistrer' }).click()
+
+    await expect(page.getByText('Enregistré')).toBeVisible()
     expect(bodyOf(calls, 'POST', '/skills')).toEqual({
       name: 'Kafka',
       kind: 'technical',
-      category: 'Back-end',
+      category_id: 'k2',
     })
   })
 
-  test('renomme une compétence et change sa catégorie', async ({ page }) => {
+  test('désactive après confirmation, avec « Annuler »', async ({ page }) => {
     const calls = await openAs(page, user('hr'), ROUTES, '/referentiels/competences')
 
-    await page.getByRole('button', { name: 'Modifier Scrum' }).click()
-    await expect(page.getByRole('heading', { name: 'Modifier « Scrum »' })).toBeFocused()
+    await act(page, 'React', 'Désactiver')
+    const confirm = page.getByRole('dialog', { name: 'Désactiver cette entrée ?' })
     await expectNoA11yViolations(page)
-    await page.getByLabel('Nom', { exact: true }).fill('Scrum Master')
-    await page.getByLabel('Catégorie (facultative)').fill('Agilité')
-    await page.getByRole('button', { name: 'Enregistrer' }).click()
+    await confirm.getByRole('button', { name: 'Désactiver' }).click()
 
-    await expect(page.getByRole('status')).toHaveText('« Scrum Master » est enregistrée.')
-    expect(bodyOf(calls, 'PATCH', '/skills/s4')).toEqual({
-      name: 'Scrum Master',
-      kind: 'functional',
-      category: 'Agilité',
-    })
-    await expect(page.getByRole('heading', { name: 'Nouvelle compétence' })).toBeVisible()
+    await expect(page.getByText('n’apparaît plus dans les listes')).toBeVisible()
+    await page.getByRole('button', { name: 'Annuler' }).click()
+    await expect
+      .poll(() => calls.filter((call) => call.path === '/skills/s1').map((call) => call.body))
+      .toEqual([{ active: false }, { active: true }])
   })
 
-  test('désactive une compétence', async ({ page }) => {
+  test('fusionne un doublon et change la catégorie de plusieurs compétences', async ({ page }) => {
     const calls = await openAs(page, user('hr'), ROUTES, '/referentiels/competences')
 
-    await page.getByRole('button', { name: 'Désactiver Scrum' }).click()
-
-    await expect(page.getByRole('status')).toHaveText(
-      '« Scrum » est désactivée : elle n’est plus proposée à la saisie des CV.',
-    )
-    expect(bodyOf(calls, 'PATCH', '/skills/s4')).toEqual({ active: false })
-  })
-
-  test('fusionne un doublon après confirmation', async ({ page }) => {
-    const calls = await openAs(page, user('hr'), ROUTES, '/referentiels/competences')
-
-    await page.getByRole('button', { name: 'Fusionner React.js' }).click()
-    await expect(page.getByRole('heading', { name: 'Fusionner « React.js »' })).toBeFocused()
-    await page.getByLabel('Compétence à conserver').selectOption({ label: 'React' })
-    await page.getByRole('button', { name: 'Fusionner', exact: true }).click()
-
-    const dialog = page.getByRole('dialog', { name: 'Confirmer la fusion ?' })
-    await expect(dialog).toContainText('« React.js » citeront « React »')
+    await act(page, 'React.js', 'Fusionner avec une autre')
+    const merge = page.getByRole('dialog', { name: 'Fusionner la compétence' })
+    await expect(merge).toContainText('Une fusion ne se défait pas.')
     await expectNoA11yViolations(page)
-    await dialog.getByRole('button', { name: 'Fusionner' }).click()
-
-    await expect(page.getByRole('status')).toHaveText('« React.js » est fusionnée dans « React ».')
+    await merge.getByRole('button', { name: 'Fusionner' }).click()
+    await expect(page.getByText('Fusion faite')).toBeVisible()
     expect(bodyOf(calls, 'POST', '/skills/s3/merge')).toEqual({ target_id: 's1' })
+
+    await page.getByLabel('Choisir React', { exact: true }).check()
+    await page.getByLabel('Choisir React.js').check()
+    await page.getByRole('button', { name: 'Changer de catégorie' }).click()
+    const assign = page.getByRole('dialog', { name: 'Changer de catégorie' })
+    await assign.getByLabel('Nouvelle catégorie').selectOption({ label: 'Outils' })
+    await assign.getByRole('button', { name: 'Enregistrer' }).click()
+    await expect(page.getByText('Catégorie changée')).toBeVisible()
+    expect(bodyOf(calls, 'PUT', '/skills/category')).toEqual({
+      ids: ['s1', 's3'],
+      category_id: 'k2',
+    })
   })
 
-  test('affiche le refus du serveur', async ({ page }) => {
-    await openAs(
-      page,
-      user('hr'),
-      {
-        ...ROUTES,
-        'POST /skills': {
-          status: 409,
-          json: { code: 'SKILL_DUPLICATE', message: 'Cette compétence existe déjà.' },
-        },
-      },
-      '/referentiels/competences',
-    )
+  test('ordonne les catégories au clavier et ne supprime que la vide', async ({ page }) => {
+    const calls = await openAs(page, user('hr'), ROUTES, '/referentiels/categories')
 
-    await page.getByLabel('Nom', { exact: true }).fill('React')
-    await page.getByRole('button', { name: 'Ajouter' }).click()
+    await page.getByRole('button', { name: /Déplacer Outils/ }).press('ArrowUp')
+    await expect(page.getByText('Ordre enregistré')).toBeVisible()
+    expect(bodyOf(calls, 'PUT', '/skill-categories/order')).toEqual({ ids: ['k2', 'k1'] })
 
-    await expect(page.getByRole('status')).toHaveText('Cette compétence existe déjà.')
+    await page.getByRole('button', { name: 'Actions sur Front-end' }).click()
+    await expect(page.getByRole('menuitem', { name: 'Supprimer' })).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await act(page, 'Outils', 'Supprimer')
+    const confirm = page.getByRole('dialog', { name: 'Supprimer cette catégorie ?' })
+    await expectNoA11yViolations(page)
+    await confirm.getByRole('button', { name: 'Supprimer la catégorie' }).click()
+    await expect.poll(() => calls.some((call) => call.method === 'DELETE')).toBe(true)
   })
 
-  test('renomme un niveau de l’échelle, sans fusion ni ajout', async ({ page }) => {
-    const calls = await openAs(page, user('hr'), ROUTES, '/referentiels/competences')
+  test('renomme un niveau, sans ajout ni fusion', async ({ page }) => {
+    const calls = await openAs(page, user('hr'), ROUTES, '/referentiels/niveaux')
+
+    await expect(page.getByText('Les cinq niveaux sont fixes')).toBeVisible()
+    await expect(page.getByRole('button', { name: /^Nouveau/ })).toHaveCount(0)
+    await act(page, 'Notions', 'Modifier')
+    const window = page.getByRole('dialog', { name: 'Modifier le niveau' })
+    await window.getByLabel('Nom', { exact: true }).fill('Découverte')
+    await window.getByRole('button', { name: 'Enregistrer' }).click()
+
+    await expect(page.getByText('Enregistré')).toBeVisible()
+    expect(bodyOf(calls, 'PATCH', '/skill-levels/l1')).toEqual({ label_fr: 'Découverte' })
+  })
+
+  test('ajoute une certification et un secteur depuis leur onglet', async ({ page }) => {
+    const calls = await openAs(page, user('hr'), ROUTES, '/referentiels/certifications')
+
+    await page.getByRole('button', { name: 'Nouvelle certification' }).click()
+    await page.getByLabel('Nom', { exact: true }).fill('PSM I')
+    await page.getByRole('button', { name: 'Enregistrer' }).click()
+    await expect(page.getByText('Enregistré')).toBeVisible()
+    expect(bodyOf(calls, 'POST', '/certifications')).toEqual({
+      name: 'PSM I',
+      organization: null,
+    })
 
     await page
       .getByRole('navigation', { name: 'Référentiels' })
-      .getByRole('link', { name: 'Niveaux' })
+      .getByRole('link', { name: 'Secteurs' })
       .click()
-    await expect(page).toHaveURL(/\/referentiels\/niveaux$/)
-    await expect(page.getByRole('heading', { name: 'Échelle des niveaux' })).toBeVisible()
-    await expect(page.getByRole('button', { name: /^Fusionner/ })).toHaveCount(0)
-
-    await page.getByRole('button', { name: 'Modifier Notions' }).click()
-    await expect(page.getByRole('heading', { name: 'Modifier « Notions »' })).toBeFocused()
-    await expectNoA11yViolations(page)
-    await page.getByLabel('Nom', { exact: true }).fill('Découverte')
-    await page.getByRole('button', { name: 'Enregistrer' }).click()
-
-    await expect(page.getByRole('status')).toHaveText('« Découverte » est enregistré.')
-    expect(bodyOf(calls, 'PATCH', '/skill-levels/l1')).toEqual({
-      label_fr: 'Découverte',
-      label_en: 'Basic knowledge',
-    })
-  })
-
-  test('fusionne deux certifications en doublon', async ({ page }) => {
-    const calls = await openAs(page, user('hr'), ROUTES, '/referentiels/certifications')
-
-    await page.getByRole('button', { name: 'Fusionner AWS SAA' }).click()
-    await page.getByLabel('Certification à conserver').selectOption({
-      label: 'AWS Solutions Architect',
-    })
-    await page.getByRole('button', { name: 'Fusionner', exact: true }).click()
-    await page
-      .getByRole('dialog', { name: 'Confirmer la fusion ?' })
-      .getByRole('button', { name: 'Fusionner' })
-      .click()
-
-    await expect(page.getByRole('status')).toHaveText(
-      '« AWS SAA » est fusionnée dans « AWS Solutions Architect ».',
-    )
-    expect(bodyOf(calls, 'POST', '/certifications/c2/merge')).toEqual({ target_id: 'c1' })
-  })
-
-  test('ajoute un secteur avec son nom anglais', async ({ page }) => {
-    const calls = await openAs(page, user('hr'), ROUTES, '/referentiels/secteurs')
-
-    const rows = page.getByRole('region', { name: 'Liste des secteurs' }).getByRole('row')
-    await expect(rows.nth(1)).toContainText('Energie')
+    await page.getByRole('button', { name: 'Nouveau secteur' }).click()
     await page.getByLabel('Nom', { exact: true }).fill('Banque')
     await page.getByLabel('Nom anglais (facultatif)').fill('Banking')
-    await page.getByRole('button', { name: 'Ajouter' }).click()
-
-    await expect(page.getByRole('status')).toHaveText('« Banque » est ajouté au référentiel.')
-    expect(bodyOf(calls, 'POST', '/sectors')).toEqual({ name_fr: 'Banque', name_en: 'Banking' })
+    await page.getByRole('button', { name: 'Enregistrer' }).click()
+    await expect
+      .poll(() => bodyOf(calls, 'POST', '/sectors'))
+      .toEqual({
+        name_fr: 'Banque',
+        name_en: 'Banking',
+      })
   })
 
   test('tient dans un écran de 320 px de large, le tableau défilant dans son cadre', async ({

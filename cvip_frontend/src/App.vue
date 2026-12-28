@@ -1,5 +1,6 @@
 <script setup lang="ts">
 /** Shared layout: skip link, folding side bar (bottom bar on a phone) with the navigation of the user, their account menu, and the current view. */
+import PasswordDialog from '@/components/PasswordDialog.vue'
 import { computed, ref, watch } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import { ArrowLeftRight, LogOut, Menu, PanelLeftClose, PanelLeftOpen } from '@lucide/vue'
@@ -16,6 +17,7 @@ import { RouteName } from '@/router/route-name'
 import { countOf } from '@/services/text'
 import { useAccessRequestsStore } from '@/stores/access-requests'
 import { useDeclaredMissionsStore } from '@/stores/declared-missions'
+import { useSkillReviewsStore } from '@/stores/skill-reviews'
 import { useSessionStore } from '@/stores/session'
 
 const session = useSessionStore()
@@ -59,6 +61,12 @@ const waiting = [
     list: useDeclaredMissionsStore(),
     needs: 'manageProjects',
     words: ['mission à créer', 'missions à créer'],
+  },
+  {
+    page: RouteName.Referentials,
+    list: useSkillReviewsStore(),
+    needs: 'writeReferentials',
+    words: ['compétence à vérifier', 'compétences à vérifier'],
   },
 ] as const
 /** Whether the menu of the user has this entry. */
@@ -124,6 +132,9 @@ async function logout(): Promise<void> {
   await router.push({ name: RouteName.Login })
 }
 
+/** Whether the password window opened from the account menu is shown. */
+const changingPassword = ref(false)
+
 /** Actions on the own account. */
 const accountActions = computed<MenuAction[]>(() => [
   ...(session.user?.must_change_password
@@ -132,7 +143,7 @@ const accountActions = computed<MenuAction[]>(() => [
         {
           label: 'Changer le mot de passe',
           icon: ArrowLeftRight,
-          run: () => router.push({ name: RouteName.ChangePassword }),
+          run: () => (changingPassword.value = true),
         },
       ]),
   { label: 'Se déconnecter', icon: LogOut, run: logout },
@@ -242,6 +253,13 @@ const accountActions = computed<MenuAction[]>(() => [
       </ActionMenu>
     </nav>
   </div>
+  <PasswordDialog
+    v-if="session.user && !session.user.must_change_password"
+    :open="changingPassword"
+    :required="false"
+    @changed="changingPassword = false"
+    @close="changingPassword = false"
+  />
   <ToastMessage />
   <p class="visually-hidden" aria-live="polite">
     <span :key="announcement.id">{{ announcement.text }}</span>

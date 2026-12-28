@@ -1,6 +1,6 @@
 /** API call error and stable error codes, mirroring the backend `ErrorCode` type. */
 
-type ReferentialDomain = 'SKILL' | 'SKILL_LEVEL' | 'SECTOR' | 'CERTIFICATION'
+type ReferentialDomain = 'SKILL' | 'SKILL_CATEGORY' | 'SKILL_LEVEL' | 'SECTOR' | 'CERTIFICATION'
 type MergeableDomain = Exclude<ReferentialDomain, 'SKILL_LEVEL'>
 
 /** Error codes known to the application (backend plus codes produced by the client). */
@@ -18,6 +18,7 @@ export type ApiErrorCode =
   | `${MergeableDomain}_TARGET_MERGED`
   | `${MergeableDomain}_TARGET_INACTIVE`
   | 'SKILL_DISABLED'
+  | 'SKILL_CATEGORY_NOT_EMPTY'
   | 'AUTH_REQUIRED'
   | 'INVALID_TOKEN'
   | 'FORBIDDEN'

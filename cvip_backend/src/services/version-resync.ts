@@ -17,9 +17,15 @@ export interface TakenGaps extends CvDocument {
   removedCategories: string[]
 }
 
-/** Values the master CV changed. */
-const changedValues = ({ fields, master }: MasterChange): FieldValues =>
-  Object.fromEntries(fields.map((field) => [field, master[field]]))
+/** Values the master CV changed; the identifier of a category goes with its name. */
+const changedValues = ({ fields, master }: MasterChange): FieldValues => {
+  const values = Object.fromEntries(fields.map((field) => [field, master[field]]))
+  const { categoryId } = master as { categoryId?: string }
+  return {
+    ...values,
+    ...(fields.includes('category') && categoryId && { categoryId }),
+  } as FieldValues
+}
 
 /** Place of a new item: after the skills of its category, otherwise after the item that precedes it in the master CV. */
 const placeOf = (change: MasterChange, items: KeyedItem[], order: string[]): number => {
@@ -85,6 +91,20 @@ const applyChange = (
   )
 }
 
+/**
+ * New name of a category that no shown skill carries any more: the one its identifier now goes by. A category
+ * merged into another, or emptied, has none.
+ */
+const renamedTo = (category: string, before: CvContent, after: CvContent): string | null => {
+  const id = before.skills.find((skill) => skill.category === category)?.categoryId
+  if (!id) return null
+  // A skill left without a category may still carry the identifier of the one it had.
+  const held = after.skills.find(
+    (skill) => skill.categoryId === id && skill.category && !skill.hidden,
+  )
+  return held?.category ?? null
+}
+
 /** Version with the given differences taken from the master CV; `VersionGapChangedError` when one no longer exists. */
 export const takeGaps = (
   master: CvContent,
@@ -100,13 +120,17 @@ export const takeGaps = (
     .reduce((current, change) => applyChange(current, change, master, source), version.content)
   const shown = new Set(content.skills.filter((skill) => !skill.hidden).map((s) => s.category))
   const { featuredCategories } = version.layout
+  // A tile follows its category under its new name.
+  const tiles = featuredCategories.map((category) =>
+    shown.has(category) ? category : (renamedTo(category, version.content, content) ?? category),
+  )
   return {
     content,
     layout: {
       ...version.layout,
-      featuredCategories: featuredCategories.filter((category) => shown.has(category)),
+      featuredCategories: [...new Set(tiles)].filter((category) => shown.has(category)),
     },
-    removedCategories: featuredCategories.filter((category) => !shown.has(category)),
+    removedCategories: tiles.filter((category) => !shown.has(category)),
   }
 }
 

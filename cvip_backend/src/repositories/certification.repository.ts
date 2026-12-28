@@ -9,6 +9,7 @@ const spec: ReferentialSpec<Certification> = {
   table: 'certification',
   searchColumns: ['name', 'organization'],
   orderBy: (alias) => [`lower(${alias}.name)`, `lower(coalesce(${alias}.organization, ''))`],
+  countsUse: true,
 }
 
 /** Moves the CVs of `sourceId` to `targetId`; the title typed on the CV (`title`) is kept, only the link changes. */

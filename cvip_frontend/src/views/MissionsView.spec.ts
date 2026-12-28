@@ -123,6 +123,20 @@ describe('MissionsView', () => {
     document.body.innerHTML = ''
   })
 
+  it('dit ce que chaque couleur veut dire, avec le délai choisi', async () => {
+    vi.mocked(missionsApi.getMissionOverview).mockResolvedValue({ consultants: [], missions: [] })
+    const { wrapper } = await mountPage()
+    const legend = () => wrapper.findAll('ul[aria-label="Couleurs"] li').map((item) => item.text())
+
+    expect(legend()).toEqual([
+      'En cours ou à venir',
+      'Se termine dans les 8 semaines',
+      'Disponible, sans mission',
+    ])
+    await wrapper.find('#mission-weeks').setValue(4)
+    expect(legend()[1]).toBe('Se termine dans les 4 semaines')
+  })
+
   it('montre qui est en mission, jusqu’à quand, et change de regroupement', async () => {
     const { wrapper } = await mountPage()
 
@@ -133,12 +147,12 @@ describe('MissionsView', () => {
       'Hugo Fictif',
       'Camille Exemple',
     ])
-    expect(wrapper.get('a.bar--soon').attributes('href')).toBe('/projets/j1')
-    expect(wrapper.get('a.bar--free').attributes('href')).toBe('/consultants/k2')
+    expect(wrapper.get('a.tone-soon').attributes('href')).toBe('/projets/j1')
+    expect(wrapper.get('a.tone-free').attributes('href')).toBe('/consultants/k2')
 
     await wrapper.get('#mission-weeks').setValue('4')
     expect(wrapper.get('.page-header__subtitle').text()).toContain('0 mission se termine')
-    expect(wrapper.find('.bar--soon').exists()).toBe(false)
+    expect(wrapper.find('.bar.tone-soon').exists()).toBe(false)
 
     await wrapper.get('input[value="client"]').setValue(true)
     expect(wrapper.get('tbody th').text()).toContain('Banque Ouest')
@@ -149,8 +163,8 @@ describe('MissionsView', () => {
     const { wrapper } = await mountPage(['readMissions'])
 
     expect(wrapper.text()).not.toContain('Affecter un consultant')
-    expect(wrapper.find('a.bar--soon').exists()).toBe(false)
-    expect(wrapper.get('span.bar--soon').text()).toContain('Portail, Banque Ouest')
+    expect(wrapper.find('a.tone-soon').exists()).toBe(false)
+    expect(wrapper.get('span.bar.tone-soon').text()).toContain('Portail, Banque Ouest')
     expect(missionsApi.listDeclaredMissions).not.toHaveBeenCalled()
   })
 

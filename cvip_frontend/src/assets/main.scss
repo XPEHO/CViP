@@ -227,6 +227,7 @@ a {
   display: block;
   color: var(--color-muted);
   font-size: 0.8125rem;
+  font-weight: 400;
 }
 
 // List next to its editing panel; stacked on small screens, the panel after the list.
@@ -477,6 +478,10 @@ textarea {
     vertical-align: middle;
   }
 
+  tbody th {
+    border-bottom-color: var(--color-border-soft);
+  }
+
   tbody tr:last-child > * {
     border-bottom: 0;
   }
@@ -686,4 +691,77 @@ textarea {
     animation: none !important;
     transition: none !important;
   }
+}
+
+// Button that reads as a link: the name of an item, which opens it.
+.link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+// List of the items of a referential that are few enough to be read at once, each in its box.
+.entries {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  max-width: 45rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.entry {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+
+  &__name {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+
+    .name {
+      color: var(--color-primary);
+      text-align: left;
+    }
+  }
+
+  .hint {
+    margin: 0;
+    white-space: nowrap;
+  }
+}
+
+// Path to the page, above its title.
+.crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  font-size: 0.875rem;
+
+  a {
+    color: var(--color-primary);
+    font-weight: 700;
+  }
+}
+
+// Colours of the missions, shared by their bars and their legend.
+.tone-running {
+  background: #cfe0f8;
+  color: var(--color-primary-ink);
+}
+
+.tone-soon {
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
+}
+
+.tone-free {
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
 }
