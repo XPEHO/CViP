@@ -17,18 +17,9 @@ const userWith = (
 })
 
 describe('homeOf', () => {
-  it('envoie un consultant sur Mon CV', () => {
-    expect(homeOf(userWith([], { consultant: true }))).toEqual({ name: RouteName.MyCv })
-  })
-
-  it('envoie qui lit tous les CV sur la liste des consultants', () => {
-    expect(homeOf(userWith(['readAllCvs']))).toEqual({ name: RouteName.Consultants })
-  })
-
-  it('garde Mon CV pour un consultant qui cumule un autre rôle', () => {
-    expect(homeOf(userWith(['readAllCvs'], { consultant: true }))).toEqual({
-      name: RouteName.MyCv,
-    })
+  it('envoie tout utilisateur sur son accueil', () => {
+    expect(homeOf(userWith([], { consultant: true }))).toEqual({ name: RouteName.Home })
+    expect(homeOf(userWith(['readAllCvs']))).toEqual({ name: RouteName.Home })
   })
 
   it('impose d’abord le changement du mot de passe provisoire', () => {

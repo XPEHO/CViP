@@ -13,17 +13,25 @@ const name = ref('')
 const clientId = ref('')
 const origin = ref('master')
 const versionId = ref('')
-const person = computed(() => props.creation.consultant?.name ?? '')
+const isOpen = computed(() => props.creation.choosing || props.creation.consultant !== null)
+const title = computed(() =>
+  props.creation.choosing
+    ? 'Nouvelle version de CV'
+    : `Créer une version pour ${props.creation.consultant?.name ?? ''}`,
+)
 
+watch(isOpen, (open) => {
+  if (!open) return
+  name.value = ''
+  clientId.value = ''
+})
 watch(
-  () => props.creation.consultant,
-  (consultant) => {
-    if (!consultant) return
-    name.value = ''
-    clientId.value = ''
+  () => props.creation.versions,
+  (versions) => {
     origin.value = 'master'
-    versionId.value = props.creation.versions[0]?.id ?? ''
+    versionId.value = versions[0]?.id ?? ''
   },
+  { immediate: true },
 )
 
 /** Creates the version with what was typed. */
@@ -37,15 +45,25 @@ async function submit(): Promise<void> {
 </script>
 
 <template>
-  <ModalDialog
-    :open="creation.consultant !== null"
-    :title="`Créer une version pour ${person}`"
-    @close="creation.close"
-  >
+  <ModalDialog :open="isOpen" :title="title" @close="creation.close">
     <form :id="formId" class="creation" @submit.prevent="submit">
       <p v-if="creation.status" class="message message--error" role="alert">
         {{ creation.status.text }}
       </p>
+      <div v-if="creation.choosing" class="field">
+        <label :for="`${formId}-consultant`">Consultant</label>
+        <select
+          :id="`${formId}-consultant`"
+          required
+          :value="creation.consultant?.id ?? ''"
+          @change="creation.choose(($event.target as HTMLSelectElement).value)"
+        >
+          <option value="" disabled>Choisir</option>
+          <option v-for="person in creation.consultants" :key="person.id" :value="person.id">
+            {{ person.name }}
+          </option>
+        </select>
+      </div>
       <div class="field">
         <label :for="`${formId}-name`">Nom de la version</label>
         <input

@@ -8,6 +8,10 @@ const props = withDefaults(
   defineProps<{
     /** Text of the button. */
     label: string
+    /** Variant of the button, added to the plain one. */
+    buttonClass?: string
+    /** Accessible name of the button, when several on the page say the same; it starts with `label`. */
+    accessibleName?: string
     /** Sign drawn before the text. */
     icon?: Component
     /** Accessible name of the dialog and of its frame. */
@@ -15,7 +19,7 @@ const props = withDefaults(
     /** HTML page of the CV, or `null` when it could not be loaded (the page shows why). */
     load: () => Promise<string | null>
   }>(),
-  { icon: undefined },
+  { icon: undefined, buttonClass: undefined, accessibleName: undefined },
 )
 
 const button = ref<HTMLButtonElement | null>(null)
@@ -41,7 +45,13 @@ function close(): void {
 </script>
 
 <template>
-  <button ref="button" class="btn" type="button" @click="open">
+  <button
+    ref="button"
+    :class="['btn', buttonClass]"
+    type="button"
+    :aria-label="accessibleName"
+    @click="open"
+  >
     <component :is="icon" v-if="icon" aria-hidden="true" :size="16" />{{ label }}
   </button>
   <!-- Escape closes a modal dialog natively; `close` keeps the state in step. -->

@@ -9,8 +9,7 @@ import { reloadOnStaleChunk } from './stale-chunk'
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   routes: [
-    // Never displayed: the guard below sends the user to the home page of their role.
-    { path: '/', name: RouteName.Home, component: { render: () => null } },
+    { path: '/', name: RouteName.Home, component: () => import('../views/HomeView.vue') },
     {
       path: '/connexion',
       name: RouteName.Login,
@@ -192,7 +191,6 @@ router.beforeEach(async (to) => {
   if (session.user.must_change_password && to.name !== RouteName.ChangePassword) {
     return { name: RouteName.ChangePassword }
   }
-  if (to.name === RouteName.Home) return homeOf(session.user)
   if (!canOpen(session.user, to.meta.access)) return homeOf(session.user)
   return true
 })

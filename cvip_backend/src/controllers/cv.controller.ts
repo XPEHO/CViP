@@ -12,6 +12,7 @@ import {
   parseMasterCv,
   toConsultantResponse,
   toMasterCvResponse,
+  toOwnedVersionResponse,
   toResyncResponse,
   toVersionDiffResponse,
   toVersionResponse,
@@ -36,6 +37,7 @@ export interface CvController {
   handleSetCity: RequestHandler
   handleConfirmMasterCv: RequestHandler
   handlePreviewMasterCv: RequestHandler
+  handleListCurrentVersions: RequestHandler
   handleListVersions: RequestHandler
   handleCreateVersion: RequestHandler
   handleGetVersion: RequestHandler
@@ -110,6 +112,12 @@ export const createCvController = (service: CvService): CvController => ({
 
   handlePreviewMasterCv: async (req, res) => {
     sendCvHtml(res, await service.renderMasterCv(currentUser(req), getId(req)))
+  },
+
+  handleListCurrentVersions: async (req, res) => {
+    const compare = parseQueryBoolean(req.query.gaps, 'gaps') !== false
+    const versions = await service.listCurrentVersions(currentUser(req), compare)
+    res.json(versions.map(toOwnedVersionResponse))
   },
 
   handleListVersions: async (req, res) => {

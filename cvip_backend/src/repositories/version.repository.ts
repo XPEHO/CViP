@@ -1,7 +1,7 @@
 /** Access to the commercial versions of the consultants. */
 import { CV_DOCUMENT_FORMAT } from 'cvip_cv_render/document'
 import type { CvContact } from 'cvip_cv_render/document'
-import type { DataSource, EntityManager } from 'typeorm'
+import type { DataSource, EntityManager, SelectQueryBuilder } from 'typeorm'
 import { Consultant } from '../entities/Consultant.ts'
 import { CvVersion } from '../entities/CvVersion.ts'
 import { User } from '../entities/User.ts'
@@ -27,9 +27,22 @@ export type NewVersion = Pick<
 /** Version as listed: with the contents that tell whether it is outdated, without its layout. */
 export type VersionListItem = Omit<CvVersion, 'layout' | 'documentFormat'>
 
+/** Version listed outside its consultant by its name alone, without any content. */
+export interface VersionName extends Pick<CvVersion, 'id' | 'name' | 'status' | 'updatedAt'> {
+  client?: VersionListItem['client']
+  consultant: { id: string; firstName: string; lastName: string }
+}
+
+/** Version listed outside its consultant: with their name. */
+export interface OwnedVersionListItem extends VersionListItem, VersionName {}
+
 /** Persistence operations of the versions. */
 export interface VersionRepository {
   listByConsultant: (consultantId: string) => Promise<VersionListItem[]>
+  /** Versions not archived of the active consultants, the latest changed first. */
+  listCurrent: () => Promise<OwnedVersionListItem[]>
+  /** The same versions read without their contents. */
+  listCurrentNames: () => Promise<VersionName[]>
   findById: (id: string) => Promise<CvVersion | null>
   /** Whether the consultant is still active, read without a lock: the first check before a write. */
   consultantState: (consultantId: string) => Promise<ConsultantState>
@@ -68,13 +81,26 @@ const requireActiveClient = async (manager: EntityManager, id: string): Promise<
   if (!(await isClientActive(manager, id))) throw new VersionInvalidReferenceError()
 }
 
-/** Version with its client and the master content it is compared to. */
-const findWithClient = async (manager: EntityManager, id: string): Promise<CvVersion | null> => {
-  const version = await manager
-    .createQueryBuilder(CvVersion, 'v')
+/** Adds to a query on the versions `v` their client and the master content they are compared to. */
+const withClientAndSource = (query: SelectQueryBuilder<CvVersion>) =>
+  query
     .addSelect('v.sourceContent')
     .leftJoin('v.client', 'client')
     .addSelect(['client.id', 'client.name'])
+
+/** Narrows a query on the versions `v` to those of `listCurrent`, with their client and consultant. */
+const onlyCurrent = (query: SelectQueryBuilder<CvVersion>) =>
+  query
+    .innerJoinAndMapOne('v.consultant', Consultant, 'c', 'c.id = v.consultant_id AND c.active')
+    .leftJoin('v.client', 'client')
+    .addSelect(['client.id', 'client.name'])
+    .where("v.status <> 'archived'")
+    .orderBy('v.updatedAt', 'DESC')
+    .addOrderBy('v.id')
+
+/** Version with its client and the master content it is compared to. */
+const findWithClient = async (manager: EntityManager, id: string): Promise<CvVersion | null> => {
+  const version = await withClientAndSource(manager.createQueryBuilder(CvVersion, 'v'))
     .where('v.id = :id', { id })
     .getOne()
   return version && inCurrentFormat(version)
@@ -85,6 +111,19 @@ export const createVersionRepository = (dataSource: DataSource): VersionReposito
   const versions = dataSource.getRepository(CvVersion)
 
   return {
+    listCurrent: async () => {
+      const query = versions.createQueryBuilder('v').addSelect('v.sourceContent')
+      const list = await onlyCurrent(query).getMany()
+      return (list as (CvVersion & Pick<VersionName, 'consultant'>)[]).map(inCurrentFormat)
+    },
+
+    listCurrentNames: async () => {
+      const query = versions
+        .createQueryBuilder('v')
+        .select(['v.id', 'v.name', 'v.status', 'v.updatedAt'])
+      return (await onlyCurrent(query).getMany()) as (CvVersion & Pick<VersionName, 'consultant'>)[]
+    },
+
     listByConsultant: (consultantId) =>
       versions.find({
         select: {

@@ -12,6 +12,7 @@ import ReferentialFormDialog from '@/components/ReferentialFormDialog.vue'
 import ReferentialPage from '@/components/ReferentialPage.vue'
 import ReferentialTable from '@/components/ReferentialTable.vue'
 import SkillsToCheck from '@/components/SkillsToCheck.vue'
+import { useAsked } from '@/composables/useAsked'
 import { useDialogForm } from '@/composables/useDialogForm'
 import { useReferentialAdmin } from '@/composables/useReferentialAdmin'
 import { useToast } from '@/composables/useToast'
@@ -21,6 +22,7 @@ import { countOf, foldText } from '@/services/text'
 
 const {
   items,
+  loaded,
   status,
   refusal,
   pending,
@@ -69,6 +71,17 @@ onMounted(async () => {
 })
 
 const filter = ref('')
+useAsked(
+  (what, target) => {
+    if (what === 'nouveau') edit(null)
+    else if (what === 'classer') filter.value = 'none'
+    else if (target && items.value.some(({ id }) => id === target)) {
+      if (what === 'verifier') edit(target)
+      else if (what === 'fusionner') startMerge(target)
+    }
+  },
+  () => loaded.value,
+)
 /** Skills ticked to change their category together. */
 const selected = ref<string[]>([])
 /** Whether the window that changes the category of the ticked skills is open. */

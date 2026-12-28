@@ -107,9 +107,9 @@ a {
   }
 }
 
-// Focus is always visible (RGAA 10.7).
+// Focus is always visible (RGAA 10.7). A dark or light surface sets `--color-focus` for what it holds.
 :focus-visible {
-  outline: 3px solid var(--color-primary);
+  outline: 3px solid var(--color-focus, var(--color-primary));
   outline-offset: 2px;
 }
 
@@ -342,6 +342,7 @@ textarea {
     color: var(--color-primary-ink);
 
     &:hover {
+      border-color: var(--color-primary-line);
       background: #d3e4fb;
       color: var(--color-primary-ink);
     }
@@ -402,6 +403,7 @@ textarea {
     color: var(--color-danger);
 
     &:hover {
+      border-color: var(--color-danger-line);
       background: var(--color-danger-soft);
       color: var(--color-danger);
     }

@@ -19,6 +19,8 @@ export function useReferentialList<T extends { id: string }, V extends object>(
   const { status, pending, refusal, attempt } = useActionStatus()
   const toast = useToast()
   const items = shallowRef<T[]>([])
+  /** Whether the list was read once. */
+  const loaded = shallowRef(false)
   /** Item being edited in the window, `item` absent for a new one; `null` while it is closed. */
   const editing = shallowRef<{ item: T | null } | null>(null)
   const merging = shallowRef<T | null>(null)
@@ -26,6 +28,7 @@ export function useReferentialList<T extends { id: string }, V extends object>(
   /** Reloads the list. */
   async function load(): Promise<void> {
     items.value = await api.list()
+    loaded.value = true
   }
 
   /** Runs a write then reloads the list; after a failure the list is reloaded too, quietly, as it may have changed. */
@@ -92,6 +95,7 @@ export function useReferentialList<T extends { id: string }, V extends object>(
     refusal,
     pending,
     items,
+    loaded,
     editing,
     merging,
     write,

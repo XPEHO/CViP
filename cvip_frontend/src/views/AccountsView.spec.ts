@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
+import { createMemoryHistory, createRouter } from 'vue-router'
 import * as authApi from '@/api/auth/auth.api'
 import type { Account, Capability } from '@/api/auth/auth.api'
 import { ApiError } from '@/api/core/api-error'
@@ -48,6 +49,13 @@ function account(values: Partial<Account> = {}): Account {
 const ADMIN_RIGHTS: Capability[] = ['manageAccounts', 'assignRoles']
 const HR_RIGHTS: Capability[] = ['manageAccounts']
 
+/** Router of a page alone, which reads what the address asks of it. */
+const newRouter = () =>
+  createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/', component: { template: '<p />' } }],
+  })
+
 /** Mounts the page for the current user, attached to the document so that focus can be checked. */
 async function mountPage(rights: Capability[], accounts: Account[]) {
   vi.mocked(authApi.listAccounts).mockResolvedValue(accounts)
@@ -63,7 +71,7 @@ async function mountPage(rights: Capability[], accounts: Account[]) {
     capabilities: rights,
   }
   const wrapper = mount(AccountsView, {
-    global: { plugins: [pinia], stubs: { RouterLink: true } },
+    global: { plugins: [newRouter(), pinia], stubs: { RouterLink: true } },
     attachTo: document.body,
   })
   await flushPromises()
@@ -267,7 +275,9 @@ describe('AccountsView', () => {
       new ApiError('FORBIDDEN', 403, 'Action non autorisée pour votre rôle.'),
     )
     setActivePinia(createPinia())
-    const wrapper = mount(AccountsView, { global: { stubs: { RouterLink: true } } })
+    const wrapper = mount(AccountsView, {
+      global: { plugins: [newRouter()], stubs: { RouterLink: true } },
+    })
     await flushPromises()
 
     expect(wrapper.get('output').text()).toBe('Action non autorisée pour votre rôle.')

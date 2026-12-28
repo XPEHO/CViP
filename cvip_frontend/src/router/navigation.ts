@@ -6,6 +6,7 @@ import {
   Eye,
   FileUser,
   GraduationCap,
+  House,
   Library,
   Route,
   Send,
@@ -53,6 +54,11 @@ interface DeclaredGroup extends NavigationGroup {
 
 /** Every group of the navigation, in order. */
 const GROUPS: DeclaredGroup[] = [
+  {
+    title: null,
+    area: false,
+    entries: [{ name: RouteName.Home, label: 'Accueil', icon: House }],
+  },
   {
     title: null,
     area: false,
@@ -111,8 +117,9 @@ export function navigationFor(mayOpen: (name: RouteName) => boolean): Navigation
     entries: group.entries.filter(({ name }) => mayOpen(name)),
   })).filter(({ entries }) => entries.length > 0)
   const long = groups.flatMap(({ entries }) => entries).length >= HEADINGS_FROM
+  const areas = groups.filter(({ area }) => area).length
   return groups.map(({ title, area, entries }) => ({
-    title: area && !(long && groups.length > 1) ? null : title,
+    title: area && !(long && areas > 1) ? null : title,
     entries,
   }))
 }

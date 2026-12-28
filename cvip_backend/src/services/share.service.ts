@@ -5,6 +5,7 @@ import type { ShareLink, ShareRecipient } from '../entities/Share.ts'
 import type {
   AccessRequester,
   IssuedShare as StoredIssue,
+  LockedLink,
   NewRecipient,
   PendingAccessRequest,
   RecipientAccess,
@@ -133,6 +134,8 @@ export interface ShareService {
   ) => Promise<IssuedShare>
   revoke: (user: AuthUser, shareId: string) => Promise<void>
   revokeRecipient: (user: AuthUser, recipientId: string) => Promise<void>
+  /** Links locked by wrong passwords in the last day. */
+  listLocked: (user: AuthUser) => Promise<LockedLink[]>
   listRequests: (user: AuthUser) => Promise<PendingAccessRequest[]>
   /** Gives its author a link: until the date of the share they asked from, or for `expiresInDays` days of their own. */
   acceptRequest: (
@@ -309,6 +312,11 @@ export const createShareService = (
       assertCan(user, 'writeVersions')
       if (!(await shares.revokeRecipient(recipientId, user.id)))
         throw new ShareRecipientNotFoundError()
+    },
+
+    listLocked: async (user) => {
+      assertCan(user, 'writeVersions')
+      return shares.listLocked(inDays(-1))
     },
 
     listRequests: async (user) => {

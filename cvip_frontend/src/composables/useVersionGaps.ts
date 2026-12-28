@@ -8,6 +8,8 @@ import type { VersionDraft } from '@/services/version-draft'
 /** Differences of the version `id()`; its draft holds the decisions until they are saved. */
 export function useVersionGaps(id: () => string, draft: Ref<VersionDraft | null>) {
   const read = ref<DiffSection[]>([])
+  /** Whether the differences have been read, found or not. */
+  const loaded = ref(false)
 
   // On its own: typing changes the draft, not its decisions, and must not draw the differences again.
   const decided = computed(() => draft.value?.settled)
@@ -28,6 +30,7 @@ export function useVersionGaps(id: () => string, draft: Ref<VersionDraft | null>
   /** Reads the differences of the version as saved, when it has some. */
   async function load(outdated: boolean | undefined): Promise<void> {
     read.value = outdated ? await getVersionDiff(id()) : []
+    loaded.value = true
   }
 
   /** Leaves out the differences whose decision has just been saved. */
@@ -55,11 +58,11 @@ export function useVersionGaps(id: () => string, draft: Ref<VersionDraft | null>
     }
   }
 
-  /** Draft that keeps its own side of a difference. */
-  const keep = (current: VersionDraft, gap: string): VersionDraft => ({
+  /** Draft that keeps its own side of some differences. */
+  const keep = (current: VersionDraft, ids: string[]): VersionDraft => ({
     ...current,
-    settled: [...current.settled, gap],
+    settled: [...current.settled, ...ids],
   })
 
-  return { sections, count, load, forget, take, keep }
+  return { sections, count, loaded, load, forget, take, keep }
 }

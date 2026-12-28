@@ -8,7 +8,11 @@ import type {
   CvRepository,
   StoredCv,
 } from '../repositories/cv.repository.ts'
-import type { VersionListItem, VersionRepository } from '../repositories/version.repository.ts'
+import type {
+  VersionName,
+  VersionListItem,
+  VersionRepository,
+} from '../repositories/version.repository.ts'
 import { ForbiddenError } from './auth.errors.ts'
 import { assertCan, assertCanRead } from './auth.service.ts'
 import type { AuthUser } from './auth.service.ts'
@@ -52,6 +56,9 @@ export interface VersionDraft {
   content?: CvContent
   layout?: CvLayout
 }
+
+/** Master CVs read together when the versions of every consultant are compared to theirs. */
+const MASTERS_AT_ONCE = 4
 
 /** Whether the client keeps what it received: a sent or archived version no longer changes. */
 const isLocked = (version: Pick<CvVersion, 'status'>) =>
@@ -177,6 +184,14 @@ export interface CvService {
   /** Declares still accurate the master CV last changed at `updatedAt`; returns the date of the confirmation. */
   confirmMasterCv: (user: AuthUser, consultantId: string, updatedAt: Date) => Promise<Date>
   renderMasterCv: (user: AuthUser, consultantId: string) => Promise<string>
+  /**
+   * Versions not archived of every active consultant. With `compare`, `gaps` counts what a draft or ready one has yet
+   * to take or keep, which reads the master CV of each consultant.
+   */
+  listCurrentVersions: (
+    user: AuthUser,
+    compare: boolean,
+  ) => Promise<(VersionName & { gaps?: number })[]>
   /** Versions of a consultant, each with whether it is outdated. */
   listVersions: (
     user: AuthUser,
@@ -360,6 +375,29 @@ export const createCvService = (
       assertCanRead(user, consultantId)
       const { content } = await loadCv(consultantId)
       return rendering.page({ content, layout: rendering.defaultLayout }, {})
+    },
+
+    listCurrentVersions: async (user, compare) => {
+      assertCan(user, 'writeVersions')
+      if (!compare) return versions.listCurrentNames()
+      const list = await versions.listCurrent()
+      const ids = [
+        ...new Set(list.filter((v) => !isLocked(v)).map(({ consultantId }) => consultantId)),
+      ]
+      const masters = new Map<string, CvContent>()
+      // A few at a time: each reading holds a connection of the pool for as long as it lasts.
+      for (let start = 0; start < ids.length; start += MASTERS_AT_ONCE) {
+        await Promise.all(
+          ids.slice(start, start + MASTERS_AT_ONCE).map(async (id) => {
+            masters.set(id, (await loadCv(id)).content)
+          }),
+        )
+      }
+      return list.map((version) => {
+        const master = isLocked(version) ? undefined : masters.get(version.consultantId)
+        const sections = master ? diffVersion(master, version) : []
+        return { ...version, gaps: sections.reduce((sum, { entries }) => sum + entries.length, 0) }
+      })
     },
 
     listVersions: async (user, consultantId) => {

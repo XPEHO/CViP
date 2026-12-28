@@ -1,23 +1,33 @@
 <script setup lang="ts">
-/** Shared layout: skip link, folding side bar (bottom bar on a phone) with the navigation of the user, their account menu, and the current view. */
+/** Shared layout: skip link, folding side bar (bottom bar on a phone) with the search, « Créer », the navigation of the user and their account menu, and the current view. */
 import PasswordDialog from '@/components/PasswordDialog.vue'
-import { computed, ref, watch } from 'vue'
+import { computed, ref, useTemplateRef, watch } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
-import { ArrowLeftRight, LogOut, Menu, PanelLeftClose, PanelLeftOpen } from '@lucide/vue'
+import {
+  ArrowLeftRight,
+  FileText,
+  LogOut,
+  Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Plus,
+  Search,
+} from '@lucide/vue'
 import { ROLE_LABELS } from '@/api/auth/auth.api'
 import ActionMenu from '@/components/ActionMenu.vue'
 import type { MenuAction } from '@/components/ActionMenu.vue'
+import NewVersionHost from '@/components/NewVersionHost.vue'
 import PersonAvatar from '@/components/PersonAvatar.vue'
+import SearchPalette from '@/components/SearchPalette.vue'
 import ToastMessage from '@/components/ToastMessage.vue'
 import { useAnnouncer } from '@/composables/useAnnouncer'
+import { useCreateActions } from '@/composables/useCreateActions'
 import { useStoredFlag } from '@/composables/useStoredFlag'
 import { canOpen } from '@/router/home'
 import { currentOf, navigationFor } from '@/router/navigation'
 import { RouteName } from '@/router/route-name'
-import { countOf } from '@/services/text'
-import { useAccessRequestsStore } from '@/stores/access-requests'
-import { useDeclaredMissionsStore } from '@/stores/declared-missions'
-import { useSkillReviewsStore } from '@/stores/skill-reviews'
+import type { HomeSource } from '@/services/home'
+import { useHomeStore } from '@/stores/home'
 import { useSessionStore } from '@/stores/session'
 
 const session = useSessionStore()
@@ -48,51 +58,25 @@ const navigation = computed(() => {
 })
 const entries = computed(() => navigation.value.flatMap((group) => group.entries))
 
-/** Lists waiting for a decision, by the entry whose page shows them. */
-const waiting = [
-  {
-    page: RouteName.Shares,
-    list: useAccessRequestsStore(),
-    needs: 'writeVersions',
-    words: ['demande d’accès', 'demandes d’accès'],
-  },
-  {
-    page: RouteName.Missions,
-    list: useDeclaredMissionsStore(),
-    needs: 'manageProjects',
-    words: ['mission à créer', 'missions à créer'],
-  },
-  {
-    page: RouteName.Referentials,
-    list: useSkillReviewsStore(),
-    needs: 'writeReferentials',
-    words: ['compétence à vérifier', 'compétences à vérifier'],
-  },
-] as const
-/** Whether the menu of the user has this entry. */
-const hasEntry = (page: RouteName): boolean => entries.value.some(({ name }) => name === page)
-// Read again on each page, for a count that follows what clients and colleagues do; the page of a list reads it
-// itself.
-for (const { page, list, needs } of waiting) {
-  watch(
-    () => [hasEntry(page) && session.can(needs), route.name],
-    ([answers, shown]) => {
-      // Only a reminder: the page of the list says why it could not be read.
-      if (!answers) list.clear()
-      else if (shown !== page) list.load().catch(() => undefined)
-    },
-    { immediate: true },
-  )
+// The counter of « Accueil »: the home page reads its own tasks, the other pages keep the number up to date.
+const home = useHomeStore()
+/** Pages that read one of the lists of the home page themselves. */
+const OWN_LIST: Partial<Record<RouteName, HomeSource>> = {
+  [RouteName.Shares]: 'requests',
+  [RouteName.SkillsReferential]: 'reviews',
 }
-/** List shown on the page of an entry. */
-const waitingOn = (name: RouteName) => waiting.find(({ page }) => page === name)
-/** Number of things to deal with on the page of an entry. */
-const countFor = (name: RouteName): number => waitingOn(name)?.list.items.length ?? 0
+watch(
+  () => [session.user?.id, session.user?.must_change_password, route.name] as const,
+  ([id, , shown]) => {
+    if (!id) home.clear()
+    else if (shown && shown !== RouteName.Home) home.load({ except: OWN_LIST[shown as RouteName] })
+  },
+  { immediate: true },
+)
+/** Number of things waiting, on the entry that lists them. */
+const countFor = (name: RouteName): number => (name === RouteName.Home ? home.tasks.length : 0)
 /** What the number says, read after the name of the entry. */
-const countText = (name: RouteName): string => {
-  const [one, many] = waitingOn(name)?.words ?? ['', '']
-  return countOf(countFor(name), one, many)
-}
+const countText = (name: RouteName): string => `${countFor(name)} à traiter`
 /** Name of an entry followed by its number, for a button that shows neither in full. */
 const labelOf = (label: string, name: RouteName): string =>
   countFor(name) ? `${label}, ${countText(name)}` : label
@@ -107,8 +91,6 @@ const barEntries = computed(() =>
 const moreEntries = computed(() => entries.value.slice(barEntries.value.length))
 /** Whether the current page is one of the entries that only « Tout » gives. */
 const currentInMore = computed(() => moreEntries.value.some(({ name }) => currentOf(name, route)))
-/** Entry of « Tout » that has things to deal with, which the bar would hide. */
-const waitingInMore = computed(() => moreEntries.value.find(({ name }) => countFor(name)))
 /** Every entry, for the « Tout » menu of the bottom bar. */
 const allEntries = computed<MenuAction[]>(() =>
   entries.value.map(({ name, label, icon }) => ({
@@ -116,6 +98,16 @@ const allEntries = computed<MenuAction[]>(() =>
     icon,
     run: () => router.push({ name }),
   })),
+)
+
+const creations = useCreateActions()
+const palette = useTemplateRef<InstanceType<typeof SearchPalette>>('palette')
+/** Whether there is something to search: not while the password is still the provisional one. */
+const searches = computed(() => !!session.user && !session.user.must_change_password)
+
+/** Versions of « Récents »: the last two changed, for a commercial. */
+const recent = computed(() =>
+  session.user?.roles.includes('commercial') ? (home.data.versions?.slice(0, 2) ?? []) : [],
 )
 
 const userName = computed(() => session.user?.name ?? session.user?.email ?? '')
@@ -158,6 +150,27 @@ const accountActions = computed<MenuAction[]>(() => [
       <RouterLink :to="{ name: RouteName.Home }" class="brand" aria-label="CViP, accueil">
         <img :src="logoUrl" alt="" width="52" height="31" />
       </RouterLink>
+      <button
+        v-if="searches"
+        type="button"
+        class="sidebar__search"
+        :title="folded ? 'Rechercher' : 'Rechercher (Ctrl K)'"
+        @click="palette?.open($event.currentTarget as HTMLElement)"
+      >
+        <Search aria-hidden="true" :size="20" />
+        <span class="sidebar__label">Rechercher</span>
+        <kbd class="sidebar__text" aria-hidden="true">Ctrl K</kbd>
+      </button>
+      <ActionMenu
+        v-if="creations.length"
+        label="Créer"
+        :actions="creations"
+        button-class="sidebar__create"
+        :wide="session.can('writeVersions')"
+      >
+        <Plus aria-hidden="true" :size="20" />
+        <span class="sidebar__label">Créer</span>
+      </ActionMenu>
       <nav v-if="entries.length" class="sidebar__nav" aria-label="Navigation principale">
         <template v-for="(group, i) in navigation" :key="i">
           <p v-if="group.title" class="sidebar__title sidebar__text">{{ group.title }}</p>
@@ -182,6 +195,18 @@ const accountActions = computed<MenuAction[]>(() => [
           </RouterLink>
         </template>
       </nav>
+      <div v-if="recent.length" class="sidebar__recent sidebar__text">
+        <p>Récents</p>
+        <RouterLink
+          v-for="version in recent"
+          :key="version.id"
+          :to="{ name: RouteName.Version, params: { id: version.id } }"
+          :title="version.name"
+        >
+          <FileText aria-hidden="true" :size="16" />
+          <span>{{ version.name }}</span>
+        </RouterLink>
+      </div>
       <div class="sidebar__foot">
         <ActionMenu :label="accountLabel" :actions="accountActions" button-class="sidebar__user">
           <PersonAvatar :name="userName" size="small" />
@@ -205,6 +230,15 @@ const accountActions = computed<MenuAction[]>(() => [
       <RouterLink :to="{ name: RouteName.Home }" class="brand" aria-label="CViP, accueil">
         <img :src="logoUrl" alt="" width="52" height="31" />
       </RouterLink>
+      <button
+        v-if="searches"
+        type="button"
+        class="topbar__search"
+        aria-label="Rechercher"
+        @click="palette?.open($event.currentTarget as HTMLElement)"
+      >
+        <Search aria-hidden="true" :size="22" />
+      </button>
       <ActionMenu label="Mon compte" :actions="accountActions" button-class="topbar__user">
         <PersonAvatar :name="userName" size="small" />
       </ActionMenu>
@@ -238,18 +272,12 @@ const accountActions = computed<MenuAction[]>(() => [
       </RouterLink>
       <ActionMenu
         v-if="moreEntries.length"
-        :label="waitingInMore ? labelOf('Tout le menu', waitingInMore.name) : 'Tout le menu'"
+        label="Tout le menu"
         :actions="allEntries"
         :button-class="['bottombar__entry', { 'bottombar__entry--current': currentInMore }]"
       >
         <Menu aria-hidden="true" :size="20" />
         <span>Tout</span>
-        <span
-          v-if="waitingInMore"
-          class="count"
-          :data-count="countFor(waitingInMore.name)"
-          aria-hidden="true"
-        />
       </ActionMenu>
     </nav>
   </div>
@@ -260,6 +288,13 @@ const accountActions = computed<MenuAction[]>(() => [
     @changed="changingPassword = false"
     @close="changingPassword = false"
   />
+  <SearchPalette
+    v-if="searches"
+    ref="palette"
+    :pages="entries"
+    @password="changingPassword = true"
+  />
+  <NewVersionHost v-if="session.can('writeVersions')" />
   <ToastMessage />
   <p class="visually-hidden" aria-live="polite">
     <span :key="announcement.id">{{ announcement.text }}</span>
@@ -336,10 +371,7 @@ $phone: 56.25rem;
 .topbar {
   background: var(--color-nav);
   color: var(--color-on-nav);
-
-  :focus-visible {
-    outline-color: var(--color-on-nav-strong);
-  }
+  --color-focus: var(--color-on-nav-strong);
 }
 
 .sidebar {
@@ -357,6 +389,100 @@ $phone: 56.25rem;
 
   @media (width <= $phone) {
     display: none;
+  }
+
+  // The search, then « Créer », which the menu component draws.
+  &__search,
+  :deep(.sidebar__create) {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 0.6875rem;
+    width: 100%;
+    min-height: 2.625rem;
+    padding: 0 0.6875rem;
+    border-radius: 0.5625rem;
+    font: inherit;
+    font-weight: 600;
+    text-align: left;
+    white-space: nowrap;
+    cursor: pointer;
+
+    svg {
+      flex: none;
+    }
+  }
+
+  &__search {
+    border: 1px solid var(--color-nav-line);
+    background: none;
+    color: #c9d5ef;
+
+    &:hover {
+      background: var(--color-nav-hover);
+      color: var(--color-on-nav-strong);
+    }
+
+    kbd {
+      margin-left: auto;
+      color: var(--color-on-nav-muted);
+      font: 600 0.75rem var(--font-family);
+    }
+  }
+
+  :deep(.sidebar__create) {
+    margin-top: 0.25rem;
+    border: 0;
+    background: var(--color-surface);
+    color: var(--color-nav);
+    font-weight: 800;
+
+    &:hover {
+      background: #dfeaff;
+    }
+  }
+
+  &__recent {
+    display: grid;
+    // Without it, a long name widens the column past the bar instead of being cut.
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.0625rem;
+    margin-top: 1rem;
+
+    p {
+      margin: 0;
+      padding: 0 0.6875rem 0.25rem;
+      color: var(--color-on-nav-muted);
+      font-size: 0.8125rem;
+    }
+
+    a {
+      display: flex;
+      align-items: center;
+      gap: 0.6875rem;
+      min-height: 2.125rem;
+      padding: 0 0.6875rem;
+      border-radius: 0.5625rem;
+      color: inherit;
+      font-size: 0.875rem;
+      font-weight: 500;
+      text-decoration: none;
+
+      &:hover {
+        background: var(--color-nav-hover);
+        color: var(--color-on-nav-strong);
+      }
+
+      svg {
+        flex: none;
+      }
+
+      span {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+    }
   }
 
   &__nav {
@@ -473,9 +599,9 @@ $phone: 56.25rem;
   margin-left: auto;
   padding: 0 0.375rem;
   border-radius: 0.6875rem;
-  background: var(--color-warning-soft);
-  color: var(--color-warning);
-  font-size: 0.75rem;
+  background: var(--color-surface);
+  color: var(--color-nav);
+  font-size: 0.8125rem;
   font-weight: 800;
   line-height: 1.375rem;
   text-align: center;
@@ -491,11 +617,15 @@ $phone: 56.25rem;
     right: 0;
   }
 
+  // On the white bar of a phone, red stands out.
   .bottombar & {
     position: absolute;
-    top: 0.125rem;
+    top: 0.1875rem;
     left: calc(50% + 0.375rem);
     margin: 0;
+    background: var(--color-danger);
+    color: var(--color-surface);
+    font-size: 0.75rem;
   }
 }
 
@@ -525,8 +655,11 @@ $phone: 56.25rem;
     }
   }
 
-  .sidebar__nav a {
+  .sidebar__nav a,
+  .sidebar__search,
+  :deep(.sidebar__create) {
     position: relative;
+    flex: none;
     justify-content: center;
     width: 2.875rem;
     padding: 0;
@@ -556,9 +689,11 @@ $phone: 56.25rem;
 
   .brand {
     align-self: center;
+    margin-right: auto;
     padding: 0.375rem 0;
   }
 
+  &__search,
   :deep(.topbar__user) {
     display: grid;
     place-items: center;
@@ -567,6 +702,7 @@ $phone: 56.25rem;
     padding: 0;
     border: 0;
     background: none;
+    color: inherit;
     font: inherit;
     cursor: pointer;
   }

@@ -60,6 +60,18 @@ export interface AccessRequest extends SharedVersion {
   share: { id: string; expires_at: string; ended: boolean }
 }
 
+/** Personal link locked by wrong passwords in the last day. */
+export interface LockedLink extends SharedVersion {
+  recipient_id: string
+  recipient_name: string
+  /** Client of the version, `null` for none. */
+  client: VersionSummary['client']
+  locked_at: string
+}
+
+/** Links locked recently, the latest first. */
+export const listLockedLinks = (): Promise<LockedLink[]> => request('/shares/locked')
+
 /** Filters of the list of shares; without `include_ended`, only those still open. */
 export interface ShareFilters {
   q?: string

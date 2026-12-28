@@ -169,43 +169,10 @@ test.describe('Missions', () => {
     })
   })
 
-  test('crée la mission ajoutée par un consultant, avec son client', async ({ page }) => {
-    const calls = await open(page, 'commercial', {
-      'GET /missions/declared': { json: [declared] },
-      'POST /missions/declared/:id/mission': { status: 201, json: { id: 'j1' } },
-    })
-    await expect(
-      page.getByText('Camille Exemple a ajouté une mission en cours chez Groupe Fictif'),
-    ).toBeVisible()
-    await page.getByRole('button', { name: /^Créer la mission de Camille/ }).click()
-    const dialog = page.getByRole('dialog', { name: 'Créer la mission' })
-    await expect(dialog.getByText(/Ce client sera créé avec ce seul nom/)).toBeVisible()
-    await dialog.getByLabel('Nom du projet').fill('Socle')
-    await expectNoA11yViolations(page)
-    await dialog.getByRole('button', { name: 'Créer la mission' }).click()
+  test('laisse à l’accueil les missions ajoutées par les consultants', async ({ page }) => {
+    await open(page, 'commercial', { 'GET /missions/declared': { json: [declared] } })
 
-    await expect(page.getByText('Mission créée et reliée au CV du consultant')).toBeVisible()
-    expect(calls.find((call) => call.method === 'POST')?.body).toMatchObject({
-      client_id: null,
-      project_id: null,
-      project_name: 'Socle',
-      role: 'Testeuse',
-    })
-  })
-
-  test('ignore une mission ajoutée, puis revient sur ce choix', async ({ page }) => {
-    let dismissed = false
-    await open(page, 'commercial', {
-      'GET /missions/declared': () => ({ json: dismissed ? [] : [declared] }),
-      'PATCH /missions/declared/:id': ({ body }) => {
-        dismissed = (body as { dismissed: boolean }).dismissed
-        return { status: 200 }
-      },
-    })
-    await page.getByRole('button', { name: /^Ignorer la mission de Camille/ }).click()
-
+    await expect(page.getByRole('rowheader').first()).toBeVisible()
     await expect(page.getByRole('heading', { name: 'À traiter' })).toHaveCount(0)
-    await page.getByRole('button', { name: 'Annuler' }).click()
-    await expect(page.getByRole('heading', { name: 'À traiter' })).toBeVisible()
   })
 })

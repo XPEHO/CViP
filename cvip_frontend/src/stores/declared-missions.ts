@@ -1,4 +1,4 @@
-/** Store of the running missions added by the consultants: listed on the page of the missions, counted in the menu. */
+/** Store of the running missions added by the consultants: listed on the home page, counted in the menu. */
 import { defineStore } from 'pinia'
 import { listDeclaredMissions } from '@/api/missions/missions.api'
 import { useWaitingList } from './waiting-list'

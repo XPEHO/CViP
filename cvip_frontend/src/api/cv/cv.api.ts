@@ -137,6 +137,23 @@ export interface VersionSummary {
   updated_at: string
 }
 
+/** Version listed outside its consultant, with their name. */
+export interface OwnedVersion extends Pick<
+  VersionSummary,
+  'id' | 'client' | 'name' | 'status' | 'updated_at'
+> {
+  consultant: { id: string; first_name: string; last_name: string }
+  /** Differences with the master CV still to take or keep; none for a version already sent. */
+  gaps: number
+}
+
+/** Versions not archived of every consultant, the latest changed first. */
+export const listCurrentVersions = (): Promise<OwnedVersion[]> => request('/versions')
+
+/** The same versions without their differences, which the server then has no master CV to read for. */
+export const listVersionNames = (): Promise<Omit<OwnedVersion, 'gaps'>[]> =>
+  request('/versions?gaps=false')
+
 /** Commercial version of a CV. */
 export interface CvVersion extends VersionSummary {
   /** Only given when a version is read: `false` once its consultant was deactivated, no write is accepted then. */

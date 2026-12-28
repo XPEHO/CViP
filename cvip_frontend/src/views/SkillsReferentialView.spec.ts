@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { createMemoryHistory, createRouter } from 'vue-router'
 import { createPinia, setActivePinia } from 'pinia'
 import type { Skill } from '@/api/referentials/skills.api'
 import * as skillsApi from '@/api/referentials/skills.api'
@@ -44,11 +45,18 @@ const SKILLS = [
   skill({ id: 's5', name: 'Cobol', active: false }),
 ]
 
+/** Router of a page alone, which reads what the address asks of it. */
+const newRouter = () =>
+  createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/', component: { template: '<p />' } }],
+  })
+
 /** Mounts the tab in the page, so that its windows and menus work. */
 async function mountPage() {
   const wrapper = mount(SkillsReferentialView, {
     attachTo: document.body,
-    global: { stubs: { RouterLink: true } },
+    global: { plugins: [newRouter()], stubs: { RouterLink: true } },
   })
   await flushPromises()
   return wrapper
@@ -172,7 +180,7 @@ describe('SkillsReferentialView', () => {
   it('met en tête les compétences à vérifier, avec leur auteur, et les valide à l’enregistrement', async () => {
     api.list.mockResolvedValue([skill({ needs_review: true })])
     vi.mocked(skillsApi.listSkillsToReview).mockResolvedValue([
-      { id: 's1', name: 'React', author_name: 'Camille Exemple' },
+      { id: 's1', name: 'React', author_name: 'Camille Exemple', author_consultant_id: null },
     ])
     const wrapper = await mountPage()
 

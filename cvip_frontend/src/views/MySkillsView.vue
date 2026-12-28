@@ -9,6 +9,7 @@ import CvPage from '@/components/CvPage.vue'
 import SkillCategory from '@/components/SkillCategory.vue'
 import SkillSearch from '@/components/SkillSearch.vue'
 import SortableList from '@/components/SortableList.vue'
+import { useAsked } from '@/composables/useAsked'
 import { useCvDraft } from '@/composables/useCvDraft'
 import { useSkillLevels } from '@/composables/useSkillLevels'
 import { useToast } from '@/composables/useToast'
@@ -56,6 +57,16 @@ const citedText = (skill: CvSkill): string | null => {
   const use = usage.value.get(skillKey(skill.name))
   return use ? usageText(use) : null
 }
+
+// « Créer » sends here to type a skill.
+useAsked(
+  async (what) => {
+    if (what !== 'ajouter') return
+    await nextTick()
+    document.getElementById('skill-search')?.focus()
+  },
+  () => cv.draft.value !== null,
+)
 
 /** Saves a change of the CV; `done` says it, with « Annuler ». */
 async function apply(change: (content: CvContent) => CvContent, done?: string): Promise<void> {

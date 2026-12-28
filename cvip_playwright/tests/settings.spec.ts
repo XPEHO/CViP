@@ -34,6 +34,6 @@ test.describe('réglages', () => {
   test('les RH n’ont pas accès aux réglages', async ({ page }) => {
     await openAs(page, user('hr'), { 'GET /consultants': { json: [] } }, '/reglages')
 
-    await expect(page).toHaveURL(/\/consultants$/)
+    await expect(page).toHaveURL(/:\d+\/$/)
   })
 })

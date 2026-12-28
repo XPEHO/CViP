@@ -29,6 +29,7 @@ async function mountLogin(address = '/connexion') {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
+      { path: '/', name: RouteName.Home, component: stub },
       { path: '/connexion', name: RouteName.Login, component: LoginView },
       { path: '/mon-cv', name: RouteName.MyCv, component: stub },
       { path: '/mot-de-passe', name: RouteName.ChangePassword, component: stub },
@@ -62,7 +63,7 @@ describe('LoginView', () => {
     await signIn(wrapper)
 
     expect(authApi.login).toHaveBeenCalledWith('camille@example.org', 'secret')
-    expect(router.currentRoute.value.name).toBe(RouteName.MyCv)
+    expect(router.currentRoute.value.name).toBe(RouteName.Home)
   })
 
   it('revient à la page demandée avant la connexion', async () => {

@@ -150,6 +150,48 @@ Fonctionnalité: Projets et missions
       """
     Alors je reçois l’erreur "FORBIDDEN" avec le statut 403
 
+  Plan du Scénario: La vue des missions montre qui est en mission
+    Soit je suis connecté en tant que "consultant"
+    Quand je lis "/auth/me"
+    Et je mémorise la réponse sous le nom "camille"
+    Soit je suis connecté en tant qu’administrateur
+    Et l'élément "client" est créé sur "/clients" avec le corps :
+      """
+      { "name": "{tag} Transports" }
+      """
+    Et l'élément "projet" est créé sur "/projects" avec le corps :
+      """
+      { "client_id": "{id:client}", "name": "{tag} Billetterie", "start_on": "2020-01-01" }
+      """
+    Et l'élément "affectation" est créé sur "/projects/{id:projet}/missions" avec le corps :
+      """
+      {
+        "consultant_id": "{item:camille.consultant_id}",
+        "role": "Testeuse",
+        "occupancy": 100,
+        "start_on": "2020-01-01"
+      }
+      """
+    Soit je suis connecté en tant que "<rôle>"
+    Quand je lis "/missions"
+    Alors je reçois le statut 200
+    Et la vue des missions montre le consultant "{item:camille.consultant_id}" sur le projet "projet"
+
+    Exemples:
+      | rôle       |
+      | commercial |
+      | manager    |
+
+  Plan du Scénario: La vue des missions est refusée au consultant et aux RH
+    Soit je suis connecté en tant que "<rôle>"
+    Quand je lis "/missions"
+    Alors je reçois l’erreur "FORBIDDEN" avec le statut 403
+
+    Exemples:
+      | rôle       |
+      | consultant |
+      | RH         |
+
   Scénario: Le consultant ajoute une mission en cours, que le commercial crée
     Soit je suis connecté en tant que "consultant"
     Quand je lis "/auth/me"
