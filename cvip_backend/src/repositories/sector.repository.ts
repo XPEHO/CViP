@@ -9,6 +9,7 @@ const spec: ReferentialSpec<Sector> = {
   table: 'sector',
   searchColumns: ['name_fr', 'name_en'],
   orderBy: (alias) => [`lower(${alias}.name_fr)`],
+  countsUse: true,
 }
 
 /** Moves the CVs, experiences and clients of `sourceId` to `targetId`; raw SQL because conflicting rows must be merged. */

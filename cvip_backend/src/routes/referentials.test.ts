@@ -72,10 +72,11 @@ const post = async (path: string, body: object, expectedStatus = 201) => {
 
 describe('référentiel de compétences', () => {
   test('crée une compétence en normalisant les espaces', async () => {
-    const skill = await post('/skills', { name: `  ${tag}   Vue  3 `, category: 'Front' })
+    const front = await post('/skill-categories', { name: `${tag} Front` })
+    const skill = await post('/skills', { name: `  ${tag}   Vue  3 `, category_id: front.id })
     assert.equal(skill.name, `${tag} Vue 3`)
     assert.equal(skill.kind, 'technical')
-    assert.equal(skill.category, 'Front')
+    assert.equal(skill.category, `${tag} Front`)
     assert.equal(skill.active, true)
     assert.equal(skill.merged_into_id, null)
 

@@ -14,6 +14,10 @@ const skill = (name: string, values: Partial<CvSkill> = {}): CvSkill => ({
   ...values,
 })
 
+/** Skill in a category of the referential, known by its identifier and its current name. */
+const inCategory = (name: string, categoryId: string, category: string): CvSkill =>
+  skill(name, { categoryId, category })
+
 /** Mission of the given company and start date. */
 const experience = (
   company: string,
@@ -214,6 +218,91 @@ describe('takeGaps', () => {
     assert.deepEqual(taken.layout.featuredCategories, ['Front-end'])
     assert.deepEqual(taken.removedCategories, ['Back-end', 'Data'])
   })
+
+  test('une catégorie renommée garde sa tuile sous son nouveau nom', () => {
+    const source = content({
+      skills: [inCategory('Vue', 'c1', 'Front'), inCategory('React', 'c1', 'Front')],
+    })
+    const master = content({
+      skills: [inCategory('Vue', 'c1', 'Web'), inCategory('React', 'c1', 'Web')],
+    })
+    const layout = { ...LAYOUT, featuredCategories: ['Front'] }
+    const taken = takeAll(master, source, source, layout)
+    assert.deepEqual(taken.layout.featuredCategories, ['Web'])
+    assert.deepEqual(taken.removedCategories, [])
+  })
+
+  test('une catégorie fusionnée dans une autre quitte les tuiles', () => {
+    const source = content({
+      skills: [inCategory('Vue', 'c1', 'Front'), inCategory('Go', 'c2', 'Back')],
+    })
+    const master = content({
+      skills: [inCategory('Vue', 'c2', 'Back'), inCategory('Go', 'c2', 'Back')],
+    })
+    const layout = { ...LAYOUT, featuredCategories: ['Front', 'Back'] }
+    const taken = takeAll(master, source, source, layout)
+    assert.deepEqual(taken.layout.featuredCategories, ['Back'])
+    assert.deepEqual(taken.removedCategories, ['Front'])
+  })
+
+  /**
+   * Takes the differences one at a time, as the button of each gap does; `saved` saves between two, which puts the
+   * gap taken into the source.
+   */
+  const takeOneByOne = (master: CvContent, source: CvContent, layout: CvLayout, saved: boolean) => {
+    let held = source
+    let version = { content: source, layout }
+    let removed: string[] = []
+    for (let id: string | undefined = idsOf(master, held, version.content)[0]; id;) {
+      const taken = takeGaps(master, held, version, [id])
+      removed = [...removed, ...taken.removedCategories]
+      version = { content: taken.content, layout: taken.layout }
+      if (saved) held = JSON.parse(JSON.stringify(settleGaps(master, held, [id]))) as CvContent
+      id = idsOf(master, held, version.content).find((next) => next !== id)
+    }
+    return { ...version, removed }
+  }
+
+  for (const saved of [false, true]) {
+    const when = saved ? 'avec' : 'sans'
+
+    test(`une catégorie renommée reprise écart par écart, ${when} enregistrement, garde sa tuile à sa place`, () => {
+      const source = content({
+        skills: [
+          inCategory('Vue', 'c1', 'Front'),
+          inCategory('Java', 'c2', 'Back'),
+          inCategory('Kotlin', 'c2', 'Back'),
+          inCategory('Jira', 'c3', 'Outils'),
+        ],
+      })
+      const master = content({
+        skills: source.skills.map((s) =>
+          s.categoryId === 'c2' ? { ...s, category: 'Backend' } : s,
+        ),
+      })
+      const layout = { ...LAYOUT, featuredCategories: ['Front', 'Back', 'Outils'] }
+      const taken = takeOneByOne(master, source, layout, saved)
+      assert.deepEqual(taken.layout.featuredCategories, ['Front', 'Backend', 'Outils'])
+      assert.deepEqual(taken.removed, [])
+    })
+
+    test(`une catégorie fusionnée reprise écart par écart, ${when} enregistrement, quitte les tuiles`, () => {
+      const source = content({
+        skills: [
+          inCategory('Vue', 'c1', 'Front'),
+          inCategory('Nuxt', 'c1', 'Front'),
+          inCategory('Go', 'c2', 'Back'),
+        ],
+      })
+      const master = content({
+        skills: source.skills.map((s) => ({ ...s, categoryId: 'c2', category: 'Back' })),
+      })
+      const layout = { ...LAYOUT, featuredCategories: ['Front'] }
+      const taken = takeOneByOne(master, source, layout, saved)
+      assert.deepEqual(taken.layout.featuredCategories, [])
+      assert.deepEqual(taken.removed, ['Front'])
+    })
+  }
 
   test('refuse un écart qui n’existe pas ou plus', () => {
     const source = content()

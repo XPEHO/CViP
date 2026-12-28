@@ -40,32 +40,12 @@ describe('auth.api', () => {
       { method: 'POST' },
     ],
     [
-      'setAccountActive',
-      () => api.setAccountActive('u1', false),
+      'updateAccount',
+      () => api.updateAccount('u1', { email: 'camille@example.org', phone: null }),
       '/users/u1',
-      { method: 'PATCH', body: JSON.stringify({ active: false }) },
+      { method: 'PATCH', body: JSON.stringify({ email: 'camille@example.org', phone: null }) },
     ],
-    [
-      'updateAccountRoles',
-      () => api.updateAccountRoles('u1', ['consultant'], { first_name: 'Camille' }),
-      '/users/u1',
-      {
-        method: 'PATCH',
-        body: JSON.stringify({ roles: ['consultant'], first_name: 'Camille' }),
-      },
-    ],
-    [
-      'updateAccountRoles sans noms',
-      () => api.updateAccountRoles('u1', ['hr']),
-      '/users/u1',
-      { method: 'PATCH', body: JSON.stringify({ roles: ['hr'] }) },
-    ],
-    [
-      'updateAccountContact',
-      () => api.updateAccountContact('u1', { name: 'Dominique Exemple', phone: null }),
-      '/users/u1',
-      { method: 'PATCH', body: JSON.stringify({ name: 'Dominique Exemple', phone: null }) },
-    ],
+    ['listRights', () => api.listRights(), '/users/permissions'],
   ]
 
   it.each(calls)('%s appelle la bonne route', async (_name, call, path, init) => {

@@ -43,6 +43,24 @@ export class User {
   })
   consultantName!: string | null
 
+  /** First name on the consultant record of the account; `null` for an account without one. */
+  @VirtualColumn({
+    type: 'text',
+    // Read with the accounts only, not on each authenticated request.
+    select: false,
+    query: (alias) => `SELECT c.first_name FROM consultant c WHERE c.id = ${alias}.consultant_id`,
+  })
+  firstName!: string | null
+
+  /** Last name on the consultant record of the account; `null` for an account without one. */
+  @VirtualColumn({
+    type: 'text',
+    // Read with the accounts only, not on each authenticated request.
+    select: false,
+    query: (alias) => `SELECT c.last_name FROM consultant c WHERE c.id = ${alias}.consultant_id`,
+  })
+  lastName!: string | null
+
   @Column({ name: 'must_change_password', type: 'boolean' })
   mustChangePassword!: boolean
 

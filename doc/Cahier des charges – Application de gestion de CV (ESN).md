@@ -96,10 +96,10 @@ L'application s'articule autour de cinq modules ; le principe central est un **C
 
 ### 3.5 Administration
 
-1. Gestion des comptes et des rôles ; authentification propre à l'application (e-mail + mot de passe), indépendante du SSO de l'entreprise : le compte est créé par un RH ou un administrateur, qui obtient un mot de passe provisoire généré par l'application et le transmet lui-même à l'utilisateur ; celui-ci doit le changer à la première connexion. En cas d'oubli, un RH ou un administrateur réinitialise le mot de passe de la même façon. L'application n'envoie aucun e-mail.
+1. Gestion des comptes et des rôles ; authentification propre à l'application (e-mail + mot de passe), indépendante du SSO de l'entreprise : le compte est créé par un RH ou un administrateur, qui obtient un mot de passe provisoire généré par l'application et le transmet lui-même à l'utilisateur ; celui-ci doit le changer à la première connexion. En cas d'oubli, un RH ou un administrateur réinitialise le mot de passe de la même façon. L'application n'envoie aucun e-mail. Un RH ou un administrateur peut corriger l'e-mail, qui est l'identifiant de connexion.
 2. Gestion des référentiels : compétences, catégories de compétences, niveaux, certifications, secteurs. Les catégories forment une liste gérée par les RH et les administrateurs ; elles se renomment et se fusionnent, et ne se suppriment que vides.
 3. Gestion des modèles de CV (HTML/CSS) et de la charte graphique.
-4. Désactivation d'un consultant qui quitte l'ESN, avec règles de conservation et d'anonymisation.
+4. Désactivation d'un consultant qui quitte l'ESN, avec règles de conservation et d'anonymisation. La durée de conservation, en jours, est réglée par l'administrateur (30 jours au départ) et annoncée à la désactivation ; aucune suppression n'est automatique.
 5. Journal d'audit des actions sensibles (partages, consultations, exports, suppressions).
 
 ## 4. Modèle de données

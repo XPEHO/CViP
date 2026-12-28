@@ -104,6 +104,9 @@ test.describe('Missions', () => {
       /Nadia Test/,
     ])
     await expect(page.getByRole('link', { name: 'Disponible, sans mission' })).toBeVisible()
+    await expect(page.getByRole('list', { name: 'Couleurs' })).toContainText(
+      'Se termine dans les 8 semaines',
+    )
     await expect(page.getByRole('link', { name: /se termine bientôt/ })).toHaveCount(1)
     const [viewport, width] = await page.evaluate<number[]>(
       '[innerWidth, document.documentElement.scrollWidth]',

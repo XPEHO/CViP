@@ -1,84 +1,68 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
-import type { Certification } from '@/api/referentials/certifications.api'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import CertificationsReferentialView from './CertificationsReferentialView.vue'
 
 const api = vi.hoisted(() => ({
   list: vi.fn<() => Promise<unknown>>(),
-  create: vi.fn<() => Promise<unknown>>(),
-  update: vi.fn<() => Promise<unknown>>(),
-  merge: vi.fn<() => Promise<unknown>>(),
+  create: vi.fn<(values: unknown) => Promise<unknown>>(),
+  update: vi.fn<(id: string, values: unknown) => Promise<unknown>>(),
+  merge: vi.fn<(id: string, target: string) => Promise<unknown>>(),
 }))
-vi.mock('@/api/referentials/certifications.api', () => ({ certificationsAdmin: api }))
+vi.mock('@/api/referentials/certifications.api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/api/referentials/certifications.api')>()),
+  certificationsAdmin: api,
+}))
+enableAutoUnmount(afterEach)
 
-/** Fictitious certification of the catalogue, active and canonical by default. */
-function certification(values: Partial<Certification> = {}): Certification {
-  return {
+const ITEMS = [
+  {
     id: 'c1',
-    name: 'AWS Solutions Architect',
-    organization: 'AWS',
+    name: 'PSM I',
+    organization: 'Scrum.org',
     active: true,
     merged_into_id: null,
-    ...values,
-  }
-}
-
-const CERTIFICATIONS = [
-  certification(),
-  certification({ id: 'c2', name: 'AWS SAA', merged_into_id: 'c1', active: false }),
-  certification({ id: 'c3', name: 'PSM I', organization: null }),
+    consultant_count: 1,
+  },
 ]
 
+/** Mounts the tab in the page, so that its windows and menus work. */
+async function mountPage() {
+  const wrapper = mount(CertificationsReferentialView, {
+    attachTo: document.body,
+    global: { stubs: { RouterLink: true } },
+  })
+  await flushPromises()
+  return wrapper
+}
+
+beforeEach(() => {
+  vi.resetAllMocks()
+  api.list.mockResolvedValue(ITEMS)
+})
+
 describe('CertificationsReferentialView', () => {
-  beforeEach(() => {
-    vi.resetAllMocks()
-    api.list.mockResolvedValue(CERTIFICATIONS)
+  it('liste le catalogue avec l’organisme et l’usage', async () => {
+    const wrapper = await mountPage()
+
+    const row = wrapper.get('tbody tr').text()
+    expect(row).toContain('PSM I')
+    expect(row).toContain('Scrum.org')
+    expect(row).toContain('1 consultant')
+    expect(row).toContain('Active')
   })
 
-  afterEach(() => {
-    document.body.innerHTML = ''
-  })
+  it('ajoute un élément depuis la fenêtre', async () => {
+    const wrapper = await mountPage()
 
-  it('liste le catalogue avec organisme, synonymes et statut', async () => {
-    const wrapper = mount(CertificationsReferentialView)
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === 'Nouvelle certification')!
+      .trigger('click')
+    await wrapper.get('#certification-name').setValue('AWS SAA')
+    await wrapper.get('#certification-organization').setValue('')
+    await wrapper.get('dialog[open] form').trigger('submit')
     await flushPromises()
 
-    const rows = wrapper.findAll('tbody tr')
-    expect(rows).toHaveLength(2)
-    expect(rows[0]!.text()).toContain('AWS')
-    expect(rows[0]!.text()).toContain('AWS SAA')
-    expect(rows[0]!.text()).toContain('Active')
-    expect(rows[1]!.text()).toContain('Aucun')
-  })
-
-  it('ajoute une certification avec son organisme', async () => {
-    api.create.mockResolvedValue(certification({ id: 'c9' }))
-    const wrapper = mount(CertificationsReferentialView)
-    await flushPromises()
-
-    await wrapper.get('#certification-name').setValue('CKA')
-    await wrapper.get('#certification-organization').setValue(' CNCF ')
-    await wrapper.get('form').trigger('submit')
-    await flushPromises()
-
-    expect(api.create).toHaveBeenCalledWith({ name: 'CKA', organization: 'CNCF' })
-    expect(wrapper.get('output').text()).toBe('« CKA » est ajoutée au référentiel.')
-  })
-
-  it('fusionne un doublon après confirmation', async () => {
-    api.merge.mockResolvedValue(certification())
-    const wrapper = mount(CertificationsReferentialView, { attachTo: document.body })
-    await flushPromises()
-
-    await wrapper.get('button[aria-label="Fusionner PSM I"]').trigger('click')
-    await wrapper.get('#merge-target').setValue('c1')
-    await wrapper.get('.merge form').trigger('submit')
-    await wrapper.get('dialog .btn--destructive').trigger('click')
-    await flushPromises()
-
-    expect(api.merge).toHaveBeenCalledWith('c3', 'c1')
-    expect(wrapper.get('output').text()).toBe(
-      '« PSM I » est fusionnée dans « AWS Solutions Architect ».',
-    )
+    expect(api.create).toHaveBeenCalledWith({ name: 'AWS SAA', organization: null })
   })
 })

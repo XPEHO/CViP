@@ -283,18 +283,6 @@ watch(() => props.id, load, { immediate: true })
 </template>
 
 <style scoped lang="scss">
-.crumbs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  font-size: 0.875rem;
-
-  a {
-    color: var(--color-primary);
-    font-weight: 700;
-  }
-}
-
 .client {
   color: inherit;
 }

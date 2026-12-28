@@ -27,9 +27,9 @@ describe('freshestDate', () => {
 })
 
 describe('isStale', () => {
-  it('signale un CV non mis à jour depuis au moins le nombre de mois donné', () => {
-    expect(isStale('2026-05-27T12:00:00Z', NOW, 6)).toBe(true)
-    expect(isStale('2026-05-28T12:00:00Z', NOW, 6)).toBe(false)
+  it('signale un CV non mis à jour depuis au moins le nombre de jours donné', () => {
+    expect(isStale('2026-05-31T12:00:00Z', NOW, 180)).toBe(true)
+    expect(isStale('2026-06-01T12:00:00Z', NOW, 180)).toBe(false)
   })
 })
 

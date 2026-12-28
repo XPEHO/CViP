@@ -77,6 +77,10 @@ export async function mockApi(page: Page, routes: MockRoutes): Promise<RecordedC
     // Both counted by the menu on every page of the sales team.
     'GET /access-requests': { json: [] },
     'GET /missions/declared': { json: [] },
+    // Counted by the menu of who manages the referentials.
+    'GET /skills/to-review': { json: [] },
+    'GET /settings': { json: { stale_after_days: 180, retention_days: 30 } },
+    'GET /skill-categories': { json: [] },
     ...routes,
   }
   const compiled = Object.entries(withSession).map(([key, handler]) => ({

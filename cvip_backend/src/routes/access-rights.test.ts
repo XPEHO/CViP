@@ -224,6 +224,7 @@ describe('droits sur les CV, les versions et les comptes', () => {
       'manageProjects',
       'readMissions',
       'writeReferentials',
+      'manageSettings',
     ])
   })
 

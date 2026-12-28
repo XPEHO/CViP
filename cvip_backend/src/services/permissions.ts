@@ -21,6 +21,8 @@ export const PERMISSIONS = {
   readMissions: ['commercial', 'manager', 'admin'],
   /** Create, edit, merge and disable referential items (any signed-in user reads them). */
   writeReferentials: ['hr', 'admin'],
+  /** Change the settings of the application (any signed-in user reads them). */
+  manageSettings: ['admin'],
 } as const satisfies Record<string, readonly UserRole[]>
 
 /** Capability of the access table. */
@@ -36,3 +38,10 @@ export const can = (user: { roles: readonly UserRole[] }, capability: Capability
 /** Capabilities of a user, as sent to the frontend so it never repeats the table. */
 export const capabilitiesOf = (user: { roles: readonly UserRole[] }): Capability[] =>
   CAPABILITIES.filter((capability) => can(user, capability))
+
+/** Every right and the roles that hold it, for the screen that shows them. */
+export const rightsByRole = (): { capability: Capability | 'editOwnCv'; roles: UserRole[] }[] => [
+  // Not a capability: a consultant edits their own CV because it is theirs.
+  { capability: 'editOwnCv', roles: ['consultant'] },
+  ...CAPABILITIES.map((capability) => ({ capability, roles: [...PERMISSIONS[capability]] })),
+]

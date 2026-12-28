@@ -1,22 +1,36 @@
-/** Skill repository: raw SQL exceptions to move references and to search by name; suggestions carry their use. */
+/** Skill repository: raw SQL exceptions to move references and to search by name. */
+import { In, IsNull } from 'typeorm'
 import type { DataSource, EntityManager } from 'typeorm'
 import { Consultant } from '../entities/Consultant.ts'
-import { CvSkillRow, MasterCv } from '../entities/MasterCv.ts'
 import { Skill } from '../entities/Skill.ts'
+import { User } from '../entities/User.ts'
 import { createMergeOperations, createReferentialRepository } from './referential.repository.ts'
 import type { MergeableReferentialRepository, ReferentialSpec } from './referential.repository.ts'
 import { moveSkillLinks } from './skill-links.ts'
 
-/** Suggested skill, with the number of active consultants who declared it on their CV. */
-export type SkillSuggestion = Skill & { consultantCount: number }
+/** What a skill created from a typed name starts with. */
+export interface NewSkill {
+  categoryId?: string | null
+  createdBy?: string
+  needsReview?: boolean
+}
+
+/** Skill waiting for a check, with the name of who created it. */
+export interface SkillToReview {
+  id: string
+  name: string
+  authorName: string | null
+}
 
 /** Skill repository, with resolution of a free-text entry to the canonical item. */
 export interface SkillRepository extends MergeableReferentialRepository<Skill> {
-  suggest: (q: string, limit: number) => Promise<SkillSuggestion[]>
   /** Canonical item matching a name (its own name or the name of a merged item). */
   findCanonicalByName: (name: string) => Promise<Skill | null>
   /** Creates the skill if the name is free; returns `null` if it already exists (even concurrently). */
-  insertIfAbsent: (name: string) => Promise<Skill | null>
+  insertIfAbsent: (name: string, values?: NewSkill) => Promise<Skill | null>
+  /** Skills waiting for a check, the oldest first. */
+  listToReview: () => Promise<SkillToReview[]>
+  setCategory: (ids: string[], categoryId: string | null) => Promise<void>
 }
 
 const spec: ReferentialSpec<Skill> = {
@@ -24,6 +38,7 @@ const spec: ReferentialSpec<Skill> = {
   table: 'skill',
   searchColumns: ['name'],
   orderBy: (alias) => [`lower(${alias}.name)`],
+  countsUse: true,
 }
 
 /** Moves the usages of `sourceId` to `targetId`; raw SQL because conflicting rows must be merged. */
@@ -68,26 +83,6 @@ export const createSkillRepository = (dataSource: DataSource): SkillRepository =
     ...base,
     ...merge,
 
-    suggest: async (q, limit) => {
-      const items = await merge.suggest(q, limit)
-      if (items.length === 0) return []
-      // Merged duplicates have no row left in `cv_skill`, and a CV holds a skill once.
-      const counts = await dataSource
-        .getRepository(CvSkillRow)
-        .createQueryBuilder('cs')
-        .innerJoin(MasterCv, 'cv', 'cv.id = cs.cv_id')
-        .innerJoin(Consultant, 'c', 'c.id = cv.consultant_id AND c.active')
-        .select('cs.skill_id', 'skill_id')
-        .addSelect('count(*)::int', 'count')
-        .where('cs.skill_id IN (:...ids)', { ids: items.map((item) => item.id) })
-        .groupBy('cs.skill_id')
-        .getRawMany<{ skill_id: string; count: number }>()
-      const bySkill = new Map(counts.map((row) => [row.skill_id, row.count]))
-      return items.map((item) =>
-        Object.assign(item, { consultantCount: bySkill.get(item.id) ?? 0 }),
-      )
-    },
-
     // Raw SQL exception: join on the canonical item (its own name or a merged name).
     findCanonicalByName: async (name) => {
       const rows: { id: string }[] = await dataSource.query(
@@ -99,12 +94,33 @@ export const createSkillRepository = (dataSource: DataSource): SkillRepository =
       return rows[0] ? base.findById(rows[0].id) : null
     },
 
-    insertIfAbsent: async (name) => {
+    setCategory: async (ids, categoryId) => {
+      // A merged duplicate is listed nowhere: only the canonical items take the category.
+      if (ids.length > 0)
+        await dataSource
+          .getRepository(Skill)
+          .update({ id: In(ids), mergedIntoId: IsNull() }, { categoryId })
+    },
+
+    listToReview: () =>
+      dataSource
+        .getRepository(Skill)
+        .createQueryBuilder('s')
+        .leftJoin(User, 'u', 'u.id = s.createdBy')
+        .leftJoin(Consultant, 'c', 'c.id = u.consultantId')
+        .select('s.id', 'id')
+        .addSelect('s.name', 'name')
+        .addSelect(`coalesce(u.name, c.first_name || ' ' || c.last_name, u.email)`, 'authorName')
+        .where('s.needsReview AND s.active AND s.mergedIntoId IS NULL')
+        .orderBy('s.createdAt')
+        .getRawMany<SkillToReview>(),
+
+    insertIfAbsent: async (name, values = {}) => {
       const result = await dataSource
         .createQueryBuilder()
         .insert()
         .into(Skill)
-        .values({ name })
+        .values({ name, ...values })
         .orIgnore()
         .returning('id')
         .execute()

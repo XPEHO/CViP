@@ -9,6 +9,8 @@ const props = withDefaults(
     open: boolean
     title: string
     layout?: 'center' | 'wide' | 'side'
+    /** Only its own buttons leave the window: what it shows or asks cannot be had again. */
+    persistent?: boolean
   }>(),
   { layout: 'center' },
 )
@@ -30,6 +32,7 @@ const asked = ref(false)
 
 /** Leaves the window, or first asks about what was typed. */
 async function dismiss(): Promise<void> {
+  if (props.persistent) return
   if (!touched) {
     emit('close')
     return
@@ -120,6 +123,10 @@ async function sync(open: boolean): Promise<void> {
 function onNativeClose(): void {
   // The event comes late: the window may have been opened again since.
   if (!props.open || dialog.value?.open) return
+  if (props.persistent) {
+    dialog.value?.showModal()
+    return
+  }
   if (!touched) {
     emit('close')
     return
@@ -150,6 +157,7 @@ onBeforeUnmount(() => document.removeEventListener('click', onClick, true))
     <div class="dialog__head">
       <h2 :id="titleId">{{ title }}</h2>
       <button
+        v-if="!persistent"
         type="button"
         class="btn btn--icon"
         aria-label="Fermer"

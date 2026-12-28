@@ -13,8 +13,9 @@ import { clientAddressOf, getId } from '../mappers/http.mapper.ts'
 import { currentUser } from '../middleware/auth.middleware.ts'
 import { clearSessionCookie, setSessionCookie } from '../middleware/session-cookie.ts'
 import { mayManageAccount } from '../services/auth.service.ts'
+import { assertCan } from '../services/auth.service.ts'
 import type { AuthService, AuthUser } from '../services/auth.service.ts'
-import { capabilitiesOf } from '../services/permissions.ts'
+import { capabilitiesOf, rightsByRole } from '../services/permissions.ts'
 
 /** HTTP handlers of the authentication and accounts. */
 export interface AuthController {
@@ -23,6 +24,7 @@ export interface AuthController {
   handleChangePassword: RequestHandler
   handleLogout: RequestHandler
   handleListAccounts: RequestHandler
+  handleListRights: RequestHandler
   handleCreateAccount: RequestHandler
   handleResetPassword: RequestHandler
   handleUpdateAccount: RequestHandler
@@ -66,6 +68,11 @@ export const createAuthController = (service: AuthService): AuthController => ({
 
   handleListAccounts: async (req, res) => {
     res.json((await service.listAccounts(currentUser(req))).map((user) => accountJson(req, user)))
+  },
+
+  handleListRights: (req, res) => {
+    assertCan(currentUser(req), 'manageAccounts')
+    res.json(rightsByRole())
   },
 
   // The temporary password is returned once: HR passes it on to the user, no e-mail is sent.

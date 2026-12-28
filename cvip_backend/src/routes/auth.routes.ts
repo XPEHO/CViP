@@ -30,6 +30,7 @@ export const createAuthRouters = (service: AuthService) => {
     /** Account management (rights checked by the service). */
     accountRouter: Router()
       .get('/users', controller.handleListAccounts)
+      .get('/users/permissions', controller.handleListRights)
       .post('/users', controller.handleCreateAccount)
       .post('/users/:id/reset-password', controller.handleResetPassword)
       .patch('/users/:id', controller.handleUpdateAccount),

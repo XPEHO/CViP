@@ -9,6 +9,8 @@ export interface Sector {
   name_en: string | null
   active: boolean
   merged_into_id: string | null
+  /** Active consultants who have it on their master CV. */
+  consultant_count: number
 }
 
 /** Editable values of a sector. */

@@ -1,4 +1,5 @@
 /** Services of the application, built from a data source, the secrets and the renderer: `createApp` and the scripts receive them. */
+import type { AuthUser } from './services/auth.service.ts'
 import { DEFAULT_LAYOUT } from 'cvip_cv_render/document'
 import type { DataSource } from 'typeorm'
 import { config } from './config/env.ts'
@@ -11,7 +12,9 @@ import { createDeclaredMissionRepository } from './repositories/declared-mission
 import { createMissionRepository } from './repositories/mission.repository.ts'
 import { createProjectRepository } from './repositories/project.repository.ts'
 import { createSectorRepository } from './repositories/sector.repository.ts'
+import { createSettingRepository } from './repositories/setting.repository.ts'
 import { createShareRepository } from './repositories/share.repository.ts'
+import { createSkillCategoryRepository } from './repositories/skill-category.repository.ts'
 import { createSkillLevelRepository } from './repositories/skill-level.repository.ts'
 import { createSkillRepository } from './repositories/skill.repository.ts'
 import { createUserRepository } from './repositories/user.repository.ts'
@@ -30,8 +33,12 @@ import { createProjectService } from './services/project.service.ts'
 import type { ProjectService } from './services/project.service.ts'
 import { createMergeableReferentialService } from './services/referential.service.ts'
 import type { MergeableReferentialService } from './services/referential.service.ts'
+import { createSettingService } from './services/setting.service.ts'
+import type { SettingService } from './services/setting.service.ts'
 import { createShareService } from './services/share.service.ts'
 import type { ShareRendering, ShareService } from './services/share.service.ts'
+import { createSkillCategoryService } from './services/skill-category.service.ts'
+import type { SkillCategoryService } from './services/skill-category.service.ts'
 import { createSkillLevelService } from './services/skill-level.service.ts'
 import type { SkillLevelService } from './services/skill-level.service.ts'
 import { createSkillService } from './services/skill.service.ts'
@@ -58,6 +65,7 @@ const loadRenderer = () => (renderer ??= import('cvip_cv_render'))
 export interface AppServices {
   auth: AuthService
   skills: SkillService
+  skillCategories: SkillCategoryService
   skillLevels: SkillLevelService
   sectors: MergeableReferentialService<Sector>
   certifications: MergeableReferentialService<Certification>
@@ -67,6 +75,7 @@ export interface AppServices {
   projects: ProjectService
   missions: MissionService
   declaredMissions: DeclaredMissionService
+  settings: SettingService
   /** Rejects when the database does not answer. */
   pingDatabase: () => Promise<unknown>
 }
@@ -98,7 +107,7 @@ export const createServices = (dataSource: DataSource): AppServices => {
   const versions = createVersionRepository(dataSource)
   const cv = createCvService(createCvRepository(dataSource), versions, {
     // A skill typed in a CV is resolved (or created) in the referential.
-    resolveSkill: async (name) => (await skills.resolve(name)).skill.id,
+    resolveSkill: async (name, author) => (await skills.resolve(name, author)).skill.id,
     rendering: {
       defaultLayout: DEFAULT_LAYOUT,
       ...cvRendering,
@@ -128,11 +137,11 @@ export const createServices = (dataSource: DataSource): AppServices => {
     },
   })
   /** Skills of the names typed on a project, each once (two names may be merged into one skill). */
-  const resolveSkills = async (names: string[]) => {
+  const resolveSkills = async (names: string[], author: AuthUser) => {
     const keys = names.map((name) => name.toLowerCase())
     // Resolved in parallel, two spellings of a new skill would compete: the first one typed is kept.
     const spellings = names.filter((_, i) => keys.indexOf(keys[i] ?? '') === i)
-    const resolved = await Promise.all(spellings.map((name) => skills.resolve(name)))
+    const resolved = await Promise.all(spellings.map((name) => skills.resolve(name, author)))
     return [...new Set(resolved.map(({ skill }) => skill.id))]
   }
   const missionRepository = createMissionRepository(dataSource)
@@ -144,6 +153,7 @@ export const createServices = (dataSource: DataSource): AppServices => {
   return {
     auth,
     skills,
+    skillCategories: createSkillCategoryService(createSkillCategoryRepository(dataSource)),
     skillLevels: createSkillLevelService(createSkillLevelRepository(dataSource)),
     sectors: createMergeableReferentialService(createSectorRepository(dataSource)),
     certifications: createMergeableReferentialService(createCertificationRepository(dataSource)),
@@ -156,6 +166,7 @@ export const createServices = (dataSource: DataSource): AppServices => {
       createDeclaredMissionRepository(dataSource),
       projects,
     ),
+    settings: createSettingService(createSettingRepository(dataSource)),
     pingDatabase: () => dataSource.query('SELECT 1'),
   }
 }

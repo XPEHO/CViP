@@ -22,6 +22,7 @@ import type { ProjectSummary } from '@/api/projects/projects.api'
 import DeclaredMissionCard from '@/components/DeclaredMissionCard.vue'
 import DeclaredMissionDialog from '@/components/DeclaredMissionDialog.vue'
 import MissionDialog from '@/components/MissionDialog.vue'
+import MissionLegend from '@/components/MissionLegend.vue'
 import MissionTimeline from '@/components/MissionTimeline.vue'
 import SegmentedChoice from '@/components/SegmentedChoice.vue'
 import { useActionStatus } from '@/composables/useActionStatus'
@@ -210,6 +211,7 @@ onMounted(() => attempt(load))
           </select>
         </div>
       </div>
+      <MissionLegend :weeks="weeks" :by-client="grouping === 'client'" />
       <MissionTimeline
         v-if="rows.length"
         :rows="rows"

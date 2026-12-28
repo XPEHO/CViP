@@ -206,6 +206,86 @@ const extraPaths: Json = {
       },
     },
   },
+  '/skills/to-review': {
+    get: {
+      tags: ['Compétences'],
+      summary: 'Compétences à vérifier, avec leur auteur',
+      responses: { 200: { description: 'Liste', ...json(array(ref('SkillToReview'))) } },
+    },
+  },
+  '/skills/category': {
+    put: {
+      tags: ['Compétences'],
+      summary: 'Donne une catégorie à plusieurs compétences',
+      requestBody: { required: true, ...json(ref('CategoryAssignment')) },
+      responses: { 204: { description: 'Catégorie donnée' }, 400: validation },
+    },
+  },
+  '/skill-categories': {
+    get: {
+      tags: ['Catégories'],
+      summary: 'Catégories, dans l’ordre des listes de choix',
+      responses: { 200: { description: 'Liste', ...json(array(ref('SkillCategory'))) } },
+    },
+    post: {
+      tags: ['Catégories'],
+      summary: 'Création, après les autres',
+      requestBody: { required: true, ...json(ref('SkillCategoryInput')) },
+      responses: {
+        201: { description: 'Créée', ...json(ref('SkillCategory')) },
+        400: validation,
+        409: conflict(['SKILL_CATEGORY_DUPLICATE']),
+      },
+    },
+  },
+  '/skill-categories/order': {
+    put: {
+      tags: ['Catégories'],
+      summary: 'Ordonne toutes les catégories',
+      requestBody: { required: true, ...json(ref('OrderRequest')) },
+      responses: {
+        200: { description: 'Liste', ...json(array(ref('SkillCategory'))) },
+        400: validation,
+      },
+    },
+  },
+  '/skill-categories/{id}': {
+    patch: {
+      tags: ['Catégories'],
+      summary: 'Renomme',
+      parameters: [idParam],
+      requestBody: { required: true, ...json(ref('SkillCategoryInput')) },
+      responses: {
+        200: { description: 'Modifiée', ...json(ref('SkillCategory')) },
+        400: validation,
+        404: notFound('SKILL_CATEGORY'),
+        409: conflict(['SKILL_CATEGORY_DUPLICATE']),
+      },
+    },
+    delete: {
+      tags: ['Catégories'],
+      summary: 'Supprime une catégorie vide',
+      parameters: [idParam],
+      responses: {
+        204: { description: 'Supprimée' },
+        404: notFound('SKILL_CATEGORY'),
+        409: conflict(['SKILL_CATEGORY_NOT_EMPTY']),
+      },
+    },
+  },
+  '/skill-categories/{id}/merge': {
+    post: {
+      tags: ['Catégories'],
+      summary: 'Déplace les compétences dans une autre catégorie et supprime celle-ci',
+      parameters: [idParam],
+      requestBody: { required: true, ...json(ref('MergeRequest')) },
+      responses: {
+        200: { description: 'Catégorie conservée', ...json(ref('SkillCategory')) },
+        400: validation,
+        404: notFound('SKILL_CATEGORY'),
+      },
+    },
+  },
   '/skill-levels/order': {
     put: {
       tags: ['Niveaux'],
@@ -367,6 +447,21 @@ const mergeable: Json = {
 }
 
 const schemas: Json = {
+  Settings: {
+    type: 'object',
+    properties: {
+      stale_after_days: {
+        type: 'integer',
+        minimum: 1,
+        description: 'Jours après lesquels un CV est à mettre à jour',
+      },
+      retention_days: {
+        type: 'integer',
+        minimum: 1,
+        description: 'Jours de conservation prévus des données d’un consultant désactivé',
+      },
+    },
+  },
   Error: {
     type: 'object',
     required: ['code', 'message'],
@@ -393,13 +488,48 @@ const schemas: Json = {
     required: ['ids'],
     properties: { ids: { type: 'array', minItems: 1, uniqueItems: true, items: uuid } },
   },
-  ResolveRequest: { type: 'object', required: ['name'], properties: { name: { type: 'string' } } },
+  ResolveRequest: {
+    type: 'object',
+    required: ['name'],
+    properties: {
+      name: { type: 'string' },
+      category_id: { ...nullable(uuid), description: 'Catégorie, retenue à la création seulement' },
+    },
+  },
+  SkillToReview: {
+    type: 'object',
+    properties: { id: uuid, name: { type: 'string' }, author_name: nullable({ type: 'string' }) },
+  },
+  CategoryAssignment: {
+    type: 'object',
+    required: ['ids', 'category_id'],
+    properties: { ids: array(uuid), category_id: nullable(uuid) },
+  },
+  SkillCategory: {
+    type: 'object',
+    properties: {
+      id: uuid,
+      name: { type: 'string' },
+      name_en: nullable({ type: 'string' }),
+      skill_count: { type: 'integer' },
+    },
+  },
+  SkillCategoryInput: {
+    type: 'object',
+    properties: { name: { type: 'string' }, name_en: nullable({ type: 'string' }) },
+  },
   Skill: {
     type: 'object',
     properties: {
       ...mergeable,
+      consultant_count: {
+        type: 'integer',
+        description: 'Consultants actifs qui l’ont sur leur CV',
+      },
       name: { type: 'string' },
+      needs_review: { type: 'boolean', description: 'En attente de la vérification des RH' },
       kind: { type: 'string', enum: ['technical', 'functional'] },
+      category_id: nullable(uuid),
       category: nullable({ type: 'string' }),
     },
   },
@@ -424,7 +554,8 @@ const schemas: Json = {
     properties: {
       name: { type: 'string' },
       kind: { type: 'string', enum: ['technical', 'functional'] },
-      category: nullable({ type: 'string' }),
+      needs_review: { type: 'boolean' },
+      category_id: nullable(uuid),
       active: { type: 'boolean' },
     },
   },
@@ -452,6 +583,10 @@ const schemas: Json = {
     type: 'object',
     properties: {
       ...mergeable,
+      consultant_count: {
+        type: 'integer',
+        description: 'Consultants actifs qui l’ont sur leur CV',
+      },
       name_fr: { type: 'string' },
       name_en: nullable({ type: 'string' }),
     },
@@ -469,6 +604,10 @@ const schemas: Json = {
     type: 'object',
     properties: {
       ...mergeable,
+      consultant_count: {
+        type: 'integer',
+        description: 'Consultants actifs qui l’ont sur leur CV',
+      },
       name: { type: 'string' },
       organization: nullable({ type: 'string' }),
     },
@@ -520,6 +659,8 @@ const schemas: Json = {
       email: { type: 'string' },
       ...accountContact,
       roles: array(ref('Role')),
+      first_name: nullable({ type: 'string' }),
+      last_name: nullable({ type: 'string' }),
       consultant_id: nullable(uuid),
       active: { type: 'boolean' },
       must_change_password: { type: 'boolean' },
@@ -553,14 +694,19 @@ const schemas: Json = {
       ...accountContact,
     },
   },
+  Right: {
+    type: 'object',
+    properties: { capability: { type: 'string' }, roles: array(ref('Role')) },
+  },
   AccountUpdate: {
     type: 'object',
     description: 'Au moins un champ ; null efface le nom ou le téléphone.',
     properties: {
+      email: { type: 'string', format: 'email', description: 'Identifiant de connexion' },
       active: { type: 'boolean' },
       roles: { ...array(ref('Role')), minItems: 1, uniqueItems: true },
-      first_name: { type: 'string', description: 'Pour ajouter le rôle consultant' },
-      last_name: { type: 'string', description: 'Pour ajouter le rôle consultant' },
+      first_name: { type: 'string', description: 'Fiche du consultant' },
+      last_name: { type: 'string', description: 'Fiche du consultant' },
       ...accountContact,
     },
   },
@@ -1215,7 +1361,9 @@ const withAccess = (access: Access, operation: Json): Json => {
 
 /** Access of the referential operations: reads for every session, writes for the referential writers. */
 const referentialAccess = (path: string, method: string): Access =>
-  method === 'get' || path === '/skills/resolve' ? 'session' : 'writeReferentials'
+  path !== '/skills/to-review' && (method === 'get' || path === '/skills/resolve')
+    ? 'session'
+    : 'writeReferentials'
 
 /** Applies `access` to every operation of the referential paths. */
 const withReferentialAccess = (paths: Json): Json =>
@@ -1317,6 +1465,13 @@ const domainPaths: Json = {
       },
     }),
   },
+  '/users/permissions': {
+    get: withAccess('manageAccounts', {
+      tags: ['Comptes'],
+      summary: 'Droits de chaque rôle, tels que le serveur les applique',
+      responses: { 200: { description: 'Droits', ...json(array(ref('Right'))) } },
+    }),
+  },
   '/users/{id}': {
     patch: withAccess('manageAccounts', {
       tags: ['Comptes'],
@@ -1328,6 +1483,7 @@ const domainPaths: Json = {
         200: { description: 'Compte', ...json(ref('Account')) },
         400: validation,
         404: missing('USER_NOT_FOUND'),
+        409: conflict(['USER_DUPLICATE']),
       },
     }),
   },
@@ -1460,6 +1616,22 @@ const domainPaths: Json = {
         400: errorResponse('`VALIDATION_ERROR`'),
         404: missing('CONSULTANT_NOT_FOUND'),
         409: conflict(['CV_CONFLICT']),
+      },
+    }),
+  },
+  '/settings': {
+    get: withAccess('session', {
+      tags: ['Réglages'],
+      summary: 'Réglages de l’application',
+      responses: { 200: { description: 'Réglages', ...json(ref('Settings')) } },
+    }),
+    patch: withAccess('manageSettings', {
+      tags: ['Réglages'],
+      summary: 'Change un ou plusieurs réglages',
+      requestBody: { required: true, ...json(ref('Settings')) },
+      responses: {
+        200: { description: 'Réglages', ...json(ref('Settings')) },
+        400: validation,
       },
     }),
   },

@@ -13,7 +13,9 @@ import {
   ReferentialAlreadyMergedError,
   ReferentialDuplicateError,
   ReferentialMergedError,
+  ReferentialNotEmptyError,
   ReferentialNotFoundError,
+  ReferentialOrderError,
   ReferentialTargetInactiveError,
   ReferentialTargetMergedError,
   SkillDisabledError,
@@ -52,6 +54,8 @@ export const toReferentialCode = (
   err: unknown,
 ): ErrorCode | undefined => {
   if (err instanceof SkillDisabledError) return 'SKILL_DISABLED'
+  if (err instanceof ReferentialNotEmptyError) return 'SKILL_CATEGORY_NOT_EMPTY'
+  if (err instanceof ReferentialOrderError) return 'VALIDATION_ERROR'
   if (err instanceof ReferentialNotFoundError) return `${domain}_NOT_FOUND`
   if (err instanceof ReferentialDuplicateError) return `${domain}_DUPLICATE`
   // Skill levels are never merged: their services never throw these four errors.

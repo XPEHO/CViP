@@ -4,6 +4,7 @@ import { DataSource } from 'typeorm'
 import type { EntityManager } from 'typeorm'
 import { config } from '../config/env.ts'
 import { AccessRequest } from '../entities/AccessRequest.ts'
+import { AppSetting } from '../entities/AppSetting.ts'
 import { Certification } from '../entities/Certification.ts'
 import { Client, ClientContact } from '../entities/Client.ts'
 import { Consultant } from '../entities/Consultant.ts'
@@ -23,6 +24,7 @@ import { Project, ProjectSkill } from '../entities/Project.ts'
 import { Sector } from '../entities/Sector.ts'
 import { ShareLink, ShareRecipient, ShareView } from '../entities/Share.ts'
 import { Skill } from '../entities/Skill.ts'
+import { SkillCategory } from '../entities/SkillCategory.ts'
 import { SkillLevel } from '../entities/SkillLevel.ts'
 import { User } from '../entities/User.ts'
 
@@ -35,6 +37,7 @@ export const AppDataSource = new DataSource({
   entities: [
     Skill,
     SkillLevel,
+    SkillCategory,
     Sector,
     Certification,
     Client,
@@ -59,6 +62,7 @@ export const AppDataSource = new DataSource({
     LoginAttempt,
     ShareAttempt,
     AccessRequest,
+    AppSetting,
   ],
 })
 

@@ -128,9 +128,14 @@ const router = createRouter({
       meta: { access: 'manageAccounts' },
     },
     {
+      path: '/comptes/droits',
+      name: RouteName.Rights,
+      component: () => import('../views/RightsView.vue'),
+      meta: { access: 'manageAccounts', section: RouteName.Accounts },
+    },
+    {
       path: '/referentiels',
       name: RouteName.Referentials,
-      component: () => import('../views/ReferentialsView.vue'),
       meta: { access: 'writeReferentials', section: RouteName.Referentials },
       redirect: { name: RouteName.SkillsReferential },
       // The children inherit the access rule and the section of the page.
@@ -139,6 +144,11 @@ const router = createRouter({
           path: 'competences',
           name: RouteName.SkillsReferential,
           component: () => import('../views/SkillsReferentialView.vue'),
+        },
+        {
+          path: 'categories',
+          name: RouteName.SkillCategoriesReferential,
+          component: () => import('../views/SkillCategoriesReferentialView.vue'),
         },
         {
           path: 'niveaux',
@@ -156,6 +166,12 @@ const router = createRouter({
           component: () => import('../views/SectorsReferentialView.vue'),
         },
       ],
+    },
+    {
+      path: '/reglages',
+      name: RouteName.Settings,
+      component: () => import('../views/SettingsView.vue'),
+      meta: { access: 'manageSettings' },
     },
     // Must stay last: catches any address that matches no other route.
     {

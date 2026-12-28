@@ -20,9 +20,12 @@ export enum RouteName {
   Project = 'project',
   Missions = 'missions',
   Referentials = 'referentials',
+  Rights = 'rights',
   SkillsReferential = 'skills-referential',
+  SkillCategoriesReferential = 'skill-categories-referential',
   SkillLevelsReferential = 'skill-levels-referential',
   CertificationsReferential = 'certifications-referential',
   SectorsReferential = 'sectors-referential',
+  Settings = 'settings',
   NotFound = 'not-found',
 }

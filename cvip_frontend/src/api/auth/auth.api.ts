@@ -24,6 +24,7 @@ export type Capability =
   | 'manageProjects'
   | 'readMissions'
   | 'writeReferentials'
+  | 'manageSettings'
 
 /** Signed-in user. */
 export interface SessionUser {
@@ -49,6 +50,9 @@ export interface Account {
   email: string
   /** Name and phone shown as the business engineer on the CVs this account sends. */
   name: string | null
+  /** First and last name of the consultant record; `null` for an account without one. */
+  first_name: string | null
+  last_name: string | null
   phone: string | null
   roles: UserRole[]
   consultant_id: string | null
@@ -104,20 +108,26 @@ export const createAccount = (account: NewAccount): Promise<AccountWithPassword>
 export const resetPassword = (id: string): Promise<AccountWithPassword> =>
   request(`/users/${id}/reset-password`, { method: 'POST' })
 
-/** Enables or disables an account. */
-export const setAccountActive = (id: string, active: boolean): Promise<Account> =>
-  request(`/users/${id}`, { method: 'PATCH', body: JSON.stringify({ active }) })
+/** Values of an account that can be changed; only those sent are written. */
+export interface AccountChanges {
+  email?: string
+  active?: boolean
+  roles?: UserRole[]
+  first_name?: string
+  last_name?: string
+  name?: string | null
+  phone?: string | null
+}
 
-/** Replaces the roles of an account; the names create its consultant record when the consultant role is added. */
-export const updateAccountRoles = (
-  id: string,
-  roles: UserRole[],
-  names: { first_name?: string; last_name?: string } = {},
-): Promise<Account> =>
-  request(`/users/${id}`, { method: 'PATCH', body: JSON.stringify({ roles, ...names }) })
+/** Changes an account. */
+export const updateAccount = (id: string, changes: AccountChanges): Promise<Account> =>
+  request(`/users/${id}`, { method: 'PATCH', body: JSON.stringify(changes) })
 
-/** Changes the name and phone of an account; an empty value clears it. */
-export const updateAccountContact = (
-  id: string,
-  contact: { name: string | null; phone: string | null },
-): Promise<Account> => request(`/users/${id}`, { method: 'PATCH', body: JSON.stringify(contact) })
+/** Right of the access table of the server, with the roles that hold it. */
+export interface Right {
+  capability: Capability | 'editOwnCv'
+  roles: UserRole[]
+}
+
+/** Every right and the roles that hold it. */
+export const listRights = (): Promise<Right[]> => request('/users/permissions')

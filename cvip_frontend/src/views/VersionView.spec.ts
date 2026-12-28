@@ -496,6 +496,20 @@ describe('VersionView', () => {
       })
     })
 
+    it('annonce la tuile retirée par le dernier écart repris', async () => {
+      vi.mocked(cvApi.resyncVersion).mockResolvedValue({
+        content: structuredClone(CONTENT),
+        layout: { ...version().layout, featured_categories: [] },
+        removed_featured_categories: ['Web'],
+      })
+      const { dialog } = await openGaps()
+
+      await button(dialog, 'Reprendre tout').trigger('click')
+      await flushPromises()
+
+      expect(toast()).toBe('Cette version est à jour, Web hors du haut du CV')
+    })
+
     it('relit les écarts quand le CV maître a changé entre-temps', async () => {
       vi.mocked(cvApi.resyncVersion).mockRejectedValue(
         new ApiError('VERSION_GAP_CHANGED', 409, 'Écart changé.'),

@@ -152,6 +152,8 @@ export function account(overrides: Record<string, unknown> = {}) {
     id: 'a1',
     email: 'collaborateur@example.org',
     name: null,
+    first_name: null,
+    last_name: null,
     phone: null,
     roles: ['consultant'],
     consultant_id: null,
@@ -179,15 +181,28 @@ export function referentialItem(overrides: Record<string, unknown> = {}) {
 
 /** Skill of the referential. */
 export const skill = (overrides: Record<string, unknown> = {}) =>
-  referentialItem({ name: 'React', kind: 'technical', category: 'Front-end', ...overrides })
+  referentialItem({
+    name: 'React',
+    kind: 'technical',
+    category_id: 'k1',
+    category: 'Front-end',
+    needs_review: false,
+    consultant_count: 2,
+    ...overrides,
+  })
 
 /** Certification of the referential. */
 export const certification = (overrides: Record<string, unknown> = {}) =>
-  referentialItem({ name: 'AWS Solutions Architect', organization: 'AWS', ...overrides })
+  referentialItem({
+    name: 'AWS Solutions Architect',
+    organization: 'AWS',
+    consultant_count: 1,
+    ...overrides,
+  })
 
 /** Business sector of the referential. */
 export const sector = (overrides: Record<string, unknown> = {}) =>
-  referentialItem({ name_fr: 'Énergie', name_en: 'Energy', ...overrides })
+  referentialItem({ name_fr: 'Énergie', name_en: 'Energy', consultant_count: 0, ...overrides })
 
 /** Scale of the skill levels, ranks 1 to 5 as on the CVs. */
 export const SKILL_LEVELS = [

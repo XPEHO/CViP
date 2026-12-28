@@ -92,3 +92,32 @@ Fonctionnalité: Rôles des comptes
       { "phone": "joignable le matin" }
       """
     Alors je reçois l’erreur "VALIDATION_ERROR" avec le statut 400
+
+  Scénario: Un RH corrige l'e-mail et le nom d'un consultant
+    Soit je suis connecté en tant qu’administrateur
+    Et l'élément "compte" est créé sur "/users" avec le corps :
+      """
+      { "email": "{tag}-avant@example.org", "roles": ["consultant"], "first_name": "Ada", "last_name": "{tag}" }
+      """
+    Et l'élément "autre" est créé sur "/users" avec le corps :
+      """
+      { "email": "{tag}-pris@example.org", "roles": ["consultant"], "first_name": "Alix", "last_name": "{tag}" }
+      """
+    Et je suis connecté en tant que "RH"
+    Quand j’envoie une requête PATCH sur "/users/{id:compte}" avec le corps :
+      """
+      { "email": "{tag}-apres@example.org", "first_name": "Alex" }
+      """
+    Alors je reçois le statut 200
+    Et le champ "first_name" vaut "Alex"
+    Quand j’envoie une requête PATCH sur "/users/{id:compte}" avec le corps :
+      """
+      { "email": "{tag}-pris@example.org" }
+      """
+    Alors je reçois l’erreur "USER_DUPLICATE" avec le statut 409
+
+  Scénario: Les droits de chaque rôle se lisent tels que le serveur les applique
+    Soit je suis connecté en tant que "RH"
+    Quand je lis "/users/permissions"
+    Alors je reçois le statut 200
+    Et la liste contient 11 éléments

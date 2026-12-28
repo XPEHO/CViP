@@ -36,7 +36,7 @@ export interface ProjectSheet {
 }
 
 /** Identifiers of the skills of these names, created when unknown; a merged or repeated name counts once. */
-export type SkillResolver = (names: string[]) => Promise<string[]>
+export type SkillResolver = (names: string[], author: AuthUser) => Promise<string[]>
 
 /** Project use cases; every one needs the `manageProjects` capability. */
 export interface ProjectService {
@@ -88,7 +88,7 @@ export const createProjectService = (
     create: async (actor, { skills, ...values }) => {
       assertCan(actor, 'manageProjects')
       assertPeriod(values.startOn, values.endOn)
-      return loadSheet(await projects.create(values, await resolveSkills(skills)))
+      return loadSheet(await projects.create(values, await resolveSkills(skills, actor)))
     },
 
     update: async (actor, id, { skills, ...values }) => {
@@ -96,7 +96,7 @@ export const createProjectService = (
       const stored = await load(id)
       const { startOn, endOn } = { ...stored, ...values }
       assertPeriod(startOn, endOn)
-      const skillIds = skills && (await resolveSkills(skills))
+      const skillIds = skills && (await resolveSkills(skills, actor))
       if (!(await projects.update(id, values, skillIds))) throw new ProjectNotFoundError()
       return loadSheet(id)
     },

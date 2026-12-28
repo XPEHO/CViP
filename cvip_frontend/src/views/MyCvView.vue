@@ -10,10 +10,11 @@ import CvPage from '@/components/CvPage.vue'
 import CvSheet from '@/components/CvSheet.vue'
 import { useActionStatus } from '@/composables/useActionStatus'
 import { useCvDraft } from '@/composables/useCvDraft'
+import { useStaleDelay } from '@/composables/useStaleDelay'
 import { useToast } from '@/composables/useToast'
 import { RouteName } from '@/router/route-name'
 import { completionOf } from '@/services/cv-completion'
-import { freshestDate, freshnessText, isStale, STALE_AFTER_MONTHS } from '@/services/cv-freshness'
+import { freshestDate, freshnessText, isStale } from '@/services/cv-freshness'
 import { experiencesOf } from '@/services/version-draft'
 import type { EditorSection } from '@/services/version-draft'
 import { useSessionStore } from '@/stores/session'
@@ -28,6 +29,7 @@ const consultantId = useSessionStore().user?.consultant_id ?? ''
 const { status, pending, attempt } = useActionStatus()
 const now = new Date()
 const today = localDate(now)
+const staleDays = useStaleDelay()
 
 /** Date of what happened last to the saved CV, a change or a confirmation. */
 const freshAt = computed(() => {
@@ -47,8 +49,8 @@ const subtitle = computed(() => {
   if (confirmedToday.value) return 'Confirmé à jour aujourd’hui.'
   const { updated_at, confirmed_at } = stored
   const age = `${freshnessText(updated_at, confirmed_at, now, 'Dernière mise à jour')}.`
-  return isStale(freshAt.value, now)
-    ? `${age} Au-delà de ${STALE_AFTER_MONTHS} mois, il est signalé comme à mettre à jour.`
+  return isStale(freshAt.value, now, staleDays.value)
+    ? `${age} Au-delà de ${staleDays.value} jours, il est signalé comme à mettre à jour.`
     : age
 })
 const parts = computed(() => (cv.draft.value ? completionOf(cv.draft.value, today) : []))

@@ -3,6 +3,7 @@
 import { computed, nextTick, ref } from 'vue'
 import { ChevronDown, CircleMinus } from '@lucide/vue'
 import type { CvContent, CvSkill } from '@/api/cv/cv.api'
+import { resolveSkill } from '@/api/referentials/skills.api'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import CvPage from '@/components/CvPage.vue'
 import SkillCategory from '@/components/SkillCategory.vue'
@@ -23,6 +24,7 @@ import {
 import type { SkillGroup } from '@/services/skills'
 import { countOf } from '@/services/text'
 import { localDate } from '@/utils/date'
+import { errorMessage } from '@/utils/errors/error-message'
 import { scrollToElement } from '@/utils/scroll'
 
 const cv = useCvDraft()
@@ -78,6 +80,19 @@ const add = (name: string) =>
     `${name} ajoutée. Indiquez votre niveau.`,
   )
 
+/** Creates a skill in the referential, in the category chosen, then adds it to the CV. */
+async function create(name: string, categoryId: string | null): Promise<void> {
+  try {
+    const skill = await resolveSkill(name, categoryId)
+    // The referential may know the name typed under another one, which the CV already holds.
+    if (skills.value.some((held) => skillKey(held.name) === skillKey(skill.name)))
+      toast.show(`${skill.name} est déjà sur votre CV`)
+    else await add(skill.name)
+  } catch (error) {
+    toast.show(errorMessage(error))
+  }
+}
+
 /** Position of a skill of the CV. */
 const indexOf = (name: string): number => skills.value.findIndex((skill) => skill.name === name)
 
@@ -121,7 +136,14 @@ const moveSkill = (category: string, from: number, to: number) =>
 
 <template>
   <CvPage title="Compétences" :subtitle="subtitle" :cv="cv" immediate>
-    <SkillSearch :skills="skills" :labels="labels" :cited="cited" @add="add" @see="see" />
+    <SkillSearch
+      :skills="skills"
+      :labels="labels"
+      :cited="cited"
+      @add="add"
+      @create="create"
+      @see="see"
+    />
     <div class="hint-bar skills-order">
       <p class="hint">Glissez une compétence ou une catégorie : votre CV suit cet ordre.</p>
       <button

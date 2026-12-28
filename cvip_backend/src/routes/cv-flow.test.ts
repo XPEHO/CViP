@@ -61,6 +61,18 @@ const loginFrom = async (address: string, email: string, password: string) => {
 /** Device cookie set by a successful unlock (`name=value`). */
 const cookieOf = (res: Response) => res.headers.get('set-cookie')?.split(';')[0] ?? ''
 
+/** Puts a skill of the referential in the category of this name, created if needed. */
+const setCategory = async (skill: string, category: string) => {
+  await database.pool.query(
+    `INSERT INTO skill_category (name) VALUES ($1) ON CONFLICT (lower(name)) DO NOTHING`,
+    [category],
+  )
+  await database.pool.query(
+    `UPDATE skill SET category_id = (SELECT id FROM skill_category WHERE name = $1) WHERE name = $2`,
+    [category, skill],
+  )
+}
+
 /** Identifiers of the differences of a version with the master CV, all or without some sections. */
 const gapIds = async (versionId: string, except: string[] = []): Promise<string[]> => {
   const { body } = await sales.get(`/versions/${versionId}/diff`)
@@ -401,7 +413,7 @@ describe('CV maître, version et partage', () => {
       ['mission', 'previous'],
     )
     // The category of a skill comes from the referential, never from the CV.
-    await database.pool.query(`UPDATE skill SET category = 'Front-end' WHERE name = 'Vue.js'`)
+    await setCategory('Vue.js', 'Front-end')
 
     // Another consultant's CV and the versions stay out of reach of the consultant.
     assert.equal((await consultant.get('/consultants')).body.code, 'FORBIDDEN')
@@ -633,7 +645,7 @@ describe('CV maître, version et partage', () => {
         { ...mission('Beta', '2020-01-01'), kind: 'previous', end_date: '2022-12-31' },
       ],
     )
-    await database.pool.query(`UPDATE skill SET category = 'Front-end' WHERE name = 'Resync-Vue'`)
+    await setCategory('Resync-Vue', 'Front-end')
 
     // The commercial adapts the version.
     const created = await sales.post(`/consultants/${consultantId}/versions`, { name: 'AO resync' })
@@ -651,7 +663,7 @@ describe('CV maître, version et partage', () => {
     assert.equal(adapted.status, 200, JSON.stringify(adapted.body))
 
     // The referential gives a skill a category, then the master CV changes.
-    await database.pool.query(`UPDATE skill SET category = 'Full-Stack' WHERE name = 'Resync-Node'`)
+    await setCategory('Resync-Node', 'Full-Stack')
     // The master CV itself is unchanged: the referential alone puts the version out of date.
     assert.equal((await sales.get(versionPath)).body.outdated, true)
     const listedBefore = await sales.get(`/consultants/${consultantId}/versions`)

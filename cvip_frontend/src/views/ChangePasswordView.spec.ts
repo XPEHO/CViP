@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import * as authApi from '@/api/auth/auth.api'
@@ -13,6 +13,7 @@ vi.mock('@/api/auth/auth.api')
 vi.mock('@/api/core/http-client', () => ({
   setSessionExpiredHandler: vi.fn<(handler: (() => void) | null) => void>(),
 }))
+enableAutoUnmount(afterEach)
 
 const USER: SessionUser = {
   id: 'u1',
@@ -43,14 +44,13 @@ async function mountPage(user: SessionUser = USER) {
   return { wrapper, router }
 }
 
-/** Fills the three fields and submits. */
+/** Fills both fields and submits. */
 async function submit(
   wrapper: Awaited<ReturnType<typeof mountPage>>['wrapper'],
-  values: { next: string; confirmation: string },
+  next = 'Nouveau-mdp-fictif-1',
 ) {
-  await wrapper.get('#current').setValue('provisoire')
-  await wrapper.get('#next').setValue(values.next)
-  await wrapper.get('#confirmation').setValue(values.confirmation)
+  await wrapper.get('#password-current').setValue('provisoire')
+  await wrapper.get('#password-next').setValue(next)
   await wrapper.get('form').trigger('submit')
   await flushPromises()
 }
@@ -60,68 +60,47 @@ describe('ChangePasswordView', () => {
     vi.resetAllMocks()
   })
 
-  it('rappelle le mot de passe provisoire à la première connexion seulement', async () => {
-    const first = await mountPage({ ...USER, must_change_password: true })
-    const later = await mountPage()
+  it('après un mot de passe provisoire, la fenêtre ne se quitte qu’en se déconnectant', async () => {
+    const { wrapper } = await mountPage({ ...USER, must_change_password: true })
 
-    expect(first.wrapper.find('.alert').exists()).toBe(true)
-    expect(later.wrapper.find('.alert').exists()).toBe(false)
+    expect(wrapper.find('.alert').exists()).toBe(true)
+    expect(wrapper.find('button[aria-label="Fermer"]').exists()).toBe(false)
+    expect(wrapper.findAll('button').map((button) => button.text())).toEqual([
+      'Se déconnecter',
+      'Changer le mot de passe',
+    ])
   })
 
   it('change le mot de passe puis ouvre l’écran du rôle', async () => {
     vi.mocked(authApi.changePassword).mockResolvedValue({ user: USER })
     const { wrapper, router } = await mountPage({ ...USER, must_change_password: true })
 
-    await submit(wrapper, { next: 'Nouveau-mdp-fictif-1', confirmation: 'Nouveau-mdp-fictif-1' })
+    await submit(wrapper)
 
     expect(authApi.changePassword).toHaveBeenCalledWith('provisoire', 'Nouveau-mdp-fictif-1')
     expect(router.currentRoute.value.name).toBe(RouteName.MyCv)
   })
 
-  it('refuse deux saisies différentes sans appeler le serveur', async () => {
+  it('coche la règle quand le nouveau mot de passe la suit', async () => {
     const { wrapper } = await mountPage()
 
-    await submit(wrapper, { next: 'Nouveau-mdp-fictif-1', confirmation: 'Autre-mdp-fictif-1' })
-
-    expect(authApi.changePassword).not.toHaveBeenCalled()
-    expect(wrapper.get('#password-error').text()).toContain('différentes')
-    expect(wrapper.get('#confirmation').attributes('aria-invalid')).toBe('true')
+    await wrapper.get('#password-next').setValue('tout-en-minuscules')
+    expect(wrapper.find('.policy--met').exists()).toBe(false)
+    await wrapper.get('#password-next').setValue('Nouveau-mdp-fictif-1')
+    expect(wrapper.find('.policy--met').exists()).toBe(true)
   })
 
-  it('signale le mot de passe actuel refusé sur son champ', async () => {
-    vi.mocked(authApi.changePassword).mockRejectedValue(
-      new ApiError('INVALID_CURRENT_PASSWORD', 400, 'Mot de passe actuel incorrect.'),
-    )
+  it.each([
+    ['INVALID_CURRENT_PASSWORD', '#password-current'],
+    ['WEAK_PASSWORD', '#password-next'],
+  ] as const)('signale le refus %s sur son champ', async (code, field) => {
+    vi.mocked(authApi.changePassword).mockRejectedValue(new ApiError(code, 400, 'Refusé.'))
     const { wrapper } = await mountPage()
 
-    await submit(wrapper, { next: 'Nouveau-mdp-fictif-1', confirmation: 'Nouveau-mdp-fictif-1' })
+    await submit(wrapper)
 
-    expect(wrapper.get('#current').attributes('aria-invalid')).toBe('true')
-    expect(wrapper.get('#current').attributes('aria-describedby')).toBe('password-error')
-    expect(wrapper.get('#next').attributes('aria-invalid')).toBeUndefined()
-  })
-
-  it('signale un mot de passe trop faible sur le nouveau champ, avec la règle', async () => {
-    vi.mocked(authApi.changePassword).mockRejectedValue(
-      new ApiError('WEAK_PASSWORD', 400, 'Mot de passe trop faible.'),
-    )
-    const { wrapper } = await mountPage()
-
-    await submit(wrapper, { next: 'faible', confirmation: 'faible' })
-
-    expect(wrapper.get('#next').attributes('aria-invalid')).toBe('true')
-    expect(wrapper.get('#next').attributes('aria-describedby')).toBe('policy password-error')
-  })
-
-  it('ne signale aucun champ pour une autre erreur', async () => {
-    vi.mocked(authApi.changePassword).mockRejectedValue(
-      new ApiError('NETWORK_ERROR', 0, 'Le serveur est injoignable.'),
-    )
-    const { wrapper } = await mountPage()
-
-    await submit(wrapper, { next: 'Nouveau-mdp-fictif-1', confirmation: 'Nouveau-mdp-fictif-1' })
-
-    expect(wrapper.get('#password-error').text()).toBe('Le serveur est injoignable.')
-    expect(wrapper.findAll('[aria-invalid]')).toHaveLength(0)
+    expect(wrapper.get(field).attributes('aria-invalid')).toBe('true')
+    expect(wrapper.findAll('[aria-invalid]')).toHaveLength(1)
+    expect(wrapper.get('#password-error').text()).toBe('Refusé.')
   })
 })

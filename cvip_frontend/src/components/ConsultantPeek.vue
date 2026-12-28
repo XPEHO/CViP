@@ -8,6 +8,7 @@ import CvPreviewButton from '@/components/CvPreviewButton.vue'
 import PersonAvatar from '@/components/PersonAvatar.vue'
 import SkillBadges from '@/components/SkillBadges.vue'
 import { RouteName } from '@/router/route-name'
+import { useStaleDelay } from '@/composables/useStaleDelay'
 import { freshestDate, freshnessText, isStale } from '@/services/cv-freshness'
 import { fullName } from '@/services/person'
 import { countOf } from '@/services/text'
@@ -25,6 +26,7 @@ const props = defineProps<{
 const emit = defineEmits<{ step: [by: number]; close: []; create: [] }>()
 
 const now = new Date()
+const staleDays = useStaleDelay()
 const name = computed(() => fullName(props.consultant))
 const freshAt = computed(() =>
   freshestDate(props.consultant.cv_updated_at, props.consultant.cv_confirmed_at),
@@ -85,7 +87,9 @@ const freshAt = computed(() =>
     />
     <p class="peek__line">
       {{ freshnessText(consultant.cv_updated_at, consultant.cv_confirmed_at, now) }}
-      <span v-if="isStale(freshAt, now)" class="badge badge--warning">À mettre à jour</span>
+      <span v-if="isStale(freshAt, now, staleDays)" class="badge badge--warning"
+        >À mettre à jour</span
+      >
     </p>
     <div v-if="versions.length">
       <h3>Dernières versions</h3>

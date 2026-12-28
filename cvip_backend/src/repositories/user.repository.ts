@@ -45,9 +45,11 @@ export interface PasswordChange {
 
 /** Changes of an account, applied together. */
 export interface AccountChange extends AccountContact {
+  email?: string
   roles?: UserRole[]
-  /** Consultant record to create with the roles, if the account has none yet. */
-  consultant?: ConsultantNames
+  /** Names of the consultant record, or of the one the roles create if the account has none yet. */
+  firstName?: string
+  lastName?: string
   active?: boolean
 }
 
@@ -129,6 +131,12 @@ export const createUserRepository = (dataSource: DataSource): UserRepository => 
       .addSelect('u.passwordHash')
       .where(where, { value })
       .getOne() as Promise<UserWithHash | null>
+  /** Accounts with the names of their consultant record, which other reads leave out. */
+  const accounts = (manager: EntityManager = dataSource.manager) =>
+    manager.createQueryBuilder(User, 'u').addSelect(['u.firstName', 'u.lastName'])
+  /** Account that has just been written, as the account screen shows it. */
+  const account = (id: string, manager?: EntityManager) =>
+    accounts(manager).where('u.id = :id', { id }).getOne()
   /** Increments the session version: every token signed before is refused. */
   const nextSessionVersion = { sessionVersion: () => 'session_version + 1' }
 
@@ -136,7 +144,7 @@ export const createUserRepository = (dataSource: DataSource): UserRepository => 
     findByEmailWithHash: (email) => withHash('lower(u.email) = lower(:value)', email),
     findByIdWithHash: (id) => withHash('u.id = :value', id),
     findById: (id) => users.findOneBy({ id }),
-    list: () => users.find({ order: { email: 'ASC' } }),
+    list: () => accounts().orderBy('u.email').getMany(),
 
     listActiveWithRoles: (roles) =>
       users
@@ -175,7 +183,7 @@ export const createUserRepository = (dataSource: DataSource): UserRepository => 
               active: true,
             }),
           )
-          return manager.findOneByOrFail(User, { id: saved.id })
+          return (await account(saved.id, manager))!
         })
       } catch (err) {
         if (isUniqueViolation(err)) throw new UserDuplicateError()
@@ -200,15 +208,15 @@ export const createUserRepository = (dataSource: DataSource): UserRepository => 
       )
       // A reset by HR also unlocks the account: it is the way out for a user locked from their own address.
       await clearAllAttempts(attempts, LOGIN_SUBJECT, id)
-      return users.findOneByOrFail({ id })
+      return (await account(id))!
     },
 
     endSessions: async (id) => {
       await users.update({ id }, nextSessionVersion)
     },
 
-    updateAccount: (id, change, by) =>
-      dataSource.transaction(async (manager) => {
+    updateAccount: async (id, change, by) => {
+      const write = dataSource.transaction(async (manager) => {
         // The row lock serializes concurrent changes: two requests cannot both create a consultant record.
         const user = await manager.findOne(User, {
           where: { id },
@@ -222,13 +230,21 @@ export const createUserRepository = (dataSource: DataSource): UserRepository => 
           await manager.update(Consultant, { id: user.consultantId }, { active: change.active })
           if (!change.active) await revokeConsultantShares(manager, user.consultantId, by)
         }
+        const { email, firstName, lastName } = change
+        if (user.consultantId && (email || firstName || lastName))
+          await manager.update(
+            Consultant,
+            { id: user.consultantId },
+            { email, firstName, lastName },
+          )
         const values: QueryDeepPartialEntity<User> = {}
+        if (email) values.email = email
         if (change.roles) values.roles = change.roles
-        if (change.roles && change.consultant && !user.consultantId) {
+        if (change.roles?.includes('consultant') && !user.consultantId && firstName && lastName) {
           values.consultantId = await createConsultant(
             manager,
-            change.consultant,
-            user.email,
+            { firstName, lastName },
+            email ?? user.email,
             change.active ?? user.active,
           )
         }
@@ -239,7 +255,14 @@ export const createUserRepository = (dataSource: DataSource): UserRepository => 
           if (!change.active) Object.assign(values, nextSessionVersion)
         }
         if (Object.keys(values).length > 0) await manager.update(User, { id }, values)
-        return manager.findOneBy(User, { id })
-      }),
+        return account(id, manager)
+      })
+      try {
+        return await write
+      } catch (err) {
+        if (isUniqueViolation(err)) throw new UserDuplicateError()
+        throw err
+      }
+    },
   }
 }

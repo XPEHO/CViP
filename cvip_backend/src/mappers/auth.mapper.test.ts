@@ -57,7 +57,7 @@ test('les rôles sont une liste non vide de rôles connus, sans doublon', () => 
   }
 })
 
-test('une mise à jour de compte porte active, roles, name ou phone', () => {
+test('une mise à jour de compte porte au moins un de ses champs', () => {
   assert.deepEqual(getAccountUpdate(fakeReq({ body: { active: false } })), { active: false })
   assert.deepEqual(
     getAccountUpdate(
@@ -75,8 +75,14 @@ test('une mise à jour de compte porte active, roles, name ou phone', () => {
     getAccountUpdate(
       fakeReq({ body: { roles: ['consultant'], first_name: 'Alex', last_name: 'Exemple' } }),
     ),
-    { roles: ['consultant'], consultant: { firstName: 'Alex', lastName: 'Exemple' } },
+    { roles: ['consultant'], firstName: 'Alex', lastName: 'Exemple' },
   )
-  assert.throws(() => getAccountUpdate(fakeReq({ body: { first_name: 'Alex' } })), isValidation)
+  assert.deepEqual(getAccountUpdate(fakeReq({ body: { first_name: 'Alex' } })), {
+    firstName: 'Alex',
+  })
+  assert.deepEqual(getAccountUpdate(fakeReq({ body: { email: 'A@Example.com' } })), {
+    email: 'a@example.com',
+  })
+  assert.throws(() => getAccountUpdate(fakeReq({ body: {} })), isValidation)
   assert.throws(() => getAccountUpdate(fakeReq({ body: { active: 'non' } })), isValidation)
 })

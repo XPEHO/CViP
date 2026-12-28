@@ -102,8 +102,22 @@ describe('MyProfileView', () => {
     vi.mocked(cvApi.saveCity).mockImplementation(async (_id, city) => ({ city: city || null }))
     vi.mocked(cvApi.listCities).mockResolvedValue(['Lille', 'Nantes'])
     vi.mocked(sectorsApi.listActiveSectors).mockResolvedValue([
-      { id: 's1', name_fr: 'Banque', name_en: null, active: true, merged_into_id: null },
-      { id: 's2', name_fr: 'Santé', name_en: null, active: true, merged_into_id: null },
+      {
+        id: 's1',
+        name_fr: 'Banque',
+        name_en: null,
+        active: true,
+        merged_into_id: null,
+        consultant_count: 0,
+      },
+      {
+        id: 's2',
+        name_fr: 'Santé',
+        name_en: null,
+        active: true,
+        merged_into_id: null,
+        consultant_count: 0,
+      },
     ])
   })
 
