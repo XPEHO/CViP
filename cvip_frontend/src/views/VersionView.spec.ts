@@ -129,7 +129,11 @@ const GAPS: DiffSection[] = [
 ]
 
 /** Mounts the page for a user who may or may not write versions, on a version with these values. */
-async function mountPage(values: Partial<CvVersion> = {}, canWrite = true) {
+async function mountPage(
+  values: Partial<CvVersion> = {},
+  canWrite = true,
+  address = '/versions/v1',
+) {
   vi.mocked(cvApi.getVersion).mockImplementation(async (id) => version({ id, ...values }))
   const stub = { template: '<p>page</p>' }
   const router = createRouter({
@@ -140,7 +144,7 @@ async function mountPage(values: Partial<CvVersion> = {}, canWrite = true) {
       { path: '/versions/:id', name: RouteName.Version, component: VersionView, props: true },
     ],
   })
-  await router.push('/versions/v1')
+  await router.push(address)
   await router.isReady()
   const pinia = createPinia()
   setActivePinia(pinia)
@@ -246,9 +250,13 @@ describe('VersionView', () => {
       new ApiError('VERSION_NOT_FOUND', 404, 'Version introuvable.'),
     )
     wrapper.unmount()
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: '/', component: { template: '<p />' } }],
+    })
     const page = mount(VersionView, {
       props: { id: 'v9' },
-      global: { stubs: { RouterLink: true } },
+      global: { plugins: [router], stubs: { RouterLink: true } },
     })
     await flushPromises()
 
@@ -448,6 +456,12 @@ describe('VersionView', () => {
   })
 
   describe('écarts avec le CV maître', () => {
+    it('retire de l’adresse une demande d’écarts quand il n’en reste pas', async () => {
+      const { router } = await mountPage({ outdated: false }, true, '/versions/v1?faire=ecarts')
+
+      expect(router.currentRoute.value.fullPath).toBe('/versions/v1')
+    })
+
     /** Page with two differences, their window open. */
     async function openGaps() {
       const page = await mountPage({ outdated: true })
@@ -492,6 +506,23 @@ describe('VersionView', () => {
       await flushPromises()
       expect(vi.mocked(cvApi.updateVersion).mock.calls[0]![1]).toMatchObject({
         content: { summary: 'Profil **relu**.' },
+        settled_gaps: ['texte', 'comp'],
+      })
+    })
+
+    it('garde sa version sur tous les écarts d’un coup, sans rien reprendre', async () => {
+      const { wrapper, dialog } = await openGaps()
+
+      await button(dialog, 'Garder ma version partout').trigger('click')
+      await flushPromises()
+      expect(cvApi.resyncVersion).not.toHaveBeenCalled()
+      expect(wrapper.find('dialog[open]').exists()).toBe(false)
+      expect(toast()).toBe('Cette version est à jour')
+
+      await button(wrapper, 'Enregistrer').trigger('click')
+      await flushPromises()
+      expect(vi.mocked(cvApi.updateVersion).mock.calls[0]![1]).toMatchObject({
+        content: { summary: 'Profil fictif.' },
         settled_gaps: ['texte', 'comp'],
       })
     })

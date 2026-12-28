@@ -18,7 +18,7 @@ test.describe('connexion', () => {
     await expect(page.getByRole('banner')).toHaveCount(0)
   })
 
-  test('un consultant arrive sur Mon CV après connexion', async ({ page }) => {
+  test('un consultant arrive sur son accueil après connexion', async ({ page }) => {
     const calls = await mockApi(page, {
       'POST /auth/login': {
         json: { user: user('consultant') },
@@ -31,8 +31,8 @@ test.describe('connexion', () => {
     await page.getByLabel('Mot de passe').fill('mot-de-passe-de-test')
     await page.getByRole('button', { name: 'Se connecter' }).click()
 
-    await expect(page).toHaveURL(/\/mon-cv$/)
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Mon CV')
+    await expect(page).toHaveURL(/:\d+\/$/)
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('Bonjour')
     expect(calls.find((call) => call.path === '/auth/login')?.body).toEqual({
       email: 'consultant@example.org',
       password: 'mot-de-passe-de-test',
@@ -41,10 +41,9 @@ test.describe('connexion', () => {
 
   test.describe('page d’arrivée des autres rôles', () => {
     for (const role of ['commercial', 'manager', 'hr', 'admin'] as const) {
-      test(`le rôle ${role} arrive sur la liste des consultants`, async ({ page }) => {
+      test(`le rôle ${role} arrive sur son accueil`, async ({ page }) => {
         await mockApi(page, {
           'POST /auth/login': { json: { user: user(role) } },
-          'GET /consultants': { json: [] },
         })
         await page.goto('/connexion')
 
@@ -52,7 +51,8 @@ test.describe('connexion', () => {
         await page.getByLabel('Mot de passe').fill('mot-de-passe-de-test')
         await page.getByRole('button', { name: 'Se connecter' }).click()
 
-        await expect(page).toHaveURL(/\/consultants$/)
+        await expect(page).toHaveURL(/:\d+\/$/)
+        await expect(page.getByRole('heading', { level: 1 })).toContainText('Bonjour')
       })
     }
   })

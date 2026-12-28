@@ -328,7 +328,7 @@ test.describe('liste des clients', () => {
 
   test('renvoie à l’accueil un rôle qui ne gère pas les clients', async ({ page }) => {
     await openAs(page, user('hr'), { 'GET /consultants': { json: [] } }, '/clients')
-    await expect(page).toHaveURL('/consultants')
+    await expect(page).toHaveURL('/')
   })
 })
 

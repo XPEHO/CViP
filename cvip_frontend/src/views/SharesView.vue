@@ -1,27 +1,26 @@
 <script setup lang="ts">
 /** Shares of every version, for the commercial team: the access requests to answer, then who received what, and until when. */
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-import { Undo2, ChevronDown } from '@lucide/vue'
-import { acceptAccessRequest, refuseAccessRequest, searchShares } from '@/api/shares/shares.api'
-import type { AccessRequest, ShareFilters } from '@/api/shares/shares.api'
-import AccessAcceptDialog from '@/components/AccessAcceptDialog.vue'
+import { ChevronDown } from '@lucide/vue'
+import { searchShares } from '@/api/shares/shares.api'
+import type { ShareFilters } from '@/api/shares/shares.api'
+import AccessAnswerDialogs from '@/components/AccessAnswerDialogs.vue'
 import AccessRequestCard from '@/components/AccessRequestCard.vue'
-import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import IssuedLinksNotice from '@/components/IssuedLinksNotice.vue'
 import ShareCard from '@/components/ShareCard.vue'
 import ShareDialogs from '@/components/ShareDialogs.vue'
+import { useAccessAnswers } from '@/composables/useAccessAnswers'
 import { useActionStatus } from '@/composables/useActionStatus'
 import { usePagedList } from '@/composables/usePagedList'
 import { useShareActions } from '@/composables/useShareActions'
-import { useToast } from '@/composables/useToast'
 import { RouteName } from '@/router/route-name'
 import { fullName } from '@/services/person'
 import { useAccessRequestsStore } from '@/stores/access-requests'
 
-const toast = useToast()
 const requests = useAccessRequestsStore()
-const { status, pending, attempt } = useActionStatus()
+const actions = useActionStatus()
+const { status, pending, attempt } = actions
 
 const filters = reactive({ q: '', include_ended: false })
 
@@ -65,57 +64,13 @@ const shareActions = useShareActions(() => refresh(true))
 
 // Access requests.
 
-/** Request being answered, and how. */
-const answering = ref<{ answer: 'accept' | 'refuse'; request: AccessRequest } | null>(null)
-const accepted = computed(() =>
-  answering.value?.answer === 'accept' ? answering.value.request : null,
-)
-const refused = computed(() =>
-  answering.value?.answer === 'refuse' ? answering.value.request : null,
-)
-const dialogError = computed(() => (status.value?.kind === 'error' ? status.value.text : null))
-
-/** Opens the window of an answer, or closes it. */
-function answer(next: typeof answering.value): void {
-  status.value = null
-  answering.value = next
-}
-
 /** Reads the requests again, with the shares when an answer changed them. */
 const refresh = (withShares: boolean): Promise<boolean> =>
   attempt(async () => {
     await Promise.all([requests.load(), withShares ? reload() : undefined])
   })
 
-/** Closes the window of an answer; after a refusal by the server, a colleague may have answered first: the lists are read again. */
-async function closeAnswer(): Promise<void> {
-  const refusedByServer = status.value?.kind === 'error'
-  answer(null)
-  if (refusedByServer) await refresh(true)
-}
-
-/** Gives the access asked for and shows its link. */
-async function accept(days: number | null): Promise<void> {
-  const request = accepted.value
-  if (!request) return
-  const done = await attempt(async () => {
-    const { recipients } = await acceptAccessRequest(request.id, days)
-    answer(null)
-    shareActions.give(recipients)
-  })
-  if (done) await refresh(true)
-}
-
-/** Refuses the request. */
-async function refuse(): Promise<void> {
-  const request = refused.value
-  if (!request) return
-  const done = await attempt(() => refuseAccessRequest(request.id))
-  if (!done) return
-  answer(null)
-  toast.show('Demande refusée')
-  await refresh(false)
-}
+const answers = useAccessAnswers({ actions, give: shareActions.give, reload: refresh })
 
 onMounted(async () => {
   loaded.value = await refresh(true)
@@ -130,7 +85,7 @@ onMounted(async () => {
         <p class="page-header__subtitle">Qui a reçu quoi, et jusqu’à quand.</p>
       </div>
     </header>
-    <output v-if="status && !answering" :class="`message message--${status.kind}`">{{
+    <output v-if="status && !answers.answering" :class="`message message--${status.kind}`">{{
       status.text
     }}</output>
     <IssuedLinksNotice class="links" :actions="shareActions" />
@@ -141,8 +96,8 @@ onMounted(async () => {
         <li v-for="request in requests.items" :key="request.id">
           <AccessRequestCard
             :request="request"
-            @accept="answer({ answer: 'accept', request })"
-            @refuse="answer({ answer: 'refuse', request })"
+            @accept="answers.open({ answer: 'accept', request })"
+            @refuse="answers.open({ answer: 'refuse', request })"
           />
         </li>
       </ul>
@@ -190,29 +145,7 @@ onMounted(async () => {
     </div>
 
     <ShareDialogs :actions="shareActions" />
-    <AccessAcceptDialog
-      :request="accepted"
-      :pending="pending"
-      :error="dialogError"
-      @submit="accept"
-      @close="closeAnswer"
-    />
-    <ConfirmDialog
-      :open="refused !== null"
-      title="Refuser cette demande ?"
-      confirm-label="Refuser"
-      cancel-label="Annuler"
-      :cancel-icon="Undo2"
-      :pending="pending"
-      :error="dialogError"
-      @confirm="refuse"
-      @cancel="closeAnswer"
-    >
-      <p>
-        <strong>{{ refused?.name }}</strong> n’aura pas accès au CV. CViP n’envoie pas d’e-mail :
-        prévenez cette personne si besoin.
-      </p>
-    </ConfirmDialog>
+    <AccessAnswerDialogs :answers="answers" />
   </section>
 </template>
 

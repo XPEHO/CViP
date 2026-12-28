@@ -10,6 +10,7 @@ import {
   toAccessRequestResponse,
   toIssuedShareResponse,
   toListedShareResponse,
+  toLockedLinkResponse,
   toShareResponse,
 } from '../mappers/share.mapper.ts'
 import { currentUser } from '../middleware/auth.middleware.ts'
@@ -24,6 +25,7 @@ export interface ShareController {
   handleAddRecipients: RequestHandler
   handleRevoke: RequestHandler
   handleRevokeRecipient: RequestHandler
+  handleListLocked: RequestHandler
   handleListRequests: RequestHandler
   handleAcceptRequest: RequestHandler
   handleRefuseRequest: RequestHandler
@@ -65,6 +67,10 @@ export const createShareController = (service: ShareService): ShareController =>
   handleRevokeRecipient: async (req, res) => {
     await service.revokeRecipient(currentUser(req), getId(req))
     res.status(204).end()
+  },
+
+  handleListLocked: async (req, res) => {
+    res.json((await service.listLocked(currentUser(req))).map(toLockedLinkResponse))
   },
 
   handleListRequests: async (req, res) => {

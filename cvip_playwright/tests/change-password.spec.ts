@@ -55,7 +55,7 @@ test.describe('changement de mot de passe', () => {
     await page.getByLabel('Nouveau mot de passe').fill('Nouveau-mdp-de-test-1')
     await page.getByRole('button', { name: 'Changer le mot de passe' }).click()
 
-    await expect(page).toHaveURL(/\/mon-cv$/)
+    await expect(page).toHaveURL(/:\d+\/$/)
     expect(calls.find((call) => call.path === '/auth/me/password')?.body).toEqual({
       current_password: 'provisoire-de-test',
       new_password: 'Nouveau-mdp-de-test-1',

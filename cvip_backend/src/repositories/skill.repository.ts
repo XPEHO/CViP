@@ -20,6 +20,8 @@ export interface SkillToReview {
   id: string
   name: string
   authorName: string | null
+  /** Consultant sheet of the creator, `null` for an account without one. */
+  authorConsultantId: string | null
 }
 
 /** Skill repository, with resolution of a free-text entry to the canonical item. */
@@ -111,6 +113,7 @@ export const createSkillRepository = (dataSource: DataSource): SkillRepository =
         .select('s.id', 'id')
         .addSelect('s.name', 'name')
         .addSelect(`coalesce(u.name, c.first_name || ' ' || c.last_name, u.email)`, 'authorName')
+        .addSelect('c.id', 'authorConsultantId')
         .where('s.needsReview AND s.active AND s.mergedIntoId IS NULL')
         .orderBy('s.createdAt')
         .getRawMany<SkillToReview>(),

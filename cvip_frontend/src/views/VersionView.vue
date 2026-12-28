@@ -51,6 +51,7 @@ import { useDraftShortcuts } from '@/composables/useDraftShortcuts'
 import { useShareActions } from '@/composables/useShareActions'
 import { useToast } from '@/composables/useToast'
 import { useUnsavedChanges } from '@/composables/useUnsavedChanges'
+import { useAsked } from '@/composables/useAsked'
 import { useVersionGaps } from '@/composables/useVersionGaps'
 import { RouteName } from '@/router/route-name'
 import { fullName } from '@/services/person'
@@ -105,6 +106,11 @@ async function load(): Promise<void> {
   await Promise.all([preview.load(), loading])
 }
 onMounted(load)
+// The home page sends here to settle the differences.
+useAsked(
+  (what) => what === 'ecarts' && gaps.count.value > 0 && show('gaps'),
+  () => gaps.loaded.value,
+)
 
 // Changes of the draft.
 
@@ -280,9 +286,9 @@ async function takeGaps(ids: string[]): Promise<void> {
   if (!taken) await gaps.load(true).catch(() => undefined)
 }
 
-/** Keeps the side of the version of a difference. */
-function keepGap(id: string): void {
-  if (draft.value) decide(gaps.keep(draft.value, id), 'Votre version est gardée')
+/** Keeps the side of the version of some differences. */
+function keepGaps(ids: string[]): void {
+  if (draft.value) decide(gaps.keep(draft.value, ids), 'Votre version est gardée')
 }
 
 /** Marks the version as ready to be shared, or as a draft again. */
@@ -536,7 +542,7 @@ const frozenActions = computed<MenuAction[]>(() => [
       :pending="pending"
       :message="isOpen('gaps') ? status : null"
       @take="takeGaps"
-      @keep="keepGap"
+      @keep="keepGaps"
       @close="close"
     />
     <ModalDialog

@@ -131,7 +131,7 @@ test.describe('partages', () => {
 })
 
 test.describe('demandes d’accès', () => {
-  test('le menu les compte et « Donner l’accès » crée le lien', async ({ page }) => {
+  test('« Accueil » les compte et « Donner l’accès » crée le lien', async ({ page }) => {
     let waiting = [accessRequest()]
     const calls = await openAs(
       page,
@@ -147,7 +147,7 @@ test.describe('demandes d’accès', () => {
       '/partages',
     )
     const nav = page.getByRole('navigation', { name: 'Navigation principale' })
-    await expect(nav.getByRole('link', { name: /Partages.*1 demande d’accès/ })).toBeVisible()
+    await expect(nav.getByRole('link', { name: /Accueil.*1 à traiter/ })).toBeVisible()
     const requests = page.getByRole('region', { name: 'À traiter' })
     await expect(requests).toContainText('Dana Demande demande un accès')
     await expect(requests).toContainText('partagé par Dominique Fictif')
@@ -192,8 +192,8 @@ test.describe('demandes d’accès', () => {
   })
 })
 
-test.describe('« Tout » sur téléphone', () => {
-  test('compte les demandes de l’entrée qu’il cache', async ({ page, isMobile }) => {
+test.describe('compteur sur téléphone', () => {
+  test('la barre du bas compte sur « Accueil »', async ({ page, isMobile }) => {
     test.skip(!isMobile, 'La barre du bas n’existe que sur téléphone.')
     await openAs(
       page,
@@ -202,9 +202,11 @@ test.describe('« Tout » sur téléphone', () => {
       '/partages',
     )
 
-    await page.getByRole('button', { name: 'Tout le menu, 1 demande d’accès' }).click()
-
-    await expect(page.getByRole('menuitem', { name: 'Partages, 1 demande d’accès' })).toBeVisible()
+    await expect(
+      page
+        .getByRole('navigation', { name: 'Navigation principale' })
+        .getByRole('link', { name: 'Accueil, 1 à traiter' }),
+    ).toBeVisible()
   })
 })
 

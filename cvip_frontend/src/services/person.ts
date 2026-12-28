@@ -7,6 +7,21 @@ export const AVATAR_HUES = 6
 export const fullName = ({ first_name, last_name }: { first_name: string; last_name: string }) =>
   `${first_name} ${last_name}`
 
+/** Name of an account: its consultant's, else the one given to it, else its e-mail. */
+export const accountName = (account: {
+  first_name: string | null
+  last_name: string | null
+  name: string | null
+  email: string
+}): string =>
+  account.first_name !== null && account.last_name !== null
+    ? fullName({ first_name: account.first_name, last_name: account.last_name })
+    : (account.name ?? account.email)
+
+/** « de » a name, elided before a vowel or an h: « de Camille », « d’Inès ». */
+export const ofName = (name: string): string =>
+  /^[aeiouyhàâäéèêëîïôöùûü]/i.test(name) ? `d’${name}` : `de ${name}`
+
 /** Up to two initials of a name, or the first letters of an e-mail address. */
 export function initialsOf(name: string): string {
   const words = name

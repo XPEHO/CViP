@@ -18,6 +18,7 @@ export const createCvRouter = (service: CvService): Router => {
     .post('/consultants/:id/cv/confirm', controller.handleConfirmMasterCv)
     .get('/consultants/:id/versions', controller.handleListVersions)
     .post('/consultants/:id/versions', controller.handleCreateVersion)
+    .get('/versions', controller.handleListCurrentVersions)
     .get('/versions/:id', controller.handleGetVersion)
     .patch('/versions/:id', controller.handleUpdateVersion)
     .delete('/versions/:id', controller.handleDeleteVersion)

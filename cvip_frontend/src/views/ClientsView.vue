@@ -22,6 +22,7 @@ import { useSessionStore } from '@/stores/session'
 import { scrollToElement } from '@/utils/scroll'
 import ClientView from './ClientView.vue'
 import ProjectsView from './ProjectsView.vue'
+import { useAsked } from '@/composables/useAsked'
 
 /** Client of the address; absent on the list and on the projects. */
 const props = defineProps<{ id?: string }>()
@@ -195,6 +196,11 @@ async function addProject(values: NewProject): Promise<void> {
     await router.push({ name: RouteName.Project, params: { id: project.id } })
   })
 }
+
+useAsked((what) => {
+  if (what === 'client') void newClient()
+  else if (what === 'projet') void newProject()
+})
 </script>
 
 <template>

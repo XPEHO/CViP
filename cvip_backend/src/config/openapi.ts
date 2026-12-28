@@ -315,6 +315,9 @@ const extraPaths: Json = {
 const uuid: Json = { type: 'string', format: 'uuid' }
 /** Nullable variant of a schema. */
 const nullable = (schema: Json): Json => ({ ...schema, nullable: true })
+
+/** A client named by another record. */
+const clientName: Json = { type: 'object', properties: { id: uuid, name: { type: 'string' } } }
 /** Client given to a version. */
 const versionClientId: Json = {
   ...nullable(uuid),
@@ -498,7 +501,12 @@ const schemas: Json = {
   },
   SkillToReview: {
     type: 'object',
-    properties: { id: uuid, name: { type: 'string' }, author_name: nullable({ type: 'string' }) },
+    properties: {
+      id: uuid,
+      name: { type: 'string' },
+      author_name: nullable({ type: 'string' }),
+      author_consultant_id: nullable(uuid),
+    },
   },
   CategoryAssignment: {
     type: 'object',
@@ -1084,7 +1092,7 @@ const schemas: Json = {
       id: uuid,
       consultant_id: uuid,
       client: {
-        ...nullable({ type: 'object', properties: { id: uuid, name: { type: 'string' } } }),
+        ...nullable(clientName),
         description: 'Client pour qui la version est préparée ; jamais montré sur le CV',
       },
       name: { type: 'string' },
@@ -1097,6 +1105,21 @@ const schemas: Json = {
       },
       created_at: date,
       updated_at: date,
+    },
+  },
+  OwnedVersion: {
+    type: 'object',
+    properties: {
+      id: uuid,
+      name: { type: 'string' },
+      status: { type: 'string', enum: [...CV_VERSION_STATUSES] },
+      updated_at: date,
+      client: nullable(clientName),
+      consultant: {
+        type: 'object',
+        properties: { id: uuid, first_name: { type: 'string' }, last_name: { type: 'string' } },
+      },
+      gaps: { type: 'integer', description: 'Écarts à reprendre ou à garder' },
     },
   },
   Version: {
@@ -1262,10 +1285,7 @@ const schemas: Json = {
         type: 'object',
         properties: {
           ...sharedVersion,
-          client: nullable({
-            type: 'object',
-            properties: { id: uuid, name: { type: 'string' } },
-          }),
+          client: nullable(clientName),
         },
       },
     ],
@@ -1273,6 +1293,16 @@ const schemas: Json = {
   SharePage: {
     type: 'object',
     properties: { items: array(ref('ListedShare')), total: { type: 'integer' } },
+  },
+  LockedLink: {
+    type: 'object',
+    properties: {
+      recipient_id: uuid,
+      recipient_name: { type: 'string' },
+      client: nullable({ ...clientName, description: 'Client de la version' }),
+      locked_at: date,
+      ...sharedVersion,
+    },
   },
   AccessRequest: {
     type: 'object',
@@ -1658,6 +1688,20 @@ const domainPaths: Json = {
       },
     }),
   },
+  '/versions': {
+    get: withAccess('writeVersions', {
+      tags: ['Versions'],
+      summary:
+        'Versions non archivées de tous les consultants actifs, la dernière modifiée d’abord',
+      description:
+        '`gaps` compte les écarts avec le CV maître qu’un brouillon ou une version prête doit encore reprendre ou garder ; il vaut 0 pour une version envoyée, figée. Avec `gaps=false`, il est absent et les CV maîtres ne sont pas lus : pour une liste qui ne montre pas les écarts.',
+      parameters: [query('gaps', { type: 'boolean' }, 'Compte les écarts (vrai par défaut)')],
+      responses: {
+        200: { description: 'Versions', ...json(array(ref('OwnedVersion'))) },
+        400: validation,
+      },
+    }),
+  },
   '/versions/{id}': {
     get: withAccess('own-cv', {
       tags: ['Versions'],
@@ -1857,6 +1901,15 @@ const domainPaths: Json = {
         404: missing('SHARE_NOT_FOUND'),
         409: conflict(['SHARE_ENDED', 'SHARE_FULL', 'VERSION_LOCKED', 'CONSULTANT_INACTIVE']),
       },
+    }),
+  },
+  '/shares/locked': {
+    get: withAccess('writeVersions', {
+      tags: ['Partages'],
+      summary: 'Liens bloqués par des mots de passe faux depuis moins de 24 heures',
+      description:
+        'Un destinataire par ligne, tant que son partage est ouvert. Le blocage n’est plus listé si la personne réessaie une fois le délai passé.',
+      responses: { 200: { description: 'Liens bloqués', ...json(array(ref('LockedLink'))) } },
     }),
   },
   '/access-requests': {

@@ -3,14 +3,34 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import type { Capability, SessionUser } from './api/auth/auth.api'
-import * as missionsApi from './api/missions/missions.api'
+import * as cvApi from './api/cv/cv.api'
 import * as sharesApi from './api/shares/shares.api'
 import App from './App.vue'
 import { RouteName } from './router/route-name'
+import { snooze } from './services/snooze'
 import { useSessionStore } from './stores/session'
+import { localDate } from './utils/date'
 
+vi.mock('./api/cv/cv.api')
 vi.mock('./api/missions/missions.api')
 vi.mock('./api/shares/shares.api')
+
+/** Signed-in commercial, without a CV. */
+const commercial: Partial<SessionUser> = { roles: ['commercial'], consultant_id: null }
+
+/** Access request waiting for an answer. */
+const asking = (id: string): sharesApi.AccessRequest => ({
+  id,
+  name: 'Dana Demande',
+  email: 'dana@example.org',
+  company: 'Banque fictive',
+  created_at: '2027-01-07T10:00:00Z',
+  asked_from: 'Alice Client',
+  shared_by: 'Charlie Commercial',
+  share: { id: 's1', expires_at: '2027-02-01T10:00:00Z', ended: false },
+  version: { id: 'v1', name: 'AO fictif', status: 'sent' },
+  consultant: { id: 'c1', first_name: 'Camille', last_name: 'Exemple' },
+})
 
 /** Mounts the application on a minimal router, with the session store of the given state and rights. */
 async function mountApp(
@@ -22,6 +42,7 @@ async function mountApp(
     history: createMemoryHistory(),
     routes: [
       { path: '/', name: RouteName.Home, component: { template: '<p>vue</p>' } },
+      { path: '/versions/:id', name: RouteName.Version, component: { template: '<p>v</p>' } },
       { path: '/large', component: { template: '<p>large</p>' }, meta: { wide: true } },
       {
         path: '/mon-cv',
@@ -139,46 +160,90 @@ beforeEach(() => {
 })
 
 describe('App', () => {
-  it('compte dans le menu les demandes d’accès à traiter, pour qui peut y répondre', async () => {
-    vi.mocked(sharesApi.listAccessRequests).mockResolvedValue([{}, {}] as never)
+  it('compte sur « Accueil » ce qui attend, depuis les autres pages', async () => {
+    vi.mocked(sharesApi.listAccessRequests).mockResolvedValue([asking('q1'), asking('q2')])
 
-    const wrapper = await mountApp(true, ['readAllCvs', 'writeVersions'])
+    const wrapper = await mountApp(true, ['readAllCvs', 'writeVersions'], commercial)
+    await wrapper.vm.$router.push('/consultants')
     await flushPromises()
 
-    expect(wrapper.get('.sidebar a[href="/partages"]').text()).toContain('2 demandes d’accès')
-    // Five entries of a consultant come first: « Tout » carries the number of the one it hides.
-    expect(wrapper.get('.bottombar button').attributes('aria-label')).toBe(
-      'Tout le menu, 2 demandes d’accès',
+    expect(wrapper.get('.sidebar nav a[href="/"]').text()).toContain('2 à traiter')
+    expect(wrapper.get('.bottombar a[href="/"]').attributes('aria-label')).toBe(
+      'Accueil, 2 à traiter',
     )
+    // The other entries carry no number.
+    expect(wrapper.get('.sidebar nav a[href="/partages"]').text()).toBe('Partages')
   })
 
-  it('compte les missions à créer, pour le commercial seulement', async () => {
-    vi.mocked(missionsApi.listDeclaredMissions).mockResolvedValue([{}] as never)
+  it('ne compte pas ce qui est mis de côté jusqu’à demain', async () => {
+    vi.mocked(sharesApi.listAccessRequests).mockResolvedValue([asking('q1'), asking('q2')])
+    snooze('1', 'request:q1', localDate(new Date()))
 
-    const manager = await mountApp(true, ['readMissions'])
+    const wrapper = await mountApp(true, ['writeVersions'], commercial)
+    await wrapper.vm.$router.push('/consultants')
     await flushPromises()
-    expect(manager.get('.sidebar a[href="/missions"]').text()).toBe('Missions')
-    expect(missionsApi.listDeclaredMissions).not.toHaveBeenCalled()
 
-    const commercial = await mountApp(true, ['readMissions', 'manageProjects'])
-    await flushPromises()
-    expect(commercial.get('.sidebar a[href="/missions"]').text()).toContain('1 mission à créer')
+    expect(wrapper.get('.sidebar nav a[href="/"]').text()).toContain('1 à traiter')
   })
 
-  it('ne lit pas les demandes d’accès pour un consultant', async () => {
-    await mountApp(true)
+  it('garde le menu sans compteur quand rien ne se lit', async () => {
+    vi.mocked(sharesApi.listAccessRequests).mockRejectedValue(new Error('panne'))
+
+    const wrapper = await mountApp(true, ['writeVersions'], commercial)
+    await wrapper.vm.$router.push('/consultants')
+    await flushPromises()
+
+    expect(wrapper.find('.count').exists()).toBe(false)
+  })
+
+  it('ne lit rien tant que le mot de passe est provisoire', async () => {
+    const wrapper = await mountApp(true, ['writeVersions'], {
+      ...commercial,
+      must_change_password: true,
+    })
+    await wrapper.vm.$router.push('/mot-de-passe')
     await flushPromises()
 
     expect(sharesApi.listAccessRequests).not.toHaveBeenCalled()
   })
 
-  it('garde le menu sans compteur quand les demandes ne se lisent pas', async () => {
-    vi.mocked(sharesApi.listAccessRequests).mockRejectedValue(new Error('panne'))
+  it('propose la recherche et « Créer » selon les droits', async () => {
+    const manager = await mountApp(true, ['readAllCvs', 'readMissions'], {
+      roles: ['manager'],
+      consultant_id: null,
+    })
+    expect(manager.get('.sidebar__search').text()).toContain('Rechercher')
+    expect(manager.find('.sidebar__create').exists()).toBe(false)
 
-    const wrapper = await mountApp(true, ['writeVersions'])
+    const wrapper = await mountApp(true, ['writeVersions', 'manageClients'], commercial)
+    await wrapper.get('.sidebar__create').trigger('click')
+    expect(wrapper.findAll('[role=menuitem]').map((item) => item.text())).toEqual([
+      'Nouvelle version de CV',
+      'Nouveau client',
+    ])
+  })
+
+  it('montre au commercial ses deux dernières versions sous « Récents »', async () => {
+    vi.mocked(cvApi.listCurrentVersions).mockResolvedValue(
+      ['Une', 'Deux', 'Trois'].map((name) => ({
+        id: name,
+        name,
+        status: 'draft' as const,
+        updated_at: '2027-01-05T10:00:00Z',
+        client: null,
+        consultant: { id: 'c1', first_name: 'Camille', last_name: 'Exemple' },
+        gaps: 0,
+      })),
+    )
+
+    const wrapper = await mountApp(true, ['writeVersions'], commercial)
+    await wrapper.vm.$router.push('/consultants')
     await flushPromises()
 
-    expect(wrapper.find('.count').exists()).toBe(false)
+    expect(wrapper.findAll('.sidebar__recent a').map((link) => link.text())).toEqual([
+      'Une',
+      'Deux',
+    ])
   })
 
   it('affiche le lien d’évitement et la vue courante dans le repère main, sans barre latérale hors session', async () => {
@@ -221,7 +286,7 @@ describe('App', () => {
 
   it('le menu du compte change le mot de passe et déconnecte', async () => {
     const wrapper = await mountApp(true)
-    await wrapper.get('header button[aria-haspopup=menu]').trigger('click')
+    await wrapper.get('header button.sidebar__user').trigger('click')
     expect(wrapper.findAll('[role=menuitem]').map((item) => item.text())).toEqual([
       'Changer le mot de passe',
       'Se déconnecter',
@@ -235,7 +300,7 @@ describe('App', () => {
   it('avec un mot de passe provisoire, seule la déconnexion est proposée', async () => {
     const wrapper = await mountApp(true, [], { must_change_password: true })
     expect(wrapper.find('nav').exists()).toBe(false)
-    await wrapper.get('header button[aria-haspopup=menu]').trigger('click')
+    await wrapper.get('header button.sidebar__user').trigger('click')
     expect(wrapper.findAll('[role=menuitem]').map((item) => item.text())).toEqual([
       'Se déconnecter',
     ])
@@ -266,10 +331,10 @@ describe('App', () => {
   it('la barre du téléphone passe par « Tout » quand la place manque', async () => {
     const consultant = await mountApp(true)
     expect(consultant.findAll('.bottombar__entry').map((entry) => entry.text())).toEqual([
+      'Accueil',
       'Mon CV',
       'Parcours',
       'Compétences',
-      'Formations',
       'Tout',
     ])
 

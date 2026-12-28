@@ -50,6 +50,8 @@ export interface SkillToReview {
   id: string
   name: string
   author_name: string | null
+  /** Consultant sheet of who created it, `null` for an account without one. */
+  author_consultant_id: string | null
 }
 
 /** Skills waiting for a check, the oldest first. */
