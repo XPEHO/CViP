@@ -50,8 +50,8 @@ export const createSkillCategoryRepository = (dataSource: DataSource): SkillCate
     create: async (values) => {
       try {
         const last = (await categories.maximum('position')) ?? 0
-        const { identifiers } = await categories.insert({ ...values, position: last + 1 })
-        return (await findById(identifiers[0]!.id as string))!
+        const saved = await categories.save(categories.create({ ...values, position: last + 1 }))
+        return (await findById(saved.id))!
       } catch (err) {
         return translateUniqueViolation(err)
       }

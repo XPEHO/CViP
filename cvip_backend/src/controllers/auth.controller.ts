@@ -12,8 +12,7 @@ import {
 import { clientAddressOf, getId } from '../mappers/http.mapper.ts'
 import { currentUser } from '../middleware/auth.middleware.ts'
 import { clearSessionCookie, setSessionCookie } from '../middleware/session-cookie.ts'
-import { mayManageAccount } from '../services/auth.service.ts'
-import { assertCan } from '../services/auth.service.ts'
+import { assertCan, mayManageAccount } from '../services/auth.service.ts'
 import type { AuthService, AuthUser } from '../services/auth.service.ts'
 import { capabilitiesOf, rightsByRole } from '../services/permissions.ts'
 

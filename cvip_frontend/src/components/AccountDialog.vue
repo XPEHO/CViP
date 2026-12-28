@@ -41,40 +41,55 @@ const consultant = computed(() => form.roles.includes('consultant'))
 /** Name the CVs show when no other is given. */
 const fullName = computed(() => `${form.first_name} ${form.last_name}`.trim())
 
-/** Sends the account to create, or only what was changed, so that a colleague's change of another field stays. */
-function submit(): void {
-  const names = { first_name: form.first_name.trim(), last_name: form.last_name.trim() }
-  const email = form.email.trim()
-  const name = form.name.trim()
-  const phone = form.phone.trim()
-  if (!props.account) {
-    emit('create', {
-      email,
-      roles: props.assignsRoles ? form.roles : ['consultant'],
-      ...(consultant.value ? names : {}),
-      ...(props.assignsRoles && name ? { name } : {}),
-      ...(props.assignsRoles && phone ? { phone } : {}),
-    })
-    return
+/** Fields as they are sent. */
+const typed = () => ({
+  first_name: form.first_name.trim(),
+  last_name: form.last_name.trim(),
+  email: form.email.trim(),
+  name: form.name.trim(),
+  phone: form.phone.trim(),
+})
+
+/** Account to create from the fields; only an administrator gives roles and what the CVs show. */
+function newAccount(): NewAccount {
+  const { first_name, last_name, email, name, phone } = typed()
+  const names = consultant.value ? { first_name, last_name } : {}
+  if (!props.assignsRoles) return { email, roles: ['consultant'], ...names }
+  return {
+    email,
+    roles: form.roles,
+    ...names,
+    ...(name ? { name } : {}),
+    ...(phone ? { phone } : {}),
   }
+}
+
+/** Only what was changed in an account, so that a colleague's change of another field stays. */
+function changesOf(account: Account): AccountChanges {
+  const { first_name, last_name, email, name, phone } = typed()
   const before = initial()
   const changes: AccountChanges = {}
   if (email !== before.email) changes.email = email
   if (consultant.value) {
-    if (names.first_name !== before.first_name) changes.first_name = names.first_name
-    if (names.last_name !== before.last_name) changes.last_name = names.last_name
+    if (first_name !== before.first_name) changes.first_name = first_name
+    if (last_name !== before.last_name) changes.last_name = last_name
   }
   if (name !== before.name) changes.name = name || null
   if (phone !== before.phone) changes.phone = phone || null
   const sameRoles =
     form.roles.length === before.roles.length &&
     form.roles.every((role) => before.roles.includes(role))
-  if (!sameRoles) {
-    changes.roles = form.roles
-    // A consultant record is created from both names.
-    if (consultant.value && !props.account.consultant_id) Object.assign(changes, names)
-  }
-  emit('update', changes)
+  if (sameRoles) return changes
+  changes.roles = form.roles
+  // A consultant record is created from both names.
+  if (consultant.value && !account.consultant_id) Object.assign(changes, { first_name, last_name })
+  return changes
+}
+
+/** Sends the account to create, or the changes of the one edited. */
+function submit(): void {
+  if (props.account) emit('update', changesOf(props.account))
+  else emit('create', newAccount())
 }
 </script>
 
