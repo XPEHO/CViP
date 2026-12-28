@@ -6,6 +6,7 @@ import type {
   ClientFilter,
   ClientGuard,
   ClientInput,
+  ClientName,
   ClientPage,
   ClientRepository,
   ContactChange,
@@ -35,9 +36,11 @@ export interface ClientListRequest {
   limit: number
 }
 
-/** Client use cases; every one needs the `manageClients` capability. */
+/** Client use cases; every one needs the `manageClients` capability, but for the names. */
 export interface ClientService {
   list: (actor: AuthUser, request: ClientListRequest) => Promise<ClientPage>
+  /** Names of the active clients, for a consultant who adds a mission too. */
+  listNames: (actor: AuthUser) => Promise<ClientName[]>
   get: (actor: AuthUser, id: string) => Promise<ClientDetail>
   /** Creates a client, followed by the actor unless another owner is given. */
   create: (actor: AuthUser, input: ClientInput) => Promise<ClientDetail>
@@ -116,6 +119,11 @@ export const createClientService = (
       if (mine) filter.ownerId = actor.id
       if (includeArchived) filter.includeArchived = true
       return repository.list(filter)
+    },
+
+    listNames: async (actor) => {
+      if (!actor.consultantId) assertCan(actor, 'manageClients')
+      return repository.listNames()
     },
 
     get: async (actor, id) => {

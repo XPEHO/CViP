@@ -30,7 +30,7 @@ export const MISSION_SKILLS: SkillLink = {
 }
 
 /** Names of the skills of each item, in their order; an item without skills is absent. */
-export const findSkillNames = async (
+const findSkillNames = async (
   manager: EntityManager,
   { entity, owner }: SkillLink,
   ids: string[],

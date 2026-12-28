@@ -5,6 +5,7 @@ import {
   LIST_SECTIONS,
   alignedItems,
   diffVersion,
+  experienceLabel,
   itemsFor,
   masterChanges,
   nameKey,
@@ -34,10 +35,10 @@ const placeOf = (change: MasterChange, items: KeyedItem[], order: string[]): num
 /** Whether a new experience takes the place of a masked one in the same company: shown, it would reveal what was masked. */
 const replacesMasked = (change: MasterChange, items: KeyedItem[], order: string[]): boolean => {
   if (change.section !== 'experiences') return false
-  const { company } = change.master as unknown as CvExperience
+  const label = experienceLabel(change.master as unknown as CvExperience)
   return items.some(({ key, values }) => {
     const held = values as unknown as CvExperience
-    return held.hidden && !order.includes(key) && nameKey(held.company) === nameKey(company)
+    return held.hidden && !order.includes(key) && nameKey(experienceLabel(held)) === nameKey(label)
   })
 }
 

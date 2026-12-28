@@ -260,9 +260,9 @@ watch(() => props.id, load, { immediate: true })
         @cancel="removingMission = null"
       >
         <p>
-          La mission de <b>{{ removingMission?.consultant_name }}</b> est supprimée, avec ce que le
-          consultant y a décrit. Si elle est simplement finie, choisissez plutôt « Terminer la
-          mission ».
+          La mission de <b>{{ removingMission?.consultant_name }}</b> est supprimée et quitte son
+          CV, avec ce que le consultant y a décrit. Si elle est simplement finie, choisissez plutôt
+          « Terminer la mission ».
         </p>
       </ConfirmDialog>
       <ConfirmDialog

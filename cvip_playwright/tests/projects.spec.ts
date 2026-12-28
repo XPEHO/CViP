@@ -16,9 +16,6 @@ const mission = (values: Record<string, unknown> = {}) => ({
   planned_end_on: '2026-06-30',
   actual_end_on: null,
   status: 'ongoing',
-  team_context: null,
-  achievements: '',
-  skills: [],
   described: false,
   ...values,
 })
@@ -246,72 +243,5 @@ test.describe('fiche projet', () => {
     await page.getByRole('button', { name: 'Modifier', exact: true }).click()
     await expect(page.getByLabel('Nom du projet')).toBeVisible()
     await expectNoOverflow(page)
-  })
-})
-
-test.describe('missions du consultant', () => {
-  /** Mission as its consultant sees it. */
-  const own = (values: Record<string, unknown> = {}) =>
-    mission({
-      project_name: 'Refonte du portail',
-      project_description: 'Portail des clients.',
-      project_skills: ['Vue.js'],
-      client_name: 'Banque Ouest',
-      sector_name: 'Banque et assurance',
-      owner_name: 'Sophie Exemple',
-      created_by_name: 'Sophie Exemple',
-      created_at: '2026-01-15T10:00:00Z',
-      ...values,
-    })
-
-  test('ouvre une mission à compléter et enregistre la contribution', async ({ page }) => {
-    const calls = await openAs(
-      page,
-      user('consultant'),
-      {
-        'GET /missions/mine': { json: [own()] },
-        'GET /missions/:id': { json: own() },
-        'GET /skills/suggest': { json: [] },
-        'PATCH /missions/:id/contribution': ({ body }) => ({
-          json: own({ ...(body as object), described: true }),
-        }),
-      },
-      '/mes-missions',
-    )
-    await expect(page.getByText('1 mission, dont 1 à compléter')).toBeVisible()
-    await expectNoA11yViolations(page)
-    await page.getByRole('link', { name: 'Refonte du portail' }).click()
-
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Refonte du portail')
-    await expect(page.getByRole('region', { name: 'La mission' })).toContainText('80 %')
-    await page.getByLabel('Contexte de l’équipe (facultatif)').fill('Équipe de 8 personnes')
-    await page.getByLabel('Mes réalisations').fill('Conception de l’API')
-    await page.getByLabel('Compétences mobilisées').fill('Node.js')
-    await page.getByLabel('Compétences mobilisées').press('Enter')
-    await expect(page.getByRole('button', { name: 'Retirer Node.js' })).toBeVisible()
-    await page.getByRole('button', { name: 'Enregistrer ma contribution' }).click()
-
-    await expect(page.getByRole('status')).toHaveText('Mission enregistrée.')
-    await expect(page.getByText('Complète')).toBeVisible()
-    expect(calls.find((call) => call.method === 'PATCH')?.body).toEqual({
-      team_context: 'Équipe de 8 personnes',
-      achievements: 'Conception de l’API',
-      skills: ['Node.js'],
-    })
-  })
-
-  test('tient dans un écran de 320 px de large', async ({ page }) => {
-    await page.setViewportSize({ width: 320, height: 800 })
-    await openAs(
-      page,
-      user('consultant'),
-      { 'GET /missions/:id': { json: own({ skills: ['Node.js'] }) } },
-      '/mes-missions/m1',
-    )
-    await expect(page.getByLabel('Mes réalisations')).toBeVisible()
-    const [viewport, content] = await page.evaluate<number[]>(
-      '[innerWidth, document.documentElement.scrollWidth]',
-    )
-    expect(content).toBeLessThanOrEqual(viewport!)
   })
 })

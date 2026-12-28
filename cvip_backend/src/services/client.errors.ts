@@ -27,13 +27,16 @@ export class ClientLabelRequiredError extends Error {
   }
 }
 
-/** The sector or the business owner chosen cannot be used (unknown, disabled, merged, or not allowed to follow clients). */
+/** Sentence for each reference that cannot be used. */
+const INVALID_REFERENCES = {
+  client_id: 'Ce client est inconnu ou archivé.',
+  sector_id: 'Ce secteur est inconnu ou n’est plus utilisable.',
+  owner_id: 'Ce responsable d’affaires doit être un compte actif autorisé à gérer les clients.',
+}
+
+/** The client, the sector or the business owner chosen cannot be used (unknown, archived, disabled, merged, or not allowed to follow clients). */
 export class ClientInvalidReferenceError extends Error {
-  constructor(field: 'sector_id' | 'owner_id') {
-    super(
-      field === 'sector_id'
-        ? 'Ce secteur est inconnu ou n’est plus utilisable.'
-        : 'Ce responsable d’affaires doit être un compte actif autorisé à gérer les clients.',
-    )
+  constructor(field: keyof typeof INVALID_REFERENCES) {
+    super(INVALID_REFERENCES[field])
   }
 }

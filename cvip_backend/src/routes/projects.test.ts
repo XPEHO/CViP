@@ -6,6 +6,7 @@ import type { UserRole } from '../entities/roles.ts'
 import {
   createAccount,
   insertConsultant,
+  putCv,
   signIn,
   startTestDatabase,
   startTestServer,
@@ -20,9 +21,8 @@ let server: TestServer
 let api: ApiClient
 const users = {} as Record<UserRole, ApiClient>
 let consultantId: string
-/** A second consultant, with their own account. */
+/** A second consultant. */
 let otherConsultantId: string
-let otherConsultant: ApiClient
 let clientId: string
 let counter = 0
 
@@ -79,11 +79,9 @@ before(async () => {
       role === 'consultant' ? consultantId : null,
     )
   }
-  await createAccount(database, 'hugo@example.com', ['consultant'], otherConsultantId)
   server = await startTestServer()
   api = server.api
   for (const role of USER_ROLES) users[role] = await signIn(api, `${role}@example.com`)
-  otherConsultant = await signIn(api, 'hugo@example.com')
   clientId = (await create(users.commercial, '/clients', { name: 'Banque Ouest' })).id
 })
 
@@ -95,7 +93,7 @@ after(async () => {
 describe('droits sur les projets et les missions', () => {
   test('toute requête sans session est refusée', async () => {
     assert.equal((await api.get('/projects')).body.code, 'AUTH_REQUIRED')
-    assert.equal((await api.get('/missions/mine')).body.code, 'AUTH_REQUIRED')
+    assert.equal((await api.get('/missions')).body.code, 'AUTH_REQUIRED')
   })
 
   test('seuls les commerciaux et les administrateurs gèrent les projets et les missions', async () => {
@@ -460,65 +458,6 @@ describe('missions', () => {
   })
 })
 
-describe('contribution du consultant', () => {
-  test('le consultant lit ses missions avec leur projet et les complète', async () => {
-    const { project, mission } = await createMission()
-    await users.commercial.patch(`/projects/${project.id}`, { skills: ['Kafka'] })
-    const mine = await users.consultant.get('/missions/mine')
-    assert.equal(mine.status, 200)
-    const listed = mine.body.find((m: { id: string }) => m.id === mission.id)
-    assert.equal(listed.project_name, project.name)
-    assert.equal(listed.client_name, 'Banque Ouest')
-    assert.equal(listed.created_by_name, 'commercial@example.com')
-    assert.deepEqual(listed.project_skills, ['Kafka'])
-
-    const path = `/missions/${mission.id}/contribution`
-    const partial = await users.consultant.patch(path, {
-      team_context: '2 équipes de 8 personnes',
-      achievements: '- Pilotage du backlog',
-    })
-    assert.equal(partial.status, 200, JSON.stringify(partial.body))
-    assert.equal(partial.body.described, false)
-    const complete = await users.consultant.patch(path, { skills: ['Scrum'] })
-    assert.equal(complete.body.described, true)
-    assert.equal(complete.body.achievements, '- Pilotage du backlog')
-    assert.deepEqual((await users.consultant.get(`/missions/${mission.id}`)).body, complete.body)
-
-    const sheet = await users.commercial.get(`/projects/${project.id}`)
-    assert.equal(sheet.body.missions[0].described, true)
-    assert.deepEqual(sheet.body.missions[0].skills, ['Scrum'])
-  })
-
-  test('le rôle et les dates restent au commercial', async () => {
-    const { mission } = await createMission()
-    const res = await users.consultant.patch(`/missions/${mission.id}/contribution`, {
-      role: 'Directeur',
-    })
-    assert.equal(res.body.code, 'VALIDATION_ERROR')
-  })
-
-  test('la mission d’un autre est introuvable et la refuser ne crée aucune compétence', async () => {
-    const { mission } = await createMission()
-    const read = await otherConsultant.get(`/missions/${mission.id}`)
-    assert.equal(read.status, 404)
-    assert.equal(read.body.code, 'MISSION_NOT_FOUND')
-    const written = await otherConsultant.patch(`/missions/${mission.id}/contribution`, {
-      skills: ['Compétence jamais créée'],
-    })
-    assert.equal(written.body.code, 'MISSION_NOT_FOUND')
-    const { rows } = await database.pool.query(
-      `SELECT 1 FROM skill WHERE name = 'Compétence jamais créée'`,
-    )
-    assert.equal(rows.length, 0)
-    const mine = (await otherConsultant.get('/missions/mine')).body
-    assert.ok(!mine.some((m: { id: string }) => m.id === mission.id))
-  })
-
-  test('un compte sans fiche consultant n’a pas de missions', async () => {
-    assert.equal((await users.commercial.get('/missions/mine')).body.code, 'FORBIDDEN')
-  })
-})
-
 test('la fusion de deux compétences reporte les projets et les missions', async () => {
   const [source, target] = await Promise.all(
     ['ReactJS fusion', 'React fusion'].map((name) => create(users.admin, '/skills', { name })),
@@ -527,12 +466,22 @@ test('la fusion de deux compétences reporte les projets et les missions', async
   await users.commercial.patch(`/projects/${project.id}`, {
     skills: ['ReactJS fusion', 'Autre fusion', 'React fusion'],
   })
-  await users.consultant.patch(`/missions/${mission.id}/contribution`, {
-    skills: ['ReactJS fusion'],
+  const cvPath = `/consultants/${consultantId}/cv`
+  const { content } = (await users.consultant.get(cvPath)).body
+  const saved = await putCv(users.consultant, cvPath, {
+    content: {
+      ...content,
+      experiences: content.experiences.map((e: { mission: { id: string } }) =>
+        e.mission.id === mission.id ? { ...e, skills: ['ReactJS fusion'] } : e,
+      ),
+    },
   })
+  assert.equal(saved.status, 200, JSON.stringify(saved.body))
   const merged = await users.admin.post(`/skills/${source.id}/merge`, { target_id: target.id })
   assert.equal(merged.status, 200, JSON.stringify(merged.body))
   const sheet = (await users.commercial.get(`/projects/${project.id}`)).body
   assert.deepEqual(sheet.skills, ['React fusion', 'Autre fusion'])
-  assert.deepEqual(sheet.missions[0].skills, ['React fusion'])
+  const after = (await users.consultant.get(cvPath)).body.content.experiences
+  const described = after.find((e: { mission: { id: string } }) => e.mission.id === mission.id)
+  assert.deepEqual(described.skills, ['React fusion'])
 })

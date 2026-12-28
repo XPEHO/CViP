@@ -3,11 +3,13 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import type { Capability, SessionUser } from './api/auth/auth.api'
+import * as missionsApi from './api/missions/missions.api'
 import * as sharesApi from './api/shares/shares.api'
 import App from './App.vue'
 import { RouteName } from './router/route-name'
 import { useSessionStore } from './stores/session'
 
+vi.mock('./api/missions/missions.api')
 vi.mock('./api/shares/shares.api')
 
 /** Mounts the application on a minimal router, with the session store of the given state and rights. */
@@ -81,10 +83,10 @@ async function mountApp(
         meta: { access: 'manageProjects' },
       },
       {
-        path: '/mes-missions',
-        name: RouteName.MyMissions,
+        path: '/missions',
+        name: RouteName.Missions,
         component: { template: '<p>missions</p>' },
-        meta: { access: 'ownCv' },
+        meta: { access: 'readMissions' },
       },
       {
         path: '/comptes',
@@ -144,6 +146,19 @@ describe('App', () => {
     )
   })
 
+  it('compte les missions à créer, pour le commercial seulement', async () => {
+    vi.mocked(missionsApi.listDeclaredMissions).mockResolvedValue([{}] as never)
+
+    const manager = await mountApp(true, ['readMissions'])
+    await flushPromises()
+    expect(manager.get('.sidebar a[href="/missions"]').text()).toBe('Missions')
+    expect(missionsApi.listDeclaredMissions).not.toHaveBeenCalled()
+
+    const commercial = await mountApp(true, ['readMissions', 'manageProjects'])
+    await flushPromises()
+    expect(commercial.get('.sidebar a[href="/missions"]').text()).toContain('1 mission à créer')
+  })
+
   it('ne lit pas les demandes d’accès pour un consultant', async () => {
     await mountApp(true)
     await flushPromises()
@@ -180,7 +195,7 @@ describe('App', () => {
     expect(nav).toContain('Mon CV')
     expect(nav).toContain('Compétences')
     expect(nav).toContain('Formations et langues')
-    expect(nav).toContain('Mes missions')
+    expect(nav).not.toContain('Missions')
     // The navigation follows the rights: a consultant sees neither the list nor the accounts.
     expect(nav).not.toContain('Consultants')
     expect(nav).not.toContain('Comptes')

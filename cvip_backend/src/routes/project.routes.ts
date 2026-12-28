@@ -1,7 +1,11 @@
 /** Project and mission routes: the services check the rights. */
 import { Router } from 'express'
-import { createMissionController } from '../controllers/mission.controller.ts'
+import {
+  createDeclaredMissionController,
+  createMissionController,
+} from '../controllers/mission.controller.ts'
 import { createProjectController } from '../controllers/project.controller.ts'
+import type { DeclaredMissionService } from '../services/declared-mission.service.ts'
 import type { MissionService } from '../services/mission.service.ts'
 import type { ProjectService } from '../services/project.service.ts'
 
@@ -18,13 +22,18 @@ export const createProjectRouter = (projects: ProjectService, missions: MissionS
     .post('/:id/missions', createMissionController(missions).handleCreate)
 }
 
-/** Mission router: the commercial changes and deletes a mission, its consultant reads it and fills it in. */
-export const createMissionRouter = (service: MissionService): Router => {
+/** Mission router: the view of the missions, their changes, and the missions the consultants added. */
+export const createMissionRouter = (
+  service: MissionService,
+  declaredMissions: DeclaredMissionService,
+): Router => {
   const controller = createMissionController(service)
+  const declared = createDeclaredMissionController(declaredMissions)
   return Router()
-    .get('/mine', controller.handleListOwn)
-    .get('/:id', controller.handleGetOwn)
+    .get('/', controller.handleOverview)
+    .get('/declared', declared.handleList)
+    .patch('/declared/:id', declared.handleDismiss)
+    .post('/declared/:id/mission', declared.handleCreateMission)
     .patch('/:id', controller.handleUpdate)
     .delete('/:id', controller.handleRemove)
-    .patch('/:id/contribution', controller.handleContribute)
 }

@@ -1,28 +1,19 @@
-/** Mission repository: the consultants on the projects, and what each one fills in about their mission. */
-import type { DataSource, SelectQueryBuilder } from 'typeorm'
+/** Mission repository: the consultants on the projects, and the view of the missions that are not over. */
+import type { DataSource, EntityManager, SelectQueryBuilder } from 'typeorm'
 import { Client } from '../entities/Client.ts'
 import { Consultant } from '../entities/Consultant.ts'
 import { MasterCv } from '../entities/MasterCv.ts'
-import { Mission } from '../entities/Mission.ts'
+import { Mission, MissionSkill } from '../entities/Mission.ts'
 import { Project } from '../entities/Project.ts'
 import type { PeriodStatus } from '../entities/Project.ts'
-import { Sector } from '../entities/Sector.ts'
-import { User } from '../entities/User.ts'
 import {
   MissionDuplicateError,
   MissionInvalidReferenceError,
   ProjectNotFoundError,
 } from '../services/project.errors.ts'
 import { isUniqueViolation } from '../utils/pg-error.ts'
+import { lockCvOf } from './cv-mission-rows.ts'
 import { periodStatus } from './period-status.ts'
-import {
-  findSkillNames,
-  MISSION_SKILLS,
-  PROJECT_SKILLS,
-  replaceSkills,
-  withSkills,
-} from './skill-links.ts'
-import { accountLabel } from './user.repository.ts'
 
 /** Values of a mission entered by the commercial. */
 export interface MissionValues {
@@ -38,13 +29,6 @@ export interface MissionValues {
 /** Fields of a mission the commercial may change; the consultant never changes. */
 export type MissionValuesChange = Partial<Omit<MissionValues, 'consultantId'>>
 
-/** Part of a mission filled in by its consultant, the skills aside. */
-export interface ContributionValues {
-  teamContext?: string | null
-  /** Limited Markdown. */
-  achievements?: string
-}
-
 /** Mission as the sheet of its project shows it. */
 export interface MissionDetail extends MissionValues {
   id: string
@@ -53,45 +37,47 @@ export interface MissionDetail extends MissionValues {
   /** Job title written on the consultant's master CV. */
   consultantJobTitle: string | null
   status: PeriodStatus
-  teamContext: string | null
-  achievements: string
-  skills: string[]
+  /** Whether the consultant has written what they did and with which skills. */
+  described: boolean
 }
 
-/** Mission as its consultant sees it, with the project it belongs to. */
-export interface OwnMission extends MissionDetail {
+/** Mission that is not over, as the view of the missions shows it. */
+export interface CurrentMission extends Pick<
+  MissionValues,
+  'consultantId' | 'role' | 'startOn' | 'plannedEndOn' | 'actualEndOn'
+> {
+  id: string
+  projectId: string
   projectName: string
-  projectDescription: string
-  projectSkills: string[]
+  clientId: string
   clientName: string
-  sectorName: string | null
-  /** Business owner of the client. */
-  ownerName: string
-  createdByName: string
-  createdAt: Date
+  status: PeriodStatus
+}
+
+/** Active consultant of the view of the missions. */
+export interface MissionConsultant {
+  id: string
+  name: string
+  jobTitle: string | null
+}
+
+/** Active consultants and their missions that are not over, those to come included. */
+export interface MissionOverview {
+  consultants: MissionConsultant[]
+  missions: CurrentMission[]
 }
 
 /** Persistence operations of the missions. */
 export interface MissionRepository {
   /** Missions of a project, by start date. */
   listByProject: (projectId: string) => Promise<MissionDetail[]>
-  /** Missions of a consultant, the latest first. */
-  listByConsultant: (consultantId: string) => Promise<OwnMission[]>
-  /** Mission of this consultant; `null` when it does not exist or belongs to someone else. */
-  findOwn: (id: string, consultantId: string) => Promise<OwnMission | null>
+  overview: () => Promise<MissionOverview>
   /** Mission as stored, or `null`. */
   findById: (id: string) => Promise<Mission | null>
   /** Creates a mission for an active consultant (`MissionInvalidReferenceError` otherwise). */
   create: (projectId: string, values: MissionValues, createdBy: string) => Promise<void>
   /** `false` when the mission does not exist. */
   update: (id: string, values: MissionValuesChange) => Promise<boolean>
-  /** Saves what the consultant fills in, and the skills when given; `false` when the mission is not theirs. */
-  updateContribution: (
-    id: string,
-    consultantId: string,
-    values: ContributionValues,
-    skillIds?: string[],
-  ) => Promise<boolean>
   /** `false` when the mission does not exist. */
   remove: (id: string) => Promise<boolean>
 }
@@ -110,7 +96,7 @@ export const createMissionRepository = (dataSource: DataSource): MissionReposito
   const { manager } = dataSource
   const missions = dataSource.getRepository(Mission)
 
-  /** Query of the columns of a mission, its skills aside. */
+  /** Query of the columns of a mission; what its consultant wrote stays on their CV. */
   const selectMissions = (): SelectQueryBuilder<Mission> =>
     missions
       .createQueryBuilder('m')
@@ -128,63 +114,71 @@ export const createMissionRepository = (dataSource: DataSource): MissionReposito
       .addSelect(`to_char(m.plannedEndOn, 'YYYY-MM-DD')`, 'plannedEndOn')
       .addSelect(`to_char(m.actualEndOn, 'YYYY-MM-DD')`, 'actualEndOn')
       .addSelect(STATUS, 'status')
-      .addSelect('m.teamContext', 'teamContext')
-      .addSelect('m.achievements', 'achievements')
+      .addSelect(
+        (skills) =>
+          skills
+            .select(`m.achievements <> '' AND count(*) > 0`)
+            .from(MissionSkill, 'ms')
+            .where('ms.missionId = m.id'),
+        'described',
+      )
 
-  /** Query of the missions with what their consultant sees of the project. */
-  const selectOwn = () =>
-    selectMissions()
-      .innerJoin(Project, 'p', 'p.id = m.projectId')
-      .innerJoin(Client, 'c', 'c.id = p.clientId')
-      .innerJoin(User, 'o', 'o.id = c.ownerId')
-      .innerJoin(User, 'a', 'a.id = m.createdBy')
-      .leftJoin(Sector, 'se', 'se.id = c.sectorId')
-      .addSelect('p.name', 'projectName')
-      .addSelect('p.description', 'projectDescription')
-      .addSelect('c.name', 'clientName')
-      .addSelect('se.nameFr', 'sectorName')
-      .addSelect(accountLabel('o'), 'ownerName')
-      .addSelect(accountLabel('a'), 'createdByName')
-      .addSelect('m.createdAt', 'createdAt')
-
-  /** Adds the skills of the missions and of their projects to the rows read for a consultant. */
-  const withAllSkills = async (
-    rows: Omit<OwnMission, 'skills' | 'projectSkills'>[],
-  ): Promise<OwnMission[]> => {
-    const [own, names] = await Promise.all([
-      withSkills(manager, MISSION_SKILLS, rows),
-      findSkillNames(manager, PROJECT_SKILLS, [...new Set(rows.map((row) => row.projectId))]),
-    ])
-    return own.map((row) => ({ ...row, projectSkills: names.get(row.projectId) ?? [] }))
-  }
+  /** Runs `write` on a mission once the master CV of its consultant is locked; `false` when the mission does not exist. */
+  const withLockedCv = (id: string, write: (manager: EntityManager) => Promise<boolean>) =>
+    dataSource.transaction(async (manager) => {
+      const stored = await manager.findOne(Mission, {
+        select: { id: true, consultantId: true },
+        where: { id },
+      })
+      if (!stored) return false
+      await lockCvOf(manager, stored.consultantId)
+      return write(manager)
+    })
 
   return {
-    listByProject: async (projectId) =>
-      withSkills(
-        manager,
-        MISSION_SKILLS,
-        await selectMissions()
-          .where('m.projectId = :projectId', { projectId })
+    listByProject: (projectId) =>
+      selectMissions()
+        .where('m.projectId = :projectId', { projectId })
+        .orderBy('m.startOn')
+        .addOrderBy('lower(co.lastName)')
+        .addOrderBy('m.id')
+        .getRawMany<MissionDetail>(),
+
+    overview: async () => {
+      const [consultants, current] = await Promise.all([
+        manager
+          .createQueryBuilder(Consultant, 'co')
+          .leftJoin(MasterCv, 'cv', 'cv.consultantId = co.id')
+          .select('co.id', 'id')
+          .addSelect(`co.firstName || ' ' || co.lastName`, 'name')
+          .addSelect('cv.jobTitleFr', 'jobTitle')
+          .where('co.active')
+          .orderBy('lower(co.lastName)')
+          .addOrderBy('lower(co.firstName)')
+          .addOrderBy('co.id')
+          .getRawMany<MissionConsultant>(),
+        missions
+          .createQueryBuilder('m')
+          .innerJoin(Consultant, 'co', 'co.id = m.consultantId AND co.active')
+          .innerJoin(Project, 'p', 'p.id = m.projectId')
+          .innerJoin(Client, 'c', 'c.id = p.clientId')
+          .select('m.id', 'id')
+          .addSelect('m.consultantId', 'consultantId')
+          .addSelect('p.id', 'projectId')
+          .addSelect('p.name', 'projectName')
+          .addSelect('c.id', 'clientId')
+          .addSelect('c.name', 'clientName')
+          .addSelect('m.role', 'role')
+          .addSelect(`to_char(m.startOn, 'YYYY-MM-DD')`, 'startOn')
+          .addSelect(`to_char(m.plannedEndOn, 'YYYY-MM-DD')`, 'plannedEndOn')
+          .addSelect(`to_char(m.actualEndOn, 'YYYY-MM-DD')`, 'actualEndOn')
+          .addSelect(STATUS, 'status')
+          .where(`${STATUS} <> 'ended'`)
           .orderBy('m.startOn')
-          .addOrderBy('lower(co.lastName)')
           .addOrderBy('m.id')
-          .getRawMany<Omit<MissionDetail, 'skills'>>(),
-      ),
-
-    listByConsultant: async (consultantId) =>
-      withAllSkills(
-        await selectOwn()
-          .where('m.consultantId = :consultantId', { consultantId })
-          .orderBy('m.startOn', 'DESC')
-          .addOrderBy('m.id')
-          .getRawMany(),
-      ),
-
-    findOwn: async (id, consultantId) => {
-      const rows = await selectOwn()
-        .where('m.id = :id AND m.consultantId = :consultantId', { id, consultantId })
-        .getRawMany<Omit<OwnMission, 'skills' | 'projectSkills'>>()
-      return (await withAllSkills(rows))[0] ?? null
+          .getRawMany<CurrentMission>(),
+      ])
+      return { consultants, missions: current }
     },
 
     findById: (id) => missions.findOneBy({ id }),
@@ -213,28 +207,13 @@ export const createMissionRepository = (dataSource: DataSource): MissionReposito
       }
     },
 
-    update: async (id, values) => {
-      try {
-        return !!(await missions.update({ id }, values)).affected
-      } catch (err) {
-        return translateDuplicate(err)
-      }
-    },
+    update: (id, values) =>
+      withLockedCv(
+        id,
+        async (manager) => !!(await manager.update(Mission, { id }, values)).affected,
+      ).catch(translateDuplicate),
 
-    updateContribution: (id, consultantId, values, skillIds) =>
-      dataSource.transaction(async (manager) => {
-        // The lock keeps two concurrent replacements of the skills apart.
-        const stored = await manager.findOne(Mission, {
-          select: { id: true },
-          where: { id, consultantId },
-          lock: { mode: 'pessimistic_write' },
-        })
-        if (!stored) return false
-        if (Object.keys(values).length > 0) await manager.update(Mission, { id }, values)
-        if (skillIds) await replaceSkills(manager, MISSION_SKILLS, id, skillIds)
-        return true
-      }),
-
-    remove: async (id) => !!(await missions.delete({ id })).affected,
+    remove: (id) =>
+      withLockedCv(id, async (manager) => !!(await manager.delete(Mission, { id })).affected),
   }
 }

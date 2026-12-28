@@ -109,6 +109,17 @@ export const listAllClients = (): Promise<ClientSummary[]> => readAllPages(listC
 /** Accounts that can be chosen as business owner. */
 export const listClientOwners = (): Promise<ClientOwner[]> => request('/clients/owners')
 
+/** Client as it is picked for a mission: its name, and what the CVs show of it. */
+export interface ClientName {
+  id: string
+  name: string
+  /** `null` when the CVs do not mention the client. */
+  cv_name: string | null
+}
+
+/** Names of the active clients, in order: a consultant may read them too. */
+export const listClientNames = (): Promise<ClientName[]> => request('/clients/names')
+
 /** Sheet of a client, archived or not. */
 export const getClient = (id: string): Promise<Client> => request(`/clients/${id}`)
 

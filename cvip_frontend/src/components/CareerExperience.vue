@@ -1,16 +1,23 @@
 <script setup lang="ts">
 /** Experience of the master CV in « Parcours »: one line to move it, unfolded to type it. */
 import { computed, ref, useTemplateRef, watch } from 'vue'
-import { ChevronDown, Trash2 } from '@lucide/vue'
+import { ChevronDown, Copy, Merge, Trash2 } from '@lucide/vue'
 import { CONTRACT_LABELS } from '@/api/cv/cv.api'
-import type { CvExperience, ExperienceContract } from '@/api/cv/cv.api'
+import type { CvExperience, CvMission, ExperienceContract } from '@/api/cv/cv.api'
 import { suggestSkillNames } from '@/api/referentials/skills.api'
 import MonthField from '@/components/MonthField.vue'
 import RichTextField from '@/components/RichTextField.vue'
 import SkillPicker from '@/components/SkillPicker.vue'
 import SortGrip from '@/components/SortGrip.vue'
-import { contractWords, experienceName, isIncomplete } from '@/services/career'
+import {
+  clientName,
+  contractWords,
+  experienceName,
+  isIncomplete,
+  NO_MISSION,
+} from '@/services/career'
 import { formatMonth } from '@/utils/date'
+import { textOrNull } from '@/utils/form-value'
 
 const props = defineProps<{
   experience: CvExperience
@@ -21,16 +28,35 @@ const props = defineProps<{
   open: boolean
   /** Whether the end date must be filled. */
   endRequired: boolean
+  /** Whether the same mission seems to be twice on the CV. */
+  twice?: boolean
 }>()
 const emit = defineEmits<{
   toggle: []
   /** Some values of the experience changed; `field` names the one typed. */
   change: [values: Partial<CvExperience>, field: string]
   remove: []
+  /** Asks to leave only one of the two missions. */
+  reunite: []
+  /** The two missions are different. */
+  apart: []
 }>()
 
 const mission = computed(() => props.experience.kind === 'mission')
+/** Whether a commercial entered the mission: only what the consultant writes about it changes here. */
+const linked = computed(() => props.experience.mission?.linked ?? false)
+/** Whether the client is one of the referential, which is not typed. */
+const knownClient = computed(() => !!props.experience.mission?.client_id)
 const name = computed(() => experienceName(props.experience))
+/** What the CV shows of a client it does not name as such; empty otherwise. */
+const citation = computed(() => {
+  const { company } = props.experience
+  if (!knownClient.value || company === clientName(props.experience)) return ''
+  const subject = linked.value ? 'ce client' : 'il'
+  return company
+    ? `Sur le CV, ${subject} apparaît comme « ${company} ».`
+    : `Sur le CV, ${subject} n’est pas nommé.`
+})
 /** Line under the name: the months, then the terms. */
 const period = computed(() => {
   const { start_date: start, end_date: end, contract } = props.experience
@@ -67,6 +93,11 @@ function setRunning(value: boolean): void {
   if (value) setEnd(null)
 }
 
+/** Changes some values of the mission. */
+function setMission(values: Partial<CvMission>, field: string): void {
+  emit('change', { mission: { ...NO_MISSION, ...props.experience.mission, ...values } }, field)
+}
+
 /** Changes the terms of a previous experience. */
 function setContract(value: string): void {
   emit('change', { contract: (value || undefined) as ExperienceContract | undefined }, 'contract')
@@ -83,17 +114,46 @@ defineExpose({
   <div :class="['career', 'item-box', { 'career--open': open }]">
     <div class="career__head">
       <SortGrip :label="name" :index="index" />
-      <button type="button" class="career__toggle" :aria-expanded="open" @click="emit('toggle')">
+      <button
+        :id="`toggle-${id}`"
+        type="button"
+        class="career__toggle"
+        :aria-expanded="open"
+        @click="emit('toggle')"
+      >
         <span class="career__title">
           <strong>{{ name }}</strong>
           <span class="entry-detail">{{ period }}</span>
         </span>
+        <span v-if="mission && !linked" class="badge">Ajoutée par vous</span>
         <span v-if="isIncomplete(experience)" class="badge badge--warning">À compléter</span>
         <ChevronDown class="career__chevron" aria-hidden="true" :size="18" />
       </button>
     </div>
     <div v-if="open" class="career__body">
-      <div class="field-row">
+      <div v-if="twice" class="alert career__twice">
+        <p>
+          <b>Cette mission semble figurer deux fois.</b> Une fois ajoutée par vous, une fois saisie
+          par votre commercial.
+        </p>
+        <div class="actions">
+          <button type="button" class="btn btn--primary" @click="emit('reunite')">
+            <Merge aria-hidden="true" :size="16" />Réunir
+          </button>
+          <button type="button" class="btn" @click="emit('apart')">
+            <Copy aria-hidden="true" :size="16" />Garder les deux
+          </button>
+        </div>
+      </div>
+      <p v-if="linked" class="hint">
+        Projet « {{ experience.mission?.project_name }} ». Le poste, le client et les dates viennent
+        de la mission : demandez à {{ experience.mission?.owner_name }} pour les corriger.
+        {{ citation }}
+      </p>
+      <p v-else-if="knownClient" class="hint">
+        Client : {{ clientName(experience) }}. {{ citation }}
+      </p>
+      <div v-if="!linked" class="field-row">
         <div class="field">
           <label :for="`title-${id}`">Poste</label>
           <input
@@ -104,7 +164,7 @@ defineExpose({
             @input="emit('change', { title: ($event.target as HTMLInputElement).value }, 'title')"
           />
         </div>
-        <div class="field">
+        <div v-if="!knownClient" class="field">
           <label :for="`company-${id}`">{{ mission ? 'Client' : 'Entreprise' }}</label>
           <input
             :id="`company-${id}`"
@@ -116,8 +176,17 @@ defineExpose({
             "
           />
         </div>
+        <div v-if="mission" class="field">
+          <label :for="`project-${id}`">Projet (facultatif)</label>
+          <input
+            :id="`project-${id}`"
+            :value="experience.mission?.project_name"
+            maxlength="200"
+            @input="setMission({ project_name: textOrNull($event) }, 'project_name')"
+          />
+        </div>
       </div>
-      <div class="career__dates">
+      <div v-if="!linked" class="career__dates">
         <div v-if="!mission" class="field">
           <label :for="`contract-${id}`">Alternance ou stage (facultatif)</label>
           <select
@@ -147,7 +216,7 @@ defineExpose({
           @update:model-value="setEnd($event || null)"
         />
       </div>
-      <label v-if="mission" class="check">
+      <label v-if="mission && !linked" class="check">
         <input
           type="checkbox"
           :checked="running"
@@ -155,6 +224,16 @@ defineExpose({
         />
         J’y travaille toujours
       </label>
+      <div v-if="mission" class="field">
+        <label :for="`team-${id}`">Contexte de l’équipe (facultatif)</label>
+        <input
+          :id="`team-${id}`"
+          :value="experience.mission?.team_context"
+          maxlength="500"
+          placeholder="Équipe agile de 8 personnes"
+          @input="setMission({ team_context: textOrNull($event) }, 'team_context')"
+        />
+      </div>
       <RichTextField
         :id="`description-${id}`"
         label="Ce que vous avez réalisé"
@@ -171,8 +250,15 @@ defineExpose({
         :model-value="experience.skills"
         @update:model-value="emit('change', { skills: $event }, 'skills')"
       />
-      <button type="button" class="btn btn--danger btn--small" @click="emit('remove')">
-        <Trash2 aria-hidden="true" :size="16" />Supprimer cette expérience
+      <button
+        v-if="!linked"
+        type="button"
+        class="btn btn--danger btn--small"
+        @click="emit('remove')"
+      >
+        <Trash2 aria-hidden="true" :size="16" />{{
+          mission ? 'Supprimer cette mission' : 'Supprimer cette expérience'
+        }}
       </button>
     </div>
   </div>
@@ -228,6 +314,14 @@ defineExpose({
 
   &__body {
     padding-top: 0.875rem;
+
+    > .hint {
+      margin: 0 0 0.875rem;
+    }
+  }
+
+  &__twice p {
+    margin: 0 0 0.625rem;
   }
 
   .check {

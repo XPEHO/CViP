@@ -1,6 +1,6 @@
 /** Experiences of the master CV as « Parcours » arranges them: order, completeness and identity on screen. */
 import { CONTRACT_LABELS } from '@/api/cv/cv.api'
-import type { CvExperience, ExperienceKind } from '@/api/cv/cv.api'
+import type { CvExperience, CvMission, ExperienceKind } from '@/api/cv/cv.api'
 import { moveItem } from '@/services/list'
 
 /** Experience with the key that stays its own while it is changed. */
@@ -20,18 +20,38 @@ export const newExperience = (kind: ExperienceKind): CvExperience => ({
   skills: [],
 })
 
+/** Mission the consultant adds, nothing being known of it yet. */
+export const NO_MISSION: CvMission = {
+  id: null,
+  linked: false,
+  client_id: null,
+  client_name: '',
+  project_name: null,
+  team_context: null,
+  owner_name: null,
+  kept_apart_from: [],
+  twin_id: null,
+}
+
+/** Real client of a mission, or employer of a previous experience, as the consultant knows it. */
+export const clientName = ({ mission, company }: CvExperience): string =>
+  mission?.client_id ? mission.client_name : company
+
+/** What names an experience on the CV: its company, or its job when the client must not be mentioned. */
+export const experienceLabel = ({ company, title }: CvExperience): string => company || title
+
 /** Words of the terms of a previous experience, as they follow its dates; none for any other. */
 export const contractWords = (contract: CvExperience['contract']): string =>
   contract ? `, ${CONTRACT_LABELS[contract].toLowerCase()}` : ''
 
 /** Job and employer of an experience, as its card names it. */
-export const experienceName = ({ title, company }: CvExperience): string =>
-  [title, company].filter(Boolean).join(', ') || 'Nouvelle expérience'
+export const experienceName = (experience: CvExperience): string =>
+  [experience.title, clientName(experience)].filter(Boolean).join(', ') || 'Nouvelle expérience'
 
 /** Whether nothing was typed: removing it loses nothing. */
 export const isBlank = (experience: CvExperience): boolean =>
   !experience.title &&
-  !experience.company &&
+  !clientName(experience) &&
   !experience.start_date &&
   !experience.end_date &&
   !experience.description &&
@@ -98,6 +118,64 @@ const byDate = (a: CvExperience, b: CvExperience): number => {
   return running(b) - running(a) || (b.start_date || '9999').localeCompare(a.start_date || '9999')
 }
 
+/** Experiences with a dated one added at its place among those of its kind. */
+export const withExperience = (
+  experiences: readonly CvExperience[],
+  added: CvExperience,
+): CvExperience[] => {
+  const next = experiences.findIndex((e) => e.kind === added.kind && byDate(added, e) < 0)
+  const at = next === -1 ? experiences.length : next
+  return [...experiences.slice(0, at), added, ...experiences.slice(at)]
+}
+
+/** Mission of a commercial and the one the consultant added that seems to be the same. */
+export interface MissionPair {
+  linked: CvExperience
+  own: CvExperience
+}
+
+/** Missions that seem to be twice on the CV. */
+export const missionPairs = (experiences: readonly CvExperience[]): MissionPair[] =>
+  experiences.flatMap((own) => {
+    const twin = own.mission?.twin_id
+    const linked = twin && experiences.find(({ mission }) => mission?.linked && mission.id === twin)
+    return linked ? [{ linked, own }] : []
+  })
+
+/** Experience with some values of its mission changed. */
+const withMission = (experience: CvExperience, values: Partial<CvMission>): CvExperience =>
+  experience.mission ? { ...experience, mission: { ...experience.mission, ...values } } : experience
+
+/** Experiences with one mission left of the two: that of the commercial, with what the consultant wrote on both. */
+export const reunite = (
+  experiences: readonly CvExperience[],
+  { linked, own }: MissionPair,
+): CvExperience[] => {
+  const kept = {
+    ...withMission(linked, {
+      team_context: linked.mission?.team_context || (own.mission?.team_context ?? null),
+    }),
+    description: [...new Set([linked.description.trim(), own.description.trim()])]
+      .filter(Boolean)
+      .join('\n\n'),
+    skills: [...new Set([...linked.skills, ...own.skills])],
+  }
+  return experiences.filter((e) => e !== own).map((e) => (e === linked ? kept : e))
+}
+
+/** Experiences with the two missions declared different. */
+export const keepApart = (
+  experiences: readonly CvExperience[],
+  { linked, own }: MissionPair,
+): CvExperience[] => {
+  const id = linked.mission?.id
+  if (!id) return [...experiences]
+  const kept = [...(own.mission?.kept_apart_from ?? []), id]
+  return experiences.map((e) =>
+    e === own ? withMission(e, { kept_apart_from: kept, twin_id: null }) : e,
+  )
+}
+
 /** Experiences of each kind put back in the order of their dates. */
 export const sortByDate = (experiences: readonly CvExperience[]): CvExperience[] =>
   (['mission', 'previous'] as const).reduce<CvExperience[]>(
@@ -111,7 +189,7 @@ export const isSortedByDate = (experiences: readonly CvExperience[]): boolean =>
 
 /**
  * Keys for `experiences`, taken from those of the `previous` list: the same object, then the same content, then the
- * same employer and start, then the same place. An experience typed, moved or read again keeps its own.
+ * same mission, then the same employer and start, then the same place. An experience typed, moved or read again keeps its own.
  */
 export const keepKeys = (
   previous: readonly KeyedExperience[],
@@ -132,6 +210,7 @@ export const keepKeys = (
     })
   take((old, e) => old.experience === e)
   take((old, e) => JSON.stringify(old.experience) === JSON.stringify(e))
+  take(({ experience }, e) => !!e.mission?.id && experience.mission?.id === e.mission.id)
   take(
     ({ experience }, e) =>
       experience.kind === e.kind &&

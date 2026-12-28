@@ -1,14 +1,16 @@
-/** HTTP handlers of the missions, for the commercial team and for their consultant. */
+/** HTTP handlers of the missions, and of those the consultants added to their CV. */
 import type { RequestHandler } from 'express'
-import { getId } from '../mappers/http.mapper.ts'
+import { getId, toResponse } from '../mappers/http.mapper.ts'
 import {
-  getContribution,
+  getDeclaredMissionInput,
+  getDismissed,
   getMissionChange,
   getMissionInput,
-  toMissionResponse,
+  toMissionOverviewResponse,
   toProjectResponse,
 } from '../mappers/project.mapper.ts'
 import { currentUser } from '../middleware/auth.middleware.ts'
+import type { DeclaredMissionService } from '../services/declared-mission.service.ts'
 import type { MissionService } from '../services/mission.service.ts'
 
 /** HTTP handlers of the missions. */
@@ -16,9 +18,7 @@ export interface MissionController {
   handleCreate: RequestHandler
   handleUpdate: RequestHandler
   handleRemove: RequestHandler
-  handleListOwn: RequestHandler
-  handleGetOwn: RequestHandler
-  handleContribute: RequestHandler
+  handleOverview: RequestHandler
 }
 
 /** Creates the HTTP handlers of the missions. */
@@ -37,16 +37,34 @@ export const createMissionController = (service: MissionService): MissionControl
     res.json(toProjectResponse(await service.remove(currentUser(req), getId(req))))
   },
 
-  handleListOwn: async (req, res) => {
-    res.json((await service.listOwn(currentUser(req))).map(toMissionResponse))
+  handleOverview: async (req, res) => {
+    res.json(toMissionOverviewResponse(await service.overview(currentUser(req))))
+  },
+})
+
+/** HTTP handlers of the missions added by the consultants. */
+export interface DeclaredMissionController {
+  handleList: RequestHandler
+  handleDismiss: RequestHandler
+  handleCreateMission: RequestHandler
+}
+
+/** Creates the HTTP handlers of the missions added by the consultants. */
+export const createDeclaredMissionController = (
+  service: DeclaredMissionService,
+): DeclaredMissionController => ({
+  handleList: async (req, res) => {
+    res.json((await service.list(currentUser(req))).map(toResponse))
   },
 
-  handleGetOwn: async (req, res) => {
-    res.json(toMissionResponse(await service.getOwn(currentUser(req), getId(req))))
+  handleDismiss: async (req, res) => {
+    await service.setDismissed(currentUser(req), getId(req), getDismissed(req))
+    res.status(204).end()
   },
 
-  handleContribute: async (req, res) => {
-    const mission = await service.contribute(currentUser(req), getId(req), getContribution(req))
-    res.json(toMissionResponse(mission))
+  handleCreateMission: async (req, res) => {
+    const values = getDeclaredMissionInput(req)
+    const sheet = await service.createMission(currentUser(req), getId(req), values)
+    res.status(201).json(toProjectResponse(sheet))
   },
 })

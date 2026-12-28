@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { request } from '../core/http-client'
 import {
+  createDeclaredMission,
   createMission,
   deleteMission,
-  getMyMission,
-  listMyMissions,
-  saveContribution,
+  dismissDeclaredMission,
+  getMissionOverview,
+  listDeclaredMissions,
   updateMission,
 } from './missions.api'
 
@@ -39,15 +40,28 @@ describe('missions.api', () => {
     expect(request).toHaveBeenLastCalledWith('/missions/m1', { method: 'DELETE' })
   })
 
-  it('lit les missions du consultant et enregistre sa contribution', async () => {
-    await listMyMissions()
-    expect(request).toHaveBeenLastCalledWith('/missions/mine')
-    await getMyMission('m1')
-    expect(request).toHaveBeenLastCalledWith('/missions/m1')
-    const values = { team_context: null, achievements: 'API', skills: ['Node.js'] }
-    await saveContribution('m1', values)
-    expect(request).toHaveBeenLastCalledWith('/missions/m1/contribution', {
+  it('lit les missions, et traite celles que les consultants ont ajoutées', async () => {
+    await getMissionOverview()
+    expect(request).toHaveBeenLastCalledWith('/missions')
+    await listDeclaredMissions()
+    expect(request).toHaveBeenLastCalledWith('/missions/declared')
+    await dismissDeclaredMission('e1', true)
+    expect(request).toHaveBeenLastCalledWith('/missions/declared/e1', {
       method: 'PATCH',
+      body: JSON.stringify({ dismissed: true }),
+    })
+    const values = {
+      client_id: null,
+      project_id: null,
+      project_name: 'Portail',
+      role: 'Dev',
+      occupancy: 100,
+      start_on: '2026-02-01',
+      planned_end_on: null,
+    }
+    await createDeclaredMission('e1', values)
+    expect(request).toHaveBeenLastCalledWith('/missions/declared/e1/mission', {
+      method: 'POST',
       body: JSON.stringify(values),
     })
   })

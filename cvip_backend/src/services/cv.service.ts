@@ -4,6 +4,7 @@ import type { CvVersion, CvVersionStatus } from '../entities/CvVersion.ts'
 import type {
   ConsultantFilter,
   ConsultantSummary,
+  CvInput,
   CvRepository,
   StoredCv,
 } from '../repositories/cv.repository.ts'
@@ -148,12 +149,13 @@ export interface CvService {
   listCities: () => Promise<string[]>
   /** Writes the city of a consultant, by whoever may change their CV. */
   setCity: (user: AuthUser, consultantId: string, city: string | null) => Promise<void>
+  /** Master CV of a consultant; the missions behind it, with the real names of the clients, only for who may change it. */
   getMasterCv: (user: AuthUser, consultantId: string) => Promise<StoredCv>
   /** Replaces the master CV last changed at `readAt`, or `CvConflictError` if it was changed since. */
   saveMasterCv: (
     user: AuthUser,
     consultantId: string,
-    content: CvContent,
+    cv: CvInput,
     readAt: Date,
   ) => Promise<StoredCv>
   /** Declares still accurate the master CV last changed at `updatedAt`; returns the date of the confirmation. */
@@ -213,11 +215,12 @@ export const createCvService = (
   const { resolveSkill, rendering } = dependencies
   const contactOf = createContactReader(versions)
 
+  /** Whether the user may change the master CV of this consultant: the commercial team works on versions only. */
+  const canEditMasterCv = (user: AuthUser, consultantId: string) =>
+    user.consultantId === consultantId || can(user, 'editAnyMasterCv')
   /** Throws unless the user may change the master CV of this consultant. */
   const assertCanEditMasterCv = (user: AuthUser, consultantId: string) => {
-    // The consultant maintains their own CV; the commercial team works on versions only.
-    if (user.consultantId !== consultantId && !can(user, 'editAnyMasterCv'))
-      throw new ForbiddenError()
+    if (!canEditMasterCv(user, consultantId)) throw new ForbiddenError()
   }
   /** Referential sectors named by the CV, each once and in its order, or `UnknownSectorError`. */
   const findKnownSectors = async (consultantId: string, content: CvContent) => {
@@ -302,10 +305,12 @@ export const createCvService = (
 
     getMasterCv: async (user, consultantId) => {
       assertCanRead(user, consultantId)
-      return loadCv(consultantId)
+      const cv = await loadCv(consultantId)
+      if (canEditMasterCv(user, consultantId)) return cv
+      return { ...cv, missions: cv.missions.map(() => null), upcoming: [] }
     },
 
-    saveMasterCv: async (user, consultantId, content, readAt) => {
+    saveMasterCv: async (user, consultantId, { content, missions }, readAt) => {
       assertCanEditMasterCv(user, consultantId)
       // Refused before the names are resolved, which creates the unknown skills in the referential.
       const { content: stored, updatedAt } = await loadCv(consultantId)
@@ -319,7 +324,8 @@ export const createCvService = (
       ])
       const sectorIds = sectors.map((sector) => sector.id)
       const kept = { ...content, languages: uniqueLanguages(content) }
-      const saved = await cvs.save(consultantId, kept, { skillIds, sectorIds }, readAt)
+      const input = { content: kept, missions }
+      const saved = await cvs.save(consultantId, input, { skillIds, sectorIds }, readAt)
       if (!saved) throw new ConsultantNotFoundError()
       if (saved === 'changed') throw new CvConflictError()
       // Read back: the response gives the canonical names of the referentials, as the next read will.

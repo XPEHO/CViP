@@ -111,6 +111,13 @@ test('laisse les polices de côté sur demande', () => {
   assert.equal(light.slice(light.indexOf('<body>')), page().slice(page().indexOf('<body>')))
 })
 
+test('une mission dont le client n’est pas mentionné n’a pas de ligne de client', async () => {
+  const [mission] = content.experiences
+  const html = await page({ experiences: [{ ...mission, company: '' }] })
+  assert.ok(html.includes('Tech lead'))
+  assert.ok(!html.includes('class="cv-company"'))
+})
+
 test('le format des documents stockés est le format 3', () => {
   assert.equal(CV_DOCUMENT_FORMAT, 3)
 })

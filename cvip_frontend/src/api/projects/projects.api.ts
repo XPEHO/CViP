@@ -1,6 +1,7 @@
 /** Project calls: list, sheet, creation, edition and deletion of the projects of the clients. */
 import { withQuery } from '@/utils/query-string'
 import { request } from '../core/http-client'
+import { readAllPages } from '../core/pages'
 import type { Page } from '../core/pages'
 import type { Mission } from '../missions/missions.api'
 
@@ -61,6 +62,8 @@ export interface ProjectFilters {
   mine?: boolean
   /** Projects to skip, to read the page after those already loaded. */
   offset?: number
+  /** Projects per page, 200 at most. */
+  limit?: number
 }
 
 /** One page of the project list, with the number of projects matching the filters. */
@@ -76,6 +79,9 @@ export interface SkillOption {
 export function listProjects(filters: ProjectFilters = {}): Promise<ProjectPage> {
   return request(withQuery('/projects', filters))
 }
+
+/** Every project, the latest first, read page after page. */
+export const listAllProjects = (): Promise<ProjectSummary[]> => readAllPages(listProjects)
 
 /** Skills in the technical context of at least one project. */
 export const listProjectSkills = (): Promise<SkillOption[]> => request('/projects/skills')

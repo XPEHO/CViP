@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { CvContent } from '@/api/cv/cv.api'
+import type { CvContent, CvExperience, CvMission } from '@/api/cv/cv.api'
 import { mergeCv, RUBRIC_LABELS } from './cv-merge'
 
 const BASE: CvContent = {
@@ -18,7 +18,65 @@ const BASE: CvContent = {
   interests: '',
 }
 
+/** Running mission of a fictitious client. */
+const experience = (
+  mission: Partial<CvMission>,
+  values: Partial<CvExperience> = {},
+): CvExperience => ({
+  kind: 'mission',
+  company: 'Banque Ouest',
+  title: 'Développeuse',
+  start_date: '2026-01-05',
+  end_date: null,
+  description: 'Texte enregistré.',
+  skills: [],
+  ...values,
+  mission: {
+    id: 'e1',
+    linked: false,
+    client_id: null,
+    client_name: 'Banque Ouest',
+    project_name: null,
+    team_context: null,
+    owner_name: null,
+    kept_apart_from: [],
+    twin_id: null,
+    ...mission,
+  },
+})
+
 describe('mergeCv', () => {
+  it('reporte la saisie sur la mission que le commercial a créée entre-temps, sans doublon', () => {
+    const base = { ...BASE, experiences: [experience({})] }
+    const mine = {
+      ...BASE,
+      experiences: [
+        experience(
+          { team_context: 'Trois équipes' },
+          { description: 'Réécrit.', skills: ['Vue.js'] },
+        ),
+      ],
+    }
+    const created = experience({ id: 'm1', linked: true }, { title: 'Tech lead' })
+    const other = experience({ id: 'm2', linked: true }, { start_date: '2025-01-01' })
+
+    const { content } = mergeCv(base, mine, { ...BASE, experiences: [other, created] })
+
+    expect(content.experiences).toEqual([
+      experience(
+        { id: 'm1', linked: true, team_context: 'Trois équipes' },
+        { title: 'Tech lead', description: 'Réécrit.', skills: ['Vue.js'] },
+      ),
+    ])
+  })
+
+  it('garde la mission saisie quand aucune mission créée ne la remplace', () => {
+    const base = { ...BASE, experiences: [experience({})] }
+    const mine = { ...BASE, experiences: [experience({}, { description: 'Réécrit.' })] }
+
+    expect(mergeCv(base, mine, BASE).content.experiences).toEqual(mine.experiences)
+  })
+
   it('pose ce qui a été saisi sur la version lue ensuite', () => {
     const mine = { ...BASE, summary: 'Ma synthèse.' }
     const theirs = { ...BASE, job_title: 'Architecte' }

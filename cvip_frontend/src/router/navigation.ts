@@ -70,7 +70,6 @@ const GROUPS: DeclaredGroup[] = [
         icon: GraduationCap,
       },
       { name: RouteName.MyProfile, label: 'Profil', icon: UserRound },
-      { name: RouteName.MyMissions, label: 'Mes missions', short: 'Missions', icon: CalendarRange },
     ],
   },
   {
@@ -85,6 +84,7 @@ const GROUPS: DeclaredGroup[] = [
     area: true,
     entries: [
       { name: RouteName.Consultants, label: 'Consultants', icon: Users },
+      { name: RouteName.Missions, label: 'Missions', icon: CalendarRange },
       { name: RouteName.Clients, label: 'Clients et projets', short: 'Clients', icon: Building2 },
       { name: RouteName.Shares, label: 'Partages', icon: Send },
     ],

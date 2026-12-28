@@ -92,9 +92,13 @@ export interface DiffSection {
 /** Matching key of a name or company: case and surrounding spaces ignored. */
 export const nameKey = (text: string) => text.trim().toLowerCase()
 
-/** Matching key of an experience: the master CV gives no identifier, so kind, company and start date stand for one. */
+/** What names an experience: its company, or its job title when the client must not be mentioned. */
+export const experienceLabel = ({ company, title }: Pick<CvExperience, 'company' | 'title'>) =>
+  company || title
+
+/** Matching key of an experience: the master CV gives no identifier, so kind, name and start date stand for one. */
 export const experienceKey = (experience: CvExperience) =>
-  `${experience.kind}|${nameKey(experience.company)}|${experience.startDate}`
+  `${experience.kind}|${nameKey(experienceLabel(experience))}|${experience.startDate}`
 
 /** Item of a list section, or the whole content for a single-valued section, read by field. */
 export type FieldValues = Partial<Record<DiffField, unknown>>
@@ -175,7 +179,7 @@ export const LIST_SECTIONS: Partial<Record<DiffSectionId, ListSection>> = {
   }),
   experiences: listOf('experiences', {
     key: experienceKey,
-    name: (experience) => experience.company,
+    name: experienceLabel,
     naming: 'company',
     fields: ['company', 'title', 'startDate', 'endDate', 'contract', 'description', 'skills'],
   }),
@@ -198,7 +202,7 @@ const isCorrected = (a: CvExperience, b: CvExperience): boolean => {
   // Apart in time, two missions for one client are two experiences.
   const overlap =
     (!a.endDate || b.startDate <= a.endDate) && (!b.endDate || a.startDate <= b.endDate)
-  return nameKey(a.company) === nameKey(b.company) && overlap
+  return nameKey(experienceLabel(a)) === nameKey(experienceLabel(b)) && overlap
 }
 
 /** Whether two skills of different names are the same one, renamed or merged in the referential. */

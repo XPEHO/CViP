@@ -147,7 +147,7 @@ describe('SharesView', () => {
       ],
     } as never)
     const wrapper = await mountPage()
-    const card = wrapper.get('.request')
+    const card = wrapper.get('.waiting')
     expect(card.text()).toContain('Dana Demande demande un accès')
     expect(card.text()).toContain('partagé par Charlie Commercial')
 
@@ -159,7 +159,7 @@ describe('SharesView', () => {
 
     expect(sharesApi.acceptAccessRequest).toHaveBeenCalledWith('q1', null)
     expect(wrapper.get('dialog[open]').text()).toContain('Dana Demande')
-    expect(wrapper.find('.request').exists()).toBe(false)
+    expect(wrapper.find('.waiting').exists()).toBe(false)
   })
 
   it('ne propose que des jours quand le partage d’origine est terminé', async () => {
@@ -169,7 +169,7 @@ describe('SharesView', () => {
     )
     const wrapper = await mountPage()
 
-    await wrapper.get('.request .btn--primary').trigger('click')
+    await wrapper.get('.waiting .btn--primary').trigger('click')
     const options = wrapper.findAll('dialog[open] option').map((option) => option.text())
     expect(options).toEqual(['7 jours', '30 jours'])
     await wrapper.get('dialog[open] form').trigger('submit')
@@ -182,7 +182,7 @@ describe('SharesView', () => {
     vi.mocked(sharesApi.listAccessRequests).mockResolvedValue([])
     await wrapper.get('dialog[open] [aria-label=Fermer]').trigger('click')
     await flushPromises()
-    expect(wrapper.find('.request').exists()).toBe(false)
+    expect(wrapper.find('.waiting').exists()).toBe(false)
   })
 
   it('relit les partages après le refus d’une action, un collègue ayant pu les changer', async () => {

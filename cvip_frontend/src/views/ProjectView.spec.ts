@@ -28,9 +28,6 @@ const MISSION: Mission = {
   planned_end_on: '2026-06-30',
   actual_end_on: null,
   status: 'ongoing',
-  team_context: null,
-  achievements: '',
-  skills: [],
   described: false,
 }
 

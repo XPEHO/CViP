@@ -5,7 +5,7 @@ Fonctionnalité: Projets et missions
     Soit je ne suis pas connecté
     Quand je lis "/projects"
     Alors je reçois l’erreur "AUTH_REQUIRED" avec le statut 401
-    Quand je lis "/missions/mine"
+    Quand je lis "/missions"
     Alors je reçois l’erreur "AUTH_REQUIRED" avec le statut 401
 
   Plan du Scénario: Seuls les commerciaux et les administrateurs gèrent les projets
@@ -109,27 +109,89 @@ Fonctionnalité: Projets et missions
     Alors je reçois l’erreur "VALIDATION_ERROR" avec le statut 400
     Quand j’envoie une requête DELETE sur "/projects/{id:projet}"
     Alors je reçois l’erreur "PROJECT_NOT_EMPTY" avec le statut 409
-    Quand j’envoie une requête PATCH sur "/missions/{item:affectation.missions.0.id}/contribution" avec le corps :
-      """
-      { "achievements": "À la place du consultant" }
-      """
-    Alors je reçois l’erreur "FORBIDDEN" avec le statut 403
     Quand je lis "/projects/{id:projet}"
     Alors le champ "consultants.0.id" vaut "{item:camille.consultant_id}"
     Et le champ "consultant_count" vaut "1"
     Soit je reprends la session "camille"
-    Quand je lis "/missions/mine"
-    Alors la liste contient 1 élément
-    Quand j’envoie une requête PATCH sur "/missions/{item:affectation.missions.0.id}/contribution" avec le corps :
+    Quand je lis "/consultants/{item:camille.consultant_id}/cv"
+    Alors le champ "content.experiences.0.company" vaut "{tag} Énergie"
+    Et le champ "content.experiences.0.title" vaut "Développeur"
+    Et le champ "content.experiences.0.mission.linked" vaut "true"
+    Et je mémorise la réponse sous le nom "cv"
+    Quand j’envoie une requête PUT sur "/consultants/{item:camille.consultant_id}/cv" avec le corps :
       """
-      { "achievements": "Collecte des relevés", "skills": ["{tag} Kafka"] }
+      {
+        "updated_at": "{item:cv.updated_at}",
+        "content": {
+          "summary": "",
+          "skills": [],
+          "languages": [],
+          "experiences": [
+            {
+              "kind": "mission",
+              "title": "Directeur",
+              "start_date": "2021-01-01",
+              "end_date": null,
+              "description": "Collecte des relevés",
+              "skills": ["{tag} Kafka"],
+              "mission": { "id": "{item:affectation.missions.0.id}", "linked": true }
+            }
+          ]
+        }
+      }
       """
     Alors je reçois le statut 200
-    Et le champ "described" vaut "true"
-    Et le champ "role" vaut "Développeur"
-    Et le champ "skills" contient "{tag} Kafka"
+    Et le champ "content.experiences.0.title" vaut "Développeur"
+    Et le champ "content.experiences.0.description" vaut "Collecte des relevés"
+    Et le champ "content.experiences.0.skills" contient "{tag} Kafka"
     Quand j’envoie une requête PATCH sur "/missions/{item:affectation.missions.0.id}" avec le corps :
       """
       { "role": "Architecte" }
       """
     Alors je reçois l’erreur "FORBIDDEN" avec le statut 403
+
+  Scénario: Le consultant ajoute une mission en cours, que le commercial crée
+    Soit je suis connecté en tant que "consultant"
+    Quand je lis "/auth/me"
+    Et je mémorise la réponse sous le nom "camille"
+    Et je garde cette session sous le nom "camille"
+    Quand je lis "/consultants/{item:camille.consultant_id}/cv"
+    Et je mémorise la réponse sous le nom "cv"
+    Quand j’envoie une requête PUT sur "/consultants/{item:camille.consultant_id}/cv" avec le corps :
+      """
+      {
+        "updated_at": "{item:cv.updated_at}",
+        "content": {
+          "summary": "",
+          "skills": [],
+          "languages": [],
+          "experiences": [
+            {
+              "kind": "mission",
+              "company": "{tag} Mutuelle",
+              "title": "Testeuse",
+              "start_date": "2024-01-01",
+              "end_date": null,
+              "description": "Recette du portail",
+              "skills": [],
+              "mission": { "project_name": "Portail" }
+            }
+          ]
+        }
+      }
+      """
+    Alors je reçois le statut 200
+    Et je mémorise la réponse sous le nom "saisie"
+    Quand je lis "/missions/declared"
+    Alors je reçois l’erreur "FORBIDDEN" avec le statut 403
+    Soit je suis connecté en tant que "commercial"
+    Quand j’envoie une requête POST sur "/missions/declared/{item:saisie.content.experiences.0.mission.id}/mission" avec le corps :
+      """
+      { "client_id": null, "project_name": "Portail", "role": "Testeuse", "start_on": "2024-01-01" }
+      """
+    Alors je reçois le statut 201
+    Et le champ "client_name" vaut "{tag} Mutuelle"
+    Soit je reprends la session "camille"
+    Quand je lis "/consultants/{item:camille.consultant_id}/cv"
+    Alors le champ "content.experiences.0.mission.linked" vaut "true"
+    Et le champ "content.experiences.0.description" vaut "Recette du portail"

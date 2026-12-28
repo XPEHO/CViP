@@ -18,8 +18,9 @@ import type {
 } from 'cvip_cv_render/document'
 import type { CvVersion } from '../entities/CvVersion.ts'
 import { CV_VERSION_STATUSES } from '../entities/CvVersion.ts'
-import type { ConsultantSummary, StoredCv } from '../repositories/cv.repository.ts'
+import type { ConsultantSummary, CvInput, StoredCv } from '../repositories/cv.repository.ts'
 import type { VersionListItem } from '../repositories/version.repository.ts'
+import type { CvMissionInput } from '../services/cv-missions.ts'
 import type { VersionDraft, VersionUpdate } from '../services/cv.service.ts'
 import type { DiffSection } from '../services/version-diff.ts'
 import type { TakenGaps } from '../services/version-resync.ts'
@@ -36,6 +37,7 @@ import {
   parseUuid,
   rejectUnknownKeys,
 } from '../utils/validation.ts'
+import { toResponse } from './http.mapper.ts'
 
 const MAX_ITEMS = 100
 
@@ -68,6 +70,10 @@ const contractOf = (
   if (kind !== 'previous') throw validationError(`${path} ne concerne qu’une expérience antérieure`)
   return { contract: parseEnum(value, path, EXPERIENCE_CONTRACTS) }
 }
+
+/** Employer or client of an experience; a mission may not name its client, which cannot always be cited. */
+const companyOf = (value: unknown, kind: ExperienceKind, path: string): string =>
+  kind === 'mission' ? (optionalName(value, path) ?? '') : name(value, path)
 
 /** Mark of an entry a version hides, omitted when it is shown. */
 const hiddenFlag = (value: unknown): { hidden?: true } => (value === true ? { hidden: true } : {})
@@ -137,7 +143,7 @@ export const parseCvContent = (value: unknown): CvContent => {
       return {
         kind,
         ...contractOf(experience.contract, kind, `experiences[${i}].contract`),
-        company: name(experience.company, `experiences[${i}].company`),
+        company: companyOf(experience.company, kind, `experiences[${i}].company`),
         title: name(experience.title, `experiences[${i}].title`),
         startDate,
         endDate: optionalDate(experience.end_date, `experiences[${i}].end_date`),
@@ -150,6 +156,47 @@ export const parseCvContent = (value: unknown): CvContent => {
     }),
     sectors: list(body.sectors ?? [], 'sectors').map((sector, i) => name(sector, `sectors[${i}]`)),
     interests: markdown(body.interests, 'interests'),
+  }
+}
+
+/** Longest values of a mission the consultant adds, as the database checks them. */
+export const CV_MISSION_LIMITS = { project: 200, teamContext: 500 }
+
+/** Mission behind an experience sent for a master CV; an experience without one was typed by the consultant. */
+const parseCvMission = (value: unknown, company: string, path: string): CvMissionInput => {
+  const mission = object(value ?? {}, `${path}.mission`)
+  const linked = mission.linked === true
+  const clientId = mission.client_id ? parseUuid(mission.client_id, `${path}.client_id`) : null
+  if (!linked && !clientId && !company) throw validationError(`${path}.company est obligatoire`)
+  return {
+    id: mission.id ? parseUuid(mission.id, `${path}.mission.id`) : null,
+    linked,
+    clientId,
+    projectName: parseText(
+      mission.project_name ?? null,
+      `${path}.project_name`,
+      CV_MISSION_LIMITS.project,
+    ),
+    teamContext: parseText(
+      mission.team_context ?? null,
+      `${path}.team_context`,
+      CV_MISSION_LIMITS.teamContext,
+    ),
+    keptApartFrom: list(mission.kept_apart_from ?? [], `${path}.kept_apart_from`).map((id) =>
+      parseUuid(id, `${path}.kept_apart_from`),
+    ),
+  }
+}
+
+/** Master CV sent to be saved: its content, and the mission behind each experience. */
+export const parseMasterCv = (value: unknown): CvInput => {
+  const content = parseCvContent(value)
+  const sent = object(value, 'content').experiences as { mission?: unknown }[] | undefined
+  return {
+    content,
+    missions: content.experiences.map(({ kind, company }, i) =>
+      kind === 'mission' ? parseCvMission(sent?.[i]?.mission, company, `experiences[${i}]`) : null,
+    ),
   }
 }
 
@@ -316,9 +363,22 @@ export const toCvLayoutResponse = (layout: CvLayout) => ({
   anonymized: layout.anonymized,
 })
 
-/** Master CV as JSON, with the dates of its last change and of its last confirmation, and whether its consultant is still active. */
+/** JSON of the content of a master CV, each experience with its mission when the reader may see it. */
+const toMasterContentResponse = ({ content, missions }: StoredCv) => {
+  const response = toCvContentResponse(content)
+  return {
+    ...response,
+    experiences: response.experiences.map((experience, i) => {
+      const mission = missions[i]
+      return mission ? { ...experience, mission: toResponse(mission) } : experience
+    }),
+  }
+}
+
+/** Master CV as JSON, with the dates of its last change and of its last confirmation, its missions to come, and whether its consultant is still active. */
 export const toMasterCvResponse = (cv: StoredCv) => ({
-  content: toCvContentResponse(cv.content),
+  content: toMasterContentResponse(cv),
+  upcoming_missions: cv.upcoming.map(toResponse),
   updated_at: cv.updatedAt,
   confirmed_at: cv.confirmedAt,
   consultant_active: cv.consultantActive,
