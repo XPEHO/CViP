@@ -19,7 +19,12 @@ let consultantId: string
 const toReview = async () => {
   const res = await hr.get('/skills/to-review')
   assert.equal(res.status, 200, JSON.stringify(res.body))
-  return res.body as { id: string; name: string; author_name: string | null }[]
+  return res.body as {
+    id: string
+    name: string
+    author_name: string | null
+    author_consultant_id: string | null
+  }[]
 }
 
 before(async () => {
@@ -65,7 +70,10 @@ describe('compétences créées par un consultant', () => {
     assert.equal(res.body.category, 'Langages')
     assert.ok(!('author_name' in res.body))
     const [entry] = await toReview()
-    assert.deepEqual([entry?.name, entry?.author_name], ['Zig', 'Camille Exemple'])
+    assert.deepEqual(
+      [entry?.name, entry?.author_name, entry?.author_consultant_id],
+      ['Zig', 'Camille Exemple', consultantId],
+    )
   })
 
   test('un nom inconnu enregistré dans un CV l’est aussi', async () => {

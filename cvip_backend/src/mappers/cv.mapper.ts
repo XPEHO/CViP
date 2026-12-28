@@ -19,7 +19,7 @@ import type {
 import type { CvVersion } from '../entities/CvVersion.ts'
 import { CV_VERSION_STATUSES } from '../entities/CvVersion.ts'
 import type { ConsultantSummary, CvInput, StoredCv } from '../repositories/cv.repository.ts'
-import type { VersionListItem } from '../repositories/version.repository.ts'
+import type { VersionListItem, VersionName } from '../repositories/version.repository.ts'
 import type { CvMissionInput } from '../services/cv-missions.ts'
 import type { VersionDraft, VersionUpdate } from '../services/cv.service.ts'
 import type { DiffSection } from '../services/version-diff.ts'
@@ -387,11 +387,15 @@ export const toMasterCvResponse = (cv: StoredCv) => ({
   city: cv.city,
 })
 
+/** JSON of the client of a version, by its name only. */
+const toClientRef = (client: VersionListItem['client'] | undefined) =>
+  client ? { id: client.id, name: client.name } : null
+
 /** JSON of a version as listed: without its content and layout. */
 export const toVersionSummaryResponse = (version: VersionListItem, outdated?: boolean) => ({
   id: version.id,
   consultant_id: version.consultantId,
-  client: version.client ? { id: version.client.id, name: version.client.name } : null,
+  client: toClientRef(version.client),
   name: version.name,
   status: version.status,
   source_updated_at: version.sourceUpdatedAt,
@@ -399,6 +403,21 @@ export const toVersionSummaryResponse = (version: VersionListItem, outdated?: bo
   outdated,
   created_at: version.createdAt,
   updated_at: version.updatedAt,
+})
+
+/** JSON of a version listed outside its consultant, with their name and, where computed, the number of its differences. */
+export const toOwnedVersionResponse = (version: VersionName & { gaps?: number }) => ({
+  id: version.id,
+  name: version.name,
+  status: version.status,
+  updated_at: version.updatedAt,
+  client: toClientRef(version.client),
+  consultant: {
+    id: version.consultant.id,
+    first_name: version.consultant.firstName,
+    last_name: version.consultant.lastName,
+  },
+  gaps: version.gaps,
 })
 
 /** JSON of a version, with its content and layout; `outdated` and `consultant_active` only where they were computed. */

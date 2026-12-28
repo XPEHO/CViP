@@ -2,7 +2,7 @@
 /** « Parcours » of the consultant: the missions for XPEHO and the previous experiences of the master CV, typed and put in order. */
 import { computed, nextTick, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { Trash2, ArrowUpDown, Merge, Plus, Undo2 } from '@lucide/vue'
+import { Trash2, ArrowUpDown, Plus } from '@lucide/vue'
 import { listClientNames } from '@/api/clients/clients.api'
 import type { ClientName } from '@/api/clients/clients.api'
 import type { CvExperience, ExperienceKind } from '@/api/cv/cv.api'
@@ -10,10 +10,11 @@ import CareerExperience from '@/components/CareerExperience.vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import CvPage from '@/components/CvPage.vue'
 import MissingMissionDialog from '@/components/MissingMissionDialog.vue'
-import ModalDialog from '@/components/ModalDialog.vue'
+import ReuniteDialog from '@/components/ReuniteDialog.vue'
 import SortableList from '@/components/SortableList.vue'
 import { useActionStatus } from '@/composables/useActionStatus'
 import { useCvDraft } from '@/composables/useCvDraft'
+import { useAsked } from '@/composables/useAsked'
 import { useToast } from '@/composables/useToast'
 import {
   clientName,
@@ -31,7 +32,6 @@ import {
   withExperience,
 } from '@/services/career'
 import type { KeyedExperience } from '@/services/career'
-import { monthPeriodText } from '@/services/period'
 import { formatDate } from '@/utils/date'
 import { scrollToElement } from '@/utils/scroll'
 
@@ -209,6 +209,11 @@ async function add(kind: ExperienceKind): Promise<void> {
   document.getElementById(`title-${key}`)?.focus()
 }
 
+useAsked(
+  (what) => what === 'ajouter' && add('previous'),
+  () => !!cv.draft.value,
+)
+
 /** Experience of a key. */
 const entryOf = (key: string | null): CvExperience | undefined =>
   entries.value.find((entry) => entry.key === key)?.experience
@@ -340,33 +345,12 @@ function reveal(): void {
     @save="addMission"
     @close="adding = false"
   />
-  <ModalDialog
+  <ReuniteDialog
     :open="reuniting !== null"
-    title="Réunir les deux missions ?"
+    :mission="reunited"
+    @confirm="reuniteMissions"
     @close="reuniting = null"
-  >
-    <template v-if="reunited">
-      <p>
-        Il restera une seule mission chez <b>{{ clientName(reunited) }}</b> :
-      </p>
-      <ul>
-        <li>
-          poste, projet et dates saisis par votre commercial : {{ reunited.title }}, «
-          {{ reunited.mission?.project_name }} »,
-          {{ monthPeriodText(reunited.start_date, reunited.end_date) }}
-        </li>
-        <li>votre texte, vos compétences et le contexte de l’équipe</li>
-      </ul>
-    </template>
-    <template #actions>
-      <button type="button" class="btn" data-autofocus @click="reuniting = null">
-        <Undo2 aria-hidden="true" :size="16" />Ne rien changer
-      </button>
-      <button type="button" class="btn btn--primary" @click="reuniteMissions">
-        <Merge aria-hidden="true" :size="16" />Réunir
-      </button>
-    </template>
-  </ModalDialog>
+  />
 </template>
 
 <style scoped lang="scss">

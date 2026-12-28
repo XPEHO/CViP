@@ -3,6 +3,7 @@ import type { Request } from 'express'
 import type {
   AccessRequester,
   ListedShare,
+  LockedLink,
   PendingAccessRequest,
   ShareFilter,
   ShareWithRecipients,
@@ -183,6 +184,15 @@ export const toListedShareResponse = (share: ListedShare) => ({
   ...toShareResponse(share),
   ...toSharedVersionResponse(share),
   client: share.client,
+})
+
+/** JSON of a link locked by wrong passwords: who it was made for, never its address or secret. */
+export const toLockedLinkResponse = (link: LockedLink) => ({
+  recipient_id: link.recipientId,
+  recipient_name: link.recipientName,
+  client: link.client,
+  locked_at: link.lockedAt,
+  ...toSharedVersionResponse(link),
 })
 
 /** JSON of an access request waiting for a decision. */

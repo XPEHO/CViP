@@ -3,8 +3,6 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import type { Capability } from '@/api/auth/auth.api'
-import * as clientsApi from '@/api/clients/clients.api'
-import { ApiError } from '@/api/core/api-error'
 import * as missionsApi from '@/api/missions/missions.api'
 import type { DeclaredMission } from '@/api/missions/missions.api'
 import * as projectsApi from '@/api/projects/projects.api'
@@ -14,7 +12,6 @@ import { RouteName } from '@/router/route-name'
 import { useSessionStore } from '@/stores/session'
 import MissionsView from './MissionsView.vue'
 
-vi.mock('@/api/clients/clients.api')
 vi.mock('@/api/missions/missions.api')
 vi.mock('@/api/projects/projects.api')
 vi.mock('@/api/core/http-client', () => ({
@@ -110,9 +107,6 @@ describe('MissionsView', () => {
       ],
     })
     vi.mocked(missionsApi.listDeclaredMissions).mockResolvedValue([])
-    vi.mocked(clientsApi.listClientNames).mockResolvedValue([
-      { id: 'cl1', name: 'Banque Ouest', cv_name: 'Banque Ouest' },
-    ])
     vi.mocked(projectsApi.listAllProjects).mockResolvedValue([
       project('j2', { status: 'ended' }),
       project('j1'),
@@ -196,81 +190,11 @@ describe('MissionsView', () => {
     expect(useToast().current.value?.text).toBe('Mission enregistrée')
   })
 
-  it('crée la mission d’un consultant, avec un client et un projet nouveaux', async () => {
+  it('ne liste pas les missions à créer, traitées depuis l’accueil', async () => {
     vi.mocked(missionsApi.listDeclaredMissions).mockResolvedValue([DECLARED])
-    vi.mocked(missionsApi.createDeclaredMission).mockResolvedValue({ id: 'j9' } as Project)
-    const { wrapper, router, click } = await mountPage()
-    expect(wrapper.text()).toContain(
-      'Camille Exemple a ajouté une mission en cours chez Client libre',
-    )
-    expect(wrapper.text()).toContain('Testeuse, depuis 09/2026.')
+    const { wrapper } = await mountPage()
 
-    await click('Créer la mission de Camille Exemple chez Client libre')
-    expect(wrapper.text()).toContain('Ce client sera créé avec ce seul nom')
-    expect(wrapper.get<HTMLInputElement>('#declared-project-name').element.value).toBe('Socle')
-    await wrapper.get('#declared-mission-form').trigger('submit')
-    await flushPromises()
-
-    expect(missionsApi.createDeclaredMission).toHaveBeenCalledWith('e1', {
-      client_id: null,
-      project_id: null,
-      project_name: 'Socle',
-      role: 'Testeuse',
-      occupancy: 100,
-      start_on: '2026-09-01',
-      planned_end_on: null,
-    })
-    expect(router.currentRoute.value.fullPath).toBe('/projets/j9')
-    expect(useToast().current.value?.text).toBe('Mission créée et reliée au CV du consultant')
-  })
-
-  it('propose le client connu et son projet en cours, les terminés en dernier', async () => {
-    vi.mocked(missionsApi.listDeclaredMissions).mockResolvedValue([
-      { ...DECLARED, client_name: 'banque ouest', project_name: null },
-    ])
-    const { wrapper, click } = await mountPage()
-    await click('Créer la mission de Camille Exemple chez banque ouest')
-
-    expect(wrapper.get<HTMLSelectElement>('#declared-client').element.value).toBe('cl1')
-    expect(wrapper.get<HTMLSelectElement>('#declared-project').element.value).toBe('j1')
-    expect(wrapper.findAll('#declared-project option').map((o) => o.text())).toEqual([
-      'Projet j1',
-      'Projet j2 (terminé)',
-      'Nouveau projet',
-    ])
-    expect(wrapper.text()).not.toContain('Nouveau client')
-  })
-
-  it('ignore une mission, avec de quoi annuler', async () => {
-    vi.mocked(missionsApi.listDeclaredMissions)
-      .mockResolvedValueOnce([DECLARED])
-      .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([DECLARED])
-    const { wrapper, click } = await mountPage()
-    await click('Ignorer la mission de Camille Exemple chez Client libre')
-
-    expect(missionsApi.dismissDeclaredMission).toHaveBeenCalledWith('e1', true)
     expect(wrapper.text()).not.toContain('À traiter')
-    await useToast().current.value?.undo?.()
-    await flushPromises()
-    expect(missionsApi.dismissDeclaredMission).toHaveBeenLastCalledWith('e1', false)
-    expect(wrapper.text()).toContain('À traiter')
-  })
-
-  it('relit la liste quand la mission a été traitée ailleurs', async () => {
-    vi.mocked(missionsApi.listDeclaredMissions)
-      .mockResolvedValueOnce([DECLARED])
-      .mockResolvedValueOnce([])
-    vi.mocked(missionsApi.createDeclaredMission).mockRejectedValue(
-      new ApiError('MISSION_NOT_FOUND', 404, 'Mission introuvable'),
-    )
-    const { wrapper, click } = await mountPage()
-    await click('Créer la mission de Camille Exemple chez Client libre')
-    await wrapper.get('#declared-mission-form').trigger('submit')
-    await flushPromises()
-
-    expect(wrapper.find('#declared-mission-form').exists()).toBe(false)
-    expect(wrapper.text()).not.toContain('À traiter')
-    expect(wrapper.find('.message--error').exists()).toBe(true)
+    expect(missionsApi.listDeclaredMissions).not.toHaveBeenCalled()
   })
 })

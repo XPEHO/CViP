@@ -43,7 +43,7 @@ const ROUTES: MockRoutes = {
   ...referential('/sectors', SECTORS),
   ...referential('/skill-categories', CATEGORIES),
   'GET /skills/to-review': {
-    json: [{ id: 's4', name: 'Rust', author_name: 'Camille Exemple' }],
+    json: [{ id: 's4', name: 'Rust', author_name: 'Camille Exemple', author_consultant_id: null }],
   },
   'PUT /skills/category': { status: 204 },
   'PUT /skill-categories/order': { json: CATEGORIES },
@@ -73,9 +73,9 @@ test.describe('référentiels', () => {
     await expect(rows.nth(3)).toContainText('À vérifier')
     await expect(page.getByRole('region', { name: /À vérifier/ })).toContainText('Camille Exemple')
 
-    await page.getByLabel('Rechercher').fill('reactjs')
+    await page.getByRole('searchbox', { name: 'Rechercher' }).fill('reactjs')
     await expect(rows).toHaveCount(2)
-    await page.getByLabel('Rechercher').fill('aucune correspondance')
+    await page.getByRole('searchbox', { name: 'Rechercher' }).fill('aucune correspondance')
     await expect(page.getByText('Aucun résultat. Élargissez la recherche.')).toBeVisible()
   })
 
@@ -87,7 +87,7 @@ test.describe('référentiels', () => {
       '/referentiels/secteurs',
     )
 
-    await expect(page).toHaveURL(/\/consultants$/)
+    await expect(page).toHaveURL(/:\d+\/$/)
   })
 
   test('valide une compétence à vérifier en l’enregistrant', async ({ page }) => {

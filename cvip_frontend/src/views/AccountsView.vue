@@ -26,11 +26,12 @@ import CopyButton from '@/components/CopyButton.vue'
 import DataTable from '@/components/DataTable.vue'
 import ModalDialog from '@/components/ModalDialog.vue'
 import { useActionStatus } from '@/composables/useActionStatus'
+import { useAsked } from '@/composables/useAsked'
 import { useToast } from '@/composables/useToast'
 import { RouteName } from '@/router/route-name'
 import { useSessionStore } from '@/stores/session'
 import { foldText } from '@/services/text'
-import { fullName } from '@/services/person'
+import { accountName as nameOf } from '@/services/person'
 
 const session = useSessionStore()
 const toast = useToast()
@@ -49,12 +50,6 @@ const disabling = shallowRef<Account | null>(null)
 const issued = shallowRef<AccountWithPassword | null>(null)
 /** Days the data is kept after a deactivation, `null` when the settings do not answer. */
 const retention = ref<number | null>(null)
-
-/** Name shown for an account: its consultant's, else the one given to it, else its e-mail. */
-const nameOf = (account: Account): string =>
-  account.first_name !== null && account.last_name !== null
-    ? fullName({ first_name: account.first_name, last_name: account.last_name })
-    : (account.name ?? account.email)
 
 /** Line under the name: e-mail and phone, without repeating an e-mail that serves as the name. */
 const detailOf = (account: Account): string =>
@@ -180,6 +175,19 @@ function actionsOf(account: Account): MenuAction[] {
 }
 
 onMounted(() => attempt(load))
+useAsked(
+  (what, target) => {
+    if (what === 'nouveau') return open(() => (editing.value = { account: null }))
+    const account = accounts.value.find(({ id }) => id === target)
+    if (!account?.manageable) return
+    if (what === 'ouvrir') open(() => (editing.value = { account }))
+    // One's own password is changed from the account menu, as in the actions of the line.
+    else if (what === 'reinitialiser' && account.id !== session.user?.id)
+      open(() => (resetting.value = account))
+  },
+  // The list holds at least the account of who reads it.
+  () => accounts.value.length > 0,
+)
 </script>
 
 <template>

@@ -22,6 +22,8 @@ defineProps<{
   hint?: string
   /** Classes of the button (Vue gives `false` when absent, not `undefined`); a discreet icon button when absent. */
   buttonClass?: HTMLAttributes['class']
+  /** Wider than its actions ask, to stand out from the button it opens under. */
+  wide?: boolean
 }>()
 
 /** Space kept between the menu, its button and the edges of the window, in pixels. */
@@ -140,7 +142,7 @@ onBeforeUnmount(() => listen(false))
     v-if="open"
     :id="menuId"
     ref="menu"
-    class="menu"
+    :class="['menu', { 'menu--wide': wide }]"
     role="menu"
     tabindex="-1"
     popover="manual"
@@ -179,10 +181,16 @@ onBeforeUnmount(() => listen(false))
   border-radius: var(--radius-md);
   background: var(--color-surface);
   box-shadow: var(--shadow-raised);
+  // White wherever its button stands, a dark bar included.
+  --color-focus: var(--color-primary);
 
   // It holds the focus while no action is pointed at.
   &:focus {
     outline: none;
+  }
+
+  &--wide {
+    min-width: 15.3125rem;
   }
 
   &__item {

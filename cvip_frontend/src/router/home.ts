@@ -23,11 +23,7 @@ export function canOpen(user: SessionUser, access: ScreenAccess | undefined): bo
   return user.capabilities.includes(access)
 }
 
-/** First screen of a user: password change if required, My CV for a consultant, the consultant list for everyone else. */
+/** First screen of a user: the password change if required, else the home page. */
 export function homeOf(user: SessionUser): RouteLocationRaw {
-  if (user.must_change_password) return { name: RouteName.ChangePassword }
-  if (canOpen(user, 'ownCv')) return { name: RouteName.MyCv }
-  if (canOpen(user, 'readAllCvs')) return { name: RouteName.Consultants }
-  // No screen of its own (a right without a page): the password page is open to everyone.
-  return { name: RouteName.ChangePassword }
+  return { name: user.must_change_password ? RouteName.ChangePassword : RouteName.Home }
 }

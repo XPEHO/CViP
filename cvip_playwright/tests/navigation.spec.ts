@@ -240,7 +240,7 @@ test.describe('navigation et repères', () => {
   test('un rôle sans droit sur la page est renvoyé vers son écran', async ({ page }) => {
     await openAs(page, user('consultant'), {}, '/comptes')
 
-    await expect(page).toHaveURL(/\/mon-cv$/)
+    await expect(page).toHaveURL(/:\d+\/$/)
   })
 
   test('se déconnecter ferme la session sur le serveur et ramène à la connexion', async ({

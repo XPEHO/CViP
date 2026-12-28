@@ -15,26 +15,33 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.75rem 0.875rem;
+  gap: 0.875rem;
 
   &__icon {
     display: grid;
     flex: none;
     place-items: center;
-    width: 2.5rem;
-    height: 2.5rem;
-    border-radius: 0.625rem;
+    width: 2.625rem;
+    height: 2.625rem;
+    border-radius: 0.6875rem;
     background: var(--color-primary-soft);
     color: var(--color-primary-ink);
   }
 
   &__text {
-    flex: 1 1 14rem;
+    flex: 1 1 17.5rem;
     min-width: 0;
     overflow-wrap: anywhere;
 
     :deep(p) {
       margin: 0;
+    }
+  }
+
+  // On a phone the answers take their own line.
+  @media (width <= 40rem) {
+    .actions {
+      flex-basis: 100%;
     }
   }
 }

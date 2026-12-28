@@ -31,6 +31,7 @@ async function mountPage(user: SessionUser = USER) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
+      { path: '/', name: RouteName.Home, component: stub },
       { path: '/mot-de-passe', name: RouteName.ChangePassword, component: ChangePasswordView },
       { path: '/mon-cv', name: RouteName.MyCv, component: stub },
     ],
@@ -78,7 +79,7 @@ describe('ChangePasswordView', () => {
     await submit(wrapper)
 
     expect(authApi.changePassword).toHaveBeenCalledWith('provisoire', 'Nouveau-mdp-fictif-1')
-    expect(router.currentRoute.value.name).toBe(RouteName.MyCv)
+    expect(router.currentRoute.value.name).toBe(RouteName.Home)
   })
 
   it('coche la règle quand le nouveau mot de passe la suit', async () => {

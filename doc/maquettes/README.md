@@ -32,6 +32,7 @@ Ce code est un modèle à regarder, pas à reprendre : l'application est en Vue 
 | Statut | « Envoyée », là où le prototype dit « Partagée » | Terme du cahier des charges, §3.2.5 |
 | Consultations d'un destinataire | « 3 consultations », là où le prototype dit « 3 visites » | Même mot que « Mon CV » et le cahier des charges, §3.3 |
 | Liens à transmettre | Mots de passe masqués jusqu'à « Afficher » ; liens encore consultables tant que « J'ai tout transmis » n'est pas cliqué | Un écran partagé ou une fermeture trop rapide ne doit ni montrer ni perdre un mot de passe |
+| Écarts avec le CV maître | « Garder ma version partout » à côté de « Reprendre tout » | Le cahier des charges (§3.2.4) permet de trancher tous les écarts à la fois, dans les deux sens |
 | Version envoyée ou archivée | Menu « … » (renommer, télécharger, partager à d'autres destinataires, supprimer une version archivée), nombre de pages et écarts avec le CV maître, à reprendre dans une copie | Ces actions existent sans passer par une copie |
 | Titre et synthèse, Formations | « Afficher la synthèse », et une case pour les formations, les certifications et les langues | Réglages déjà enregistrés dans les versions existantes |
 | Textes | Boutons Gras, Italique et Liste à puces au-dessus des textes longs | Mise en forme déjà présente dans les CV |
@@ -49,7 +50,7 @@ Ce code est un modèle à regarder, pas à reprendre : l'application est en Vue 
 | Fiche | Badge « CV maître modifié depuis » ; « Modifiée le » aussi pour une version envoyée ; boutons d'un partage au-dessus de ses destinataires | L'écart reste visible sans ouvrir la version ; même carte que « Partages » |
 | Statut et consultations | « Envoyée » et « consultations » | Mêmes termes que l'éditeur de version |
 | Prolonger, partager | « Autre durée » en plus des durées proposées ; durées trop longues barrées | 90 jours au plus à partir du jour même |
-| À traiter | En haut de « Partages », avec un compteur dans le menu | Les pages d'accueil ne sont pas livrées |
+| À traiter | Aussi en haut de « Partages » | Une demande se traite également là où sont les liens |
 | Demande d'accès | Nom de la personne dont le lien a servi et du commercial qui a partagé ; refus confirmé, sans « Annuler » | Savoir à qui parler ; les coordonnées sont effacées au refus |
 | Donner l'accès | « Jusqu'au 05/01/2027, comme les autres » au lieu de « Jusqu'à la même date que les autres, le 05/01 » | La date reste lisible sur téléphone |
 | Liens à transmettre | « Copié » s'affiche sur le bouton lui-même pendant 2,5 s | La confirmation est là où l'on vient de cliquer |
@@ -59,7 +60,6 @@ Ce code est un modèle à regarder, pas à reprendre : l'application est en Vue 
 
 | Sujet | Écran livré | Raison |
 | --- | --- | --- |
-| Cadre | Ni « Rechercher », ni « Créer », ni « Accueil » ; « Formations » dans la barre du téléphone | L'accueil et la recherche viennent plus tard |
 | Mon CV | La feuille est celle du PDF : tuile « Expérience globale », « Expertise IA » à sa place dans le gabarit ; Délai de mise à jour en jours, réglé dans « Réglages » | Un seul rendu du CV |
 | Photo | Absente de la feuille et du « Profil » | CVIP-108, reportée |
 | Boutons désactivés de l'en-tête | Fond blanc et bordure visible au lieu du gris du prototype | Sur le fond de page, on ne les voyait pas |
@@ -82,7 +82,6 @@ Ce code est un modèle à regarder, pas à reprendre : l'application est en Vue 
 | Fiche client | « Client depuis » ; une coordonnée de contact est un lien ; la rubrique choisie reste d’un client à l’autre ; sous 67,5 rem (téléphone, tablette), la fiche se déplie sous la ligne du client et se replie en la retouchant, rien n’étant déplié au départ ; au-dessus, elle reste à l’écran quand la liste défile | Informations et usages déjà présents ; avec beaucoup de clients, la fiche sortait de l’écran ou se retrouvait après toute la liste |
 | Textes d’un projet | Zone de texte simple, Markdown affiché sur la fiche | Saisie mise en forme hors de cette étape |
 | Suppressions | Confirmées, sans « Annuler » ; « Annuler » après l’archivage d’un client seulement | Une suppression est définitive |
-| Cadre | Ni « Rechercher », ni « Créer », ni « Accueil », ni « Récents » | L’accueil et la recherche viennent plus tard |
 | Contacts | La mention « Données personnelles : à ne conserver que pour les besoins de la relation commerciale. » est gardée | Demandé : RGPD |
 | Fenêtres | Un clic à côté, Échap ou la croix quittent ; après une saisie, la fenêtre demande quoi en faire | Demandé : ne rien perdre sans le dire |
 | Fiche consultant | « Renommer » au menu d’une version | Demandé |
@@ -96,7 +95,6 @@ Ce code est un modèle à regarder, pas à reprendre : l'application est en Vue 
 | « Mes missions » | Écran retiré, son adresse mène à Parcours | Le consultant décrit ses missions dans son CV, comme dans le prototype |
 | Mission à venir | Une ligne dans Parcours l'annonce, avec sa date de début | Une mission n'entre au CV qu'à son début ; le consultant sait qu'elle est enregistrée |
 | Client saisi librement | Modifiable dans la carte de la mission | Corriger une faute sans supprimer la mission |
-| Missions à créer | En haut de « Missions », avec un compteur dans le menu | Les pages d'accueil ne sont pas livrées |
 | Créer la mission | Un début après aujourd'hui est refusé dans la fenêtre | Une mission à venir quitterait le CV du consultant, avec ses textes |
 | Missions, manager | Tous les consultants, sans lien vers les projets | Les équipes n'existent pas encore (CVIP-62) ; les projets sont réservés aux commerciaux et aux administrateurs |
 | Missions, barres | Un consultant sans mission est « Disponible » jusqu'au début de la suivante ; une mission dont la fin prévue est dépassée va jusqu'à aujourd'hui et le dit | Ne pas annoncer libre quelqu'un dont la mission n'est pas terminée dans CViP |
@@ -112,10 +110,31 @@ Ce code est un modèle à regarder, pas à reprendre : l'application est en Vue 
 | Rôles et droits | Lignes et « Oui » lus sur le serveur : clients et projets séparés, « Voir qui est en mission », « Changer les réglages » | Le tableau montre les droits réellement appliqués |
 | Catégories | « Cet ordre est celui des listes de choix » : un CV garde l'ordre choisi par le consultant | Cahier des charges, §3.1.3 |
 | Niveaux | Renommer et désactiver, sans les déplacer | Changer leur ordre changerait le sens des CV |
-| Compétences à vérifier | En haut des « Compétences » avec leur auteur, et un compteur sur « Référentiels » | Les pages d'accueil ne sont pas livrées |
+| Compétences à vérifier | Aussi en haut des « Compétences », avec leur auteur | Elles se traitent également dans le référentiel |
 | Réglages | Délai de mise à jour et durée de conservation seulement | Le reste n'est pas dans le périmètre |
 
 Ajoutés à la demande, hors prototype : une légende des couleurs dans « Missions », et sous les rôles d'un compte la raison pour laquelle « Consultant » reste coché.
+
+### Écarts des accueils et de la recherche livrés, 2026-12-28 (CVIP-141)
+
+| Sujet | Écran livré | Raison |
+| --- | --- | --- |
+| Données absentes | Ni appels d’offres (tâches, boutons « Proposer sur un appel d’offres » et « Importer un appel d’offres »), ni « Derniers évènements » chez l’administrateur, ni équipe du manager, qui voit tous les consultants | Hors MVP, journal (CVIP-10) et équipes (CVIP-62) non développés |
+| Complétude du CV | Aucun pourcentage : la carte « Mon CV » donne la date du CV et les rubriques à remplir ; chez le manager, « CV les plus anciens » remplace « CV les moins complets » | CVIP-20 n’est pas développé ; rien n’est inventé |
+| Compétences semblables | Les tâches portent sur les compétences à vérifier ou sans catégorie | La détection des doublons n’est pas développée |
+| Compte jamais ouvert | « Le mot de passe provisoire de … a expiré » | Le serveur ne sait pas si un compte a été ouvert, il connaît l’expiration |
+| Lien bloqué | Signalé 24 heures, et retiré si le destinataire réessaie après le blocage | Le serveur ne garde que le blocage en cours ou le dernier |
+| « Me le rappeler demain » | Retenu dans le navigateur, pas sur le compte | Aucune donnée nouvelle à enregistrer sur le serveur |
+| Noms dans les tâches | Restent sans lien : la société qu’un demandeur a saisie, un client écrit à la main par un consultant, et le projet d’une mission à décrire | Aucune fiche ne leur est rattachée, ou son identifiant n’est pas lu |
+| « À traiter » | Vingt tâches, puis « Afficher plus de tâches » ; le sous-titre et le compteur gardent le total | Le prototype les montre toutes ; avec des centaines, la page ne se lit plus |
+| « Disponibles ou bientôt libres » | Trois consultants disponibles au plus, puis les deux prochains libres, et « Voir tous » vers « Missions » | Le prototype les nomme tous ; une ESN en a trop pour un bloc latéral |
+| « Reprendre une version » | Cinq versions au plus, et « Voir tous » vers « Consultants » | Aucune page ne liste les versions de tous les consultants ; chacun a les siennes |
+| « Créer » et certaines réponses | Mènent à l’écran concerné et y ouvrent la fenêtre ; « Ajouter une compétence » mène à « Compétences » et met le curseur dans la saisie, sans fenêtre | Une seule fenêtre par action, celle de son écran ; la saisie d’une compétence est déjà sur la page |
+| Nouvelle version depuis « Créer » | La fenêtre demande le consultant | Elle n’est ouverte depuis aucune fiche |
+| Barre du téléphone | « Compétences » en entier, là où le prototype dit « Compét. » | Le texte visible doit faire partie du nom accessible (WCAG 2.5.3) |
+| Recherche au téléphone | Un bouton pour fermer | Un téléphone n’a pas de touche Échap |
+
+Le prototype ne dessine qu’un rôle à la fois. Pour un compte à plusieurs rôles, les tâches et les blocs se cumulent sans doublon, et l’en-tête garde un seul bouton : « Nouveau compte » pour qui gère les comptes, « Créer une version » sinon.
 
 ## Révision du 2026-12-22 (CVIP-122)
 

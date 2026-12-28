@@ -13,6 +13,7 @@ export const createShareRouters = (service: ShareService) => {
   /** Internal router of the shares. */
   const shareRouter = Router()
     .get('/shares', controller.handleList)
+    .get('/shares/locked', controller.handleListLocked)
     .patch('/shares/:id', controller.handleSetExpiry)
     .post('/shares/:id/recipients', controller.handleAddRecipients)
     .post('/shares/:id/revoke', controller.handleRevoke)

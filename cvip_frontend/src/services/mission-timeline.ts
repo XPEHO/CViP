@@ -2,6 +2,9 @@
 import type { CurrentMission, MissionOverview } from '@/api/missions/missions.api'
 import { formatDate } from '@/utils/date'
 
+/** Weeks before the end of a mission from which « Missions » and the home page announce it. */
+export const ENDING_WEEKS = 8
+
 /** Months the view shows, from the current one. */
 export const TIMELINE_MONTHS = 8
 
@@ -56,7 +59,7 @@ export function weeksAfter(today: string, weeks: number): string {
 }
 
 /** Known end of a mission: the actual one takes over from the planned one. */
-const endOf = (mission: CurrentMission): string | null =>
+export const endOf = (mission: CurrentMission): string | null =>
   mission.actual_end_on ?? mission.planned_end_on
 
 /** Whether the end of a mission comes by `limit`; one that has not started is only announced. */
@@ -66,7 +69,7 @@ const endsBy = (mission: CurrentMission, limit: string): boolean => {
 }
 
 /** Whether a consultant has no running mission among theirs. */
-const isFree = (missions: CurrentMission[]): boolean =>
+export const isFree = (missions: CurrentMission[]): boolean =>
   missions.every(({ status }) => status === 'upcoming')
 
 /** Head of the view: the years, then the months. */
@@ -143,7 +146,7 @@ export function freeFrom(missions: CurrentMission[], today: string): string | nu
 }
 
 /** Missions of each consultant. */
-const byConsultant = ({ consultants, missions }: MissionOverview) =>
+export const byConsultant = ({ consultants, missions }: MissionOverview) =>
   consultants.map((consultant) => ({
     consultant,
     missions: missions.filter(({ consultant_id }) => consultant_id === consultant.id),

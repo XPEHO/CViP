@@ -8,6 +8,7 @@ import CvPage from '@/components/CvPage.vue'
 import LanguageDialog from '@/components/LanguageDialog.vue'
 import TrainingDialog from '@/components/TrainingDialog.vue'
 import { useCvDraft } from '@/composables/useCvDraft'
+import { useAsked } from '@/composables/useAsked'
 import { useToast } from '@/composables/useToast'
 import { isExpired, isExpiringSoon } from '@/services/certification'
 import { CEFR_WORDS } from '@/services/languages'
@@ -61,6 +62,11 @@ function editLanguage(index: number | null = null): void {
   const current = index === null ? undefined : cv.draft.value?.languages[index]
   open.value = { window: 'language', entry: current ?? { code: '', level: 'B2' }, index }
 }
+
+useAsked(
+  (what) => what === 'certification' && editTraining('certification'),
+  () => cv.draft.value !== null,
+)
 
 /** What a certification says of its dates. */
 function certificationDates(obtained: string | null, expires: string | null): string[] {

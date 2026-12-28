@@ -70,7 +70,7 @@ const suggestion = (name: string, category: string | null = 'Data') => ({
 })
 
 /** Mounts the page for a consultant and waits for the CV. */
-async function mountPage() {
+async function mountPage(address = '/') {
   const pinia = createPinia()
   setActivePinia(pinia)
   useSessionStore().user = {
@@ -86,7 +86,7 @@ async function mountPage() {
     history: createMemoryHistory(),
     routes: [{ path: '/', component: MySkillsView }],
   })
-  await router.push('/')
+  await router.push(address)
   await router.isReady()
   const wrapper = mount(defineComponent({ render: () => h(RouterView) }), {
     attachTo: document.body,
@@ -141,6 +141,12 @@ describe('MySkillsView', () => {
     ])
     vi.mocked(skillsApi.suggestSkills).mockResolvedValue([])
     vi.mocked(categoriesApi.listSkillCategories).mockResolvedValue([])
+  })
+
+  it('met le curseur dans la saisie quand « Créer » le demande', async () => {
+    await mountPage('/?faire=ajouter')
+
+    expect(document.activeElement?.id).toBe('skill-search')
   })
 
   it('range les compétences par catégorie, avec leur niveau et leur usage à la demande', async () => {

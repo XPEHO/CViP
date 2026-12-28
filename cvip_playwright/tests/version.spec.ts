@@ -391,6 +391,19 @@ test.describe('écarts avec le CV maître', () => {
     })
   })
 
+  test('se gardent tous d’un coup, et « Annuler » les remet à trancher', async ({ page }) => {
+    const calls = await openEditor(page, { outdated: true }, MORE)
+    await page.getByRole('button', { name: 'Voir les écarts' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Écarts avec le CV maître' })
+    await dialog.getByRole('button', { name: 'Garder ma version partout' }).click()
+
+    await expect(dialog).toBeHidden()
+    await expect(page.getByText('Le CV maître a changé')).toBeHidden()
+    await page.getByRole('button', { name: 'Annuler', exact: true }).first().click()
+    await expect(page.getByText('3 écarts avec cette version')).toBeVisible()
+    expect(calls.some(({ path }) => path.endsWith('/resync'))).toBe(false)
+  })
+
   test('se lisent sur une version envoyée, sans rien pouvoir reprendre', async ({ page }) => {
     await openEditor(page, { outdated: true, status: 'sent' }, MORE)
     await expect(page.getByText('Une copie pourra les reprendre')).toBeVisible()

@@ -43,3 +43,23 @@ Then('{int} partage(s) est/sont trouvé(s)', function (this: CvipWorld, count: n
   const { items, total } = this.response.body as { items: unknown[]; total: number }
   assert.deepEqual([items.length, total], [count, count])
 })
+
+Then(
+  'la liste des liens bloqués contient la version {string}',
+  function (this: CvipWorld, name: string) {
+    const links = this.response.body as { version: { id: string } }[]
+    assert.ok(
+      links.some(({ version }) => version.id === this.idOf(name)),
+      `Un lien bloqué de « ${name} » est attendu : ${JSON.stringify(links)}`,
+    )
+  },
+)
+
+Then(
+  'le lien bloqué de la version {string} donne le client {string}',
+  function (this: CvipWorld, version: string, client: string) {
+    const links = this.response.body as { client: { id: string } | null; version: { id: string } }[]
+    const link = links.find((entry) => entry.version.id === this.idOf(version))
+    assert.equal(link?.client?.id, this.idOf(client), JSON.stringify(links))
+  },
+)

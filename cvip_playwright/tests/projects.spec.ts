@@ -135,7 +135,7 @@ test.describe('liste des projets', () => {
 
   test('renvoie à l’accueil un rôle qui ne gère pas les projets', async ({ page }) => {
     await openAs(page, user('manager'), { 'GET /consultants': { json: [] } }, '/projets')
-    await expect(page).toHaveURL('/consultants')
+    await expect(page).toHaveURL('/')
   })
 })
 

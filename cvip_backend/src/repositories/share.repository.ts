@@ -68,6 +68,15 @@ export interface SharePage {
   total: number
 }
 
+/** Personal link locked by too many wrong passwords. */
+export interface LockedLink extends SharedVersion {
+  recipientId: string
+  recipientName: string
+  /** Client the version was prepared for, `null` for none. */
+  client: { id: string; name: string } | null
+  lockedAt: Date
+}
+
 /** Recipient reached by its URL token, with its share and version. */
 export interface RecipientAccess {
   recipient: ShareRecipient & { passwordHash: string }
@@ -153,6 +162,8 @@ export interface ShareRepository {
     requester: AccessRequester,
     maxPending: number,
   ) => Promise<boolean>
+  /** Links locked since `since` and still usable, the latest first. */
+  listLocked: (since: Date) => Promise<LockedLink[]>
   /** Requests waiting for a decision, the oldest first. */
   listPendingRequests: () => Promise<PendingAccessRequest[]>
   /** Request waiting for a decision, or `null` when unknown or already decided. */
@@ -193,6 +204,10 @@ const SHARED_VERSION_COLUMNS = [
   'c.last_name AS last_name',
 ]
 
+/** Client of a row of the shares, `null` for a version prepared for none. */
+const toClient = (row: { client_id: string | null; client_name: string | null }) =>
+  row.client_id && row.client_name ? { id: row.client_id, name: row.client_name } : null
+
 /** Version and consultant of a row of the shares or of the requests. */
 const toSharedVersion = (row: SharedVersionRow): SharedVersion => ({
   version: { id: row.version_id, name: row.version_name, status: row.version_status },
@@ -230,12 +245,15 @@ const withRecipients = async <T extends ShareLink>(
   return shares.map((share) => ({ ...share, recipients: byLink.get(share.id) ?? [] }))
 }
 
+/** SQL condition of a share `l` that still opens. */
+const OPEN_SHARE = 'l.revoked_at IS NULL AND l.expires_at > now()'
+
 /** Adds the criteria of the list to a query on the shares `l`, their version `v`, its consultant `c` and client `cl`. */
 const applyFilter = (
   query: SelectQueryBuilder<ShareLink>,
   { q, consultantId, clientId, includeEnded }: ShareFilter,
 ): SelectQueryBuilder<ShareLink> => {
-  if (!includeEnded) query.andWhere('l.revoked_at IS NULL AND l.expires_at > now()')
+  if (!includeEnded) query.andWhere(OPEN_SHARE)
   if (consultantId) query.andWhere('v.consultant_id = :consultantId', { consultantId })
   if (clientId) query.andWhere('v.client_id = :clientId', { clientId })
   if (q) {
@@ -395,9 +413,7 @@ export const createShareRepository = (dataSource: DataSource): ShareRepository =
       const items = rows.flatMap((row) => {
         const share = byId.get(row.link_id)
         if (!share) return []
-        const client =
-          row.client_id && row.client_name ? { id: row.client_id, name: row.client_name } : null
-        return [{ ...share, ...toSharedVersion(row), client }]
+        return [{ ...share, ...toSharedVersion(row), client: toClient(row) }]
       })
       return { items, total }
     },
@@ -471,6 +487,45 @@ export const createShareRepository = (dataSource: DataSource): ShareRepository =
         await manager.insert(AccessRequest, { ...requester, recipientId: recipient.id })
         return true
       }),
+
+    listLocked: async (since) => {
+      const rows = await selectShares()
+        .innerJoin(ShareRecipient, 'r', 'r.link_id = l.id AND r.revoked_at IS NULL')
+        .innerJoin(ShareAttempt, 'a', 'a.recipient_id = r.id AND a.locked_until IS NOT NULL')
+        .select([
+          'r.id AS recipient_id',
+          'r.name AS recipient_name',
+          'cl.id AS client_id',
+          'cl.name AS client_name',
+          ...SHARED_VERSION_COLUMNS,
+        ])
+        // One line per recipient, whatever the number of addresses that were locked.
+        .addSelect('max(a.last_attempt_at)', 'locked_at')
+        .where(OPEN_SHARE)
+        .andWhere('a.last_attempt_at >= :since', { since })
+        .groupBy('r.id')
+        .addGroupBy('v.id')
+        .addGroupBy('c.id')
+        .addGroupBy('cl.id')
+        .orderBy('locked_at', 'DESC')
+        .addOrderBy('r.id')
+        .getRawMany<
+          SharedVersionRow & {
+            recipient_id: string
+            recipient_name: string
+            client_id: string | null
+            client_name: string | null
+            locked_at: Date
+          }
+        >()
+      return rows.map((row) => ({
+        ...toSharedVersion(row),
+        recipientId: row.recipient_id,
+        recipientName: row.recipient_name,
+        client: toClient(row),
+        lockedAt: row.locked_at,
+      }))
+    },
 
     listPendingRequests: () => readPendingRequests(),
     findPendingRequest: async (id) => (await readPendingRequests(id))[0] ?? null,
